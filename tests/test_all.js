@@ -114,7 +114,9 @@ function noErr(label) {
   stepFor(0.5);
   const engaged = g.players.filter((e) => e.team === "def" && e.blockedBy);
   check("#3 blockers engage rushers", engaged.length > 0, engaged.length);
-  check("#3 every engagement expires within 2.0s (1.7 + the requested 0.3)", engaged.every((e) => e.engageT <= 2.0),
+  // Was 2.0s. That pocket gave way before any deep route had developed (0 of 360
+  // staged snaps had an open 20-yard man), so the owner approved a longer one.
+  check("#3 every engagement expires within 3.0s (BLK_HOLD_CEIL_PASS)", engaged.every((e) => e.engageT <= 3.0),
     engaged.map((e) => e.engageT && e.engageT.toFixed(2)).join(","));
   // end the play
   g.debug && (g.state === "live") && (() => { const c = g.ball.holder; if (c) { c.x = 99999; } })();

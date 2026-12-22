@@ -159,3 +159,18 @@ before touching physics, animation, clock, or audio code.
     of screen time. Forced-fumble terms run at roughly HALF their v1 values
     (base 0.005, hardHit fresh 0.07); goal fork is ±30px with makes threading
     MID±8 — snug like the reference.
+
+## Offense payoff pass (2026-12-22)
+
+24. **A receiver must keep the gear he was thrown open in.** Routes now reach a
+    top gear upfield (`strideGear`). The first cut dropped the target back to
+    1.06x when the ball left the hand, so every ball led for his real speed beat
+    him to the spot: 39 of 63 perfectly aimed deep balls were intercepted in one
+    matchup, 1 of 66 once he kept the gear. If route speed changes, change the
+    ball-in-the-air speed with it. Guarded by `tests/test_offense_payoff.js`.
+25. **A player's velocity is rewritten every frame; impulses on it do nothing.**
+    `doJuke` set `e.vy` and the steering code overwrote it one frame later, so a
+    juke froze the tackler and then ran into him. Player moves go through
+    `cutT`/`cutDir`. Rewards for won moves (`CARRIER_HOLD`, `wrapGrit`,
+    `strideGear`) are larger for a human offense on purpose: given equally, the
+    CPU doubled its passing yards and the player gained little.

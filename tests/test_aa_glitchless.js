@@ -897,8 +897,10 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
     check("J3 a cut only beats a CLOSE and CLOSING defender",
       SRC.includes("if (gap >= CUT_BEAT_RANGE) continue;") &&
       SRC.includes("if (closing <= CUT_BEAT_CLOSING) continue;"));
+    // The base went 0.34 -> CUT_BEAT_STAGGER (0.6): at 0.34 the beaten man was
+    // back in the tackle at once and a won cut was worth about a yard.
     check("J4 how badly he is beaten scales with AGILITY",
-      SRC.includes('0.34 + Math.max(0, ((e.agi || 75) - (df.agi || 75))) / 240'));
+      SRC.includes('CUT_BEAT_STAGGER + Math.max(0, ((e.agi || 75) - (df.agi || 75))) / 240'));
     // …and it costs something, ramped back rather than snapped. It used to be
     // a flat 0.95 — a 5% tax nobody could feel, on a mechanic that never ran.
     check("J5 the cut costs speed and the cost RAMPS back",

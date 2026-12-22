@@ -779,6 +779,7 @@
   // win condition (threshold crossed = the RUSHER sheds and runs free).
   const BLK_FEED_BASE = 100;      // work units/sec from a str-75 rusher
   const BLK_FEED_PER_PT = 0.020;  // +2% feed per str point over 75
+  const BLK_ANCHOR_BASE_PASS = 215;  // pass sets hold longer, so a deep route has time to exist
   const BLK_ANCHOR_BASE = 130;    // work units a blk-75 blocker absorbs
   const BLK_ANCHOR_PER_PT = 3.0;  // +3 units per blk point over 75
   // per-SNAP dice, rolled ONCE at latch — the source's own irandom(3..5) on
@@ -786,7 +787,7 @@
   const BLK_JITTER_LO = 0.82, BLK_JITTER_HI = 1.18;
   const BLK_RUN_ANCHOR_MULT = 1.45;   // drive blocking holds longer
   const BLK_HOLD_FLOOR = 0.55;        // no instant sheds
-  const BLK_HOLD_CEIL_PASS = 2.0, BLK_HOLD_CEIL_RUN = 2.6;
+  const BLK_HOLD_CEIL_PASS = 3.0, BLK_HOLD_CEIL_RUN = 2.6;
   const BLK_TECH_FEED = { spin: 1.30, speed: 1.12, bull: 1.00 };
   const BLK_APEX_FEED = 1.18;         // QB HUNTER / WALL pour harder — no coinflip
   // the tether: a block also ends when the BATTLE ITSELF drifts this far from
@@ -797,9 +798,15 @@
   // a weak rusher (negative push) never does — first 6-game run at base 34
   // measured only 2-5% tether fires (dead code), this brings it to the
   // designed 15-30% share
-  const BLK_TETHER_BASE = 28;
+  const BLK_TETHER_BASE = 28, BLK_TETHER_BASE_PASS = 40;
   const BLK_TETHER_TECH = { bull: 0.70, speed: 1.00, spin: 1.10 };
   const BLK_TETHER_RUN_MULT = 1.35;
+  const POCKET_COLLAPSE_T = 3.6;      // a held ball still gets the pocket caved in
+  // TOP GEAR. At 3.8 yd/s a receiver was ~9 yards deep when the old pocket gave
+  // way, so no 20-yard window could exist. Upfield stems open up after the
+  // release; the corner turns and runs a beat late (see case "cover").
+  const STRIDE_T0 = 0.7, STRIDE_RAMP = 0.6, STRIDE_MAX = 0.24, STRIDE_MAX_CPU = 0.1, STRIDE_COVER = 0.7, STRIDE_COVER_CPU = 1.15;
+  const strideGear = () => 1 + (offenseIsUser() ? STRIDE_MAX : STRIDE_MAX_CPU) * clamp((G.playT - STRIDE_T0) / STRIDE_RAMP, 0, 1);
   const BLK_COLLAPSE_LEFT = 0.18;     // pocket-collapse leaves this much grind
   // --- RUN LANE: the designed hole, MAINTAINED (ROADMAP S4/S5).
   // The hole has to be held open every frame, not opened once at the snap: an
@@ -905,7 +912,7 @@
   // The stiff-arm costs less because you are extending an arm, not changing
   // direction, but it still costs something: you are not pumping that arm.
   // Both ramp back linearly rather than snapping, so the recovery reads.
-  const JUKE_PLANT_T = 0.38, JUKE_PLANT_SPEED = 0.55;
+  const JUKE_PLANT_T = 0.30, JUKE_PLANT_SPEED = 0.72;
   const STIFF_PLANT_T = 0.22, STIFF_PLANT_SPEED = 0.82;
   // THE PLAYER-DRIVEN DODGE CUT (W/S, or a vertical flick of the stick).
   // Every ball carrier gets it — QB, RB, TE, WR — and the cost is the same
@@ -915,7 +922,13 @@
   const CUT_BURST = 2.1;              // lateral multiple of run speed
   const CUT_T = 0.16;                 // how long the burst lasts
   const CUT_CD = 0.34;                // before another cut is available
-  const CUT_SLOW_T = 0.30, CUT_SLOW_SPEED = 0.78;
+  const CUT_SLOW_T = 0.30, CUT_SLOW_SPEED = 0.86;
+  const JUKE_CUT_T = 0.24;            // a juke travels further sideways than a cut
+  // A MAN WHO IS BEATEN STAYS BEATEN. At a 0.34s stagger the defender was back
+  // at full pursuit speed almost at once and a won move was worth about a yard.
+  // He loses the beat below, then has to rebuild his stride to catch up.
+  const CUT_BEAT_STAGGER = 0.6;
+  const BEATEN_T = 1.1, BEATEN_SPEED = 0.84;
   const CUT_BEAT_RANGE = 26;          // a cut only beats a COMMITTED man
   const CUT_BEAT_CLOSING = 30;
   // A SPIN OFF A BLOCK ALWAYS MAKES PROGRESS. See the SHIFT handler.
@@ -3953,7 +3966,7 @@
     // latch resets where the play resets.
     clearCelebration();
     G.zeroBannerPlay = null;
-    for (const e of G.players) { e.punchedThisPlay = false; e.punchRolled = false; e.pressDone = false; e.fdCeleb = 0; e.hasThrown = false; e.canPass = false; e.pancakeDone = false; e.jukeConsidered = null; e.stiffConsidered = null; e.jukePlantT = 0; e.stiffPlantT = 0; e.qbRampT = null; }
+    for (const e of G.players) { e.punchedThisPlay = false; e.punchRolled = false; e.pressDone = false; e.fdCeleb = 0; e.hasThrown = false; e.canPass = false; e.pancakeDone = false; e.beatenT = 0; e.jukeConsidered = null; e.stiffConsidered = null; e.jukePlantT = 0; e.stiffPlantT = 0; e.qbRampT = null; }
     // The takedown ledger, the escape ledger and the per-play contact clock are
     // latches, so they reset where the play resets — LESSON #20, which is exactly
     // what the loop above already exists to honour.
@@ -3992,6 +4005,7 @@
   }
 
   function becomeCarrier(e) {
+    e.fwdTapAt = null;
     e.carryT = 0;   // fresh legs through the hole (short burst)
     if (e.role === "QB") e.qbRampT = 0;
     G.carrier = e; G.ball.holder = e; G.ball.mode = "held";
@@ -7291,7 +7305,10 @@
       }
       // owner control model: forward-input on an offensive carrier IS the
       // dive — auto-run owns forward motion, so D/→ becomes the lunge
-      if ((k === "e" || k === "control" || ((k === "d" || k === "arrowright") && iAmOnOffense() &&
+      // ...as a DOUBLE-tap. It used to fire on the first press, and a dive ends
+      // the play, so anyone pressing "run forward" whistled himself dead (40 of
+      // 40 staged runs). E / CTRL stay the one-press dive.
+      if ((k === "e" || k === "control" || ((k === "d" || k === "arrowright") && forwardDoubleTap() && iAmOnOffense() &&
         !(G.carrier && G.carrier.canPass && G.curPlay && G.curPlay.hbPass && G.carrier.x < xAtYd(G.losYd) + 4))) &&
         G.carrier && G.controlled === G.carrier) doDive(G.carrier);
       // E is the dive button on defense too (click also dives)
@@ -7337,6 +7354,16 @@
     }
   }
 
+  // True on the second forward press inside the window. Kept on the carrier and
+  // on play time, so it is per seat online and can never outlive his carry.
+  const FWD_TAP_WINDOW = 0.32;
+  function forwardDoubleTap() {
+    const c = G.carrier;
+    if (!c || G.controlled !== c) return false;
+    const twice = c.fwdTapAt != null && G.playT - c.fwdTapAt <= FWD_TAP_WINDOW;
+    c.fwdTapAt = twice ? null : G.playT;
+    return twice;
+  }
   function doJuke(e) {
     if (e.jukeCd > 0 || e.proneT > 0) return;
     e.jukeT = 0.32; e.jukeCd = 2.1; e.spinT = 0.32; sfx.juke();
@@ -7344,8 +7371,25 @@
     // so both pay it. See JUKE_PLANT_T.
     e.jukePlantT = JUKE_PLANT_T;
     // the cut: snap velocity to the opposite lateral side (a real cutback)
-    const cutY = e.vy >= 0 ? -1 : 1;
+    let cutY = e.vy >= 0 ? -1 : 1;
+    if (e.controlled) {
+      // where you are steering, else away from the nearest man in front
+      const stick = kdir(e).y;
+      let near = null, nd = 90;
+      for (const d of G.players) {
+        if (d.team === e.team || d.proneT > 0 || (d.x - e.x) * e.dir < -8) continue;
+        const dd = dist(d, e);
+        if (dd < nd) { nd = dd; near = d; }
+      }
+      if (Math.abs(stick) > 0.35) cutY = stick > 0 ? 1 : -1;
+      else if (near) cutY = near.y > e.y ? -1 : 1;
+      if (e.y < TOP + 26) cutY = 1; else if (e.y > BOT - 26) cutY = -1;   // never out of bounds
+    }
     e.vy = cutY * Math.max(60, Math.abs(e.vy) + 40);
+    // A PLAYER-driven carrier has his velocity rewritten every frame from the
+    // cut state, so the line above never moved him: he froze the tackler and
+    // then ran straight into him. Hand the step to that same cut state.
+    if (e.controlled) { e.cutT = JUKE_CUT_T; e.cutDir = cutY; e.cutCd = CUT_CD; }
     // THE PLANT FOOT. Dust fires from where he actually pushed off — the side
     // he is cutting AWAY from — instead of from under his centre, so the cut
     // reads as a direction and not as a puff. A second, smaller burst trails a
@@ -7414,6 +7458,7 @@
     c.tackleAcc = 0; c.grappledT = 0; c.grappleRolled = false;   // fight reset
     e.grapT = 0; e.grappling = null;                             // wrap broken
     e.staggerT = Math.max(e.staggerT || 0, 0.7 + 0.4 * pw);
+    e.beatenT = e.staggerT + BEATEN_T;
     e.proneT = Math.max(e.proneT || 0, pw > 0.7 ? 0.3 : 0);
     e.tackleCd = 0.5;
     // A quick head snap, not a lingering drive: the strike is immediate and the
@@ -8479,6 +8524,7 @@
       if (e.poseT <= 0) { e.poseT = 0; e.pose = ""; }
     }
     if (e.impactT > 0) e.impactT -= dt;
+    if (e.beatenT > 0) e.beatenT -= dt;
     tickTackleImpact(e, dt);
     if (e.coldT > 0) e.coldT = Math.max(0, e.coldT - dt);
     // a soaring quetzalcoatlus is UNSTOPPABLE mid-flight: blocks, jukes and
@@ -8626,7 +8672,7 @@
       // the engine's own marker for "this man received the ball on this play" —
       // the same field the gather ramp keys off — so the two corrections stay on
       // one switch instead of drifting apart.
-      const wrapGrit = e.catchT != null ? 0.36 : 1;
+      const wrapGrit = e.catchT != null ? (offenseIsUser() ? 0.55 : 0.36) : 1;
       wrapDrive = wrapGrit * clamp(0.86 + (legs - resist) / 150, 0.16, 0.92);
     }
     // THE PLANT. A cut or a thrown paw costs forward speed and then rebuilds it,
@@ -8739,7 +8785,8 @@
             const closing = (df.vx * (e.x - df.x) + df.vy * (e.y - df.y)) / Math.max(1, gap);
             if (closing <= CUT_BEAT_CLOSING) continue;
             df.staggerT = Math.max(df.staggerT || 0,
-              0.34 + Math.max(0, ((e.agi || 75) - (df.agi || 75))) / 240);
+              CUT_BEAT_STAGGER + Math.max(0, ((e.agi || 75) - (df.agi || 75))) / 240);
+            df.beatenT = df.staggerT + BEATEN_T;
             G.shake = Math.max(G.shake || 0, 0.06);
           }
         }
@@ -8810,16 +8857,19 @@
           if (e === G.ball.target || (nearest === e && nd < 220) ||
             (e.controlled && dist(e, G.ball.to) < 260)) {
             const tgt = { x: G.ball.to.x, y: clamp(G.ball.to.y, TOP + 8, BOT - 8) };
-            moveToward(e, tgt, sp * (e === G.ball.target ? 1.06 : 1), dt); break;
+            // he keeps the gear he was thrown open in: the ball was led for it,
+            // and dropping to 1.06 at the release left him late to every deep ball
+            const gear = tgt.x - e.x > 24 ? strideGear() : 1;
+            moveToward(e, tgt, sp * Math.max(gear, e === G.ball.target ? 1.06 : 1), dt); break;
           }
         }
         if (!e.path || e.pathI >= e.path.length) {
-          if (e.endMode === "go" && e.x < xAtYd(106)) moveToward(e, { x: e.x + 100, y: e.y }, sp, dt);
+          if (e.endMode === "go" && e.x < xAtYd(106)) moveToward(e, { x: e.x + 100, y: e.y }, sp * strideGear(), dt);
           else { e.vx *= 0.8; e.vy *= 0.8; }
           break;
         }
         const wp = e.path[e.pathI];
-        moveToward(e, wp, sp * (G.curPlay && G.curPlay.deep ? 1.06 : 1), dt);
+        moveToward(e, wp, sp * (wp.x - e.x > 24 ? strideGear() : 1), dt);
         if (dist(e, wp) < 8) e.pathI++;
         break;
       }
@@ -8989,7 +9039,7 @@
             // and the bull-rush walk-back can break the tether first.
             const isRun = !!(G.curPlay && G.curPlay.type === "run");
             const feed = blockFeedRate(r0);
-            let anchor = BLK_ANCHOR_BASE + (((e.blk || e.str || 75) - 75) * BLK_ANCHOR_PER_PT);
+            let anchor = (isRun ? BLK_ANCHOR_BASE : BLK_ANCHOR_BASE_PASS) + (((e.blk || e.str || 75) - 75) * BLK_ANCHOR_PER_PT);
             anchor *= rnd(BLK_JITTER_LO, BLK_JITTER_HI);   // ONE roll per rep
             if (isRun) anchor *= BLK_RUN_ANCHOR_MULT;
             // auditable seconds bounds: no instant sheds, no welded blocks
@@ -8999,7 +9049,7 @@
             r0.engageT = anchor / feed;   // derived projection, read-only
             // the tether anchor: the world point where the grapple began
             r0.blockLatchX = r0.x; r0.blockLatchY = r0.y;
-            r0.blockTetherR = BLK_TETHER_BASE * (BLK_TETHER_TECH[r0.rushTech] || 1) *
+            r0.blockTetherR = (isRun ? BLK_TETHER_BASE : BLK_TETHER_BASE_PASS) * (BLK_TETHER_TECH[r0.rushTech] || 1) *
               (isRun ? BLK_TETHER_RUN_MULT : 1);
           }
         }
@@ -9017,7 +9067,7 @@
             // Let a cleanly won block breathe before pocket compression
             // begins.  A quarterback who holds the ball too long still gets
             // pressure, but no rusher sheds on the same beat he engages.
-            G.phase === "drop" && G.playT > 2.85;
+            G.phase === "drop" && G.playT > POCKET_COLLAPSE_T;
           // Pocket collapse: jump the accumulator so at most 0.18s of grind
           // remains — a hard guarantee (the sack flow depends on it), not a
           // feed multiplier.
@@ -9207,7 +9257,9 @@
         // trails at a tier-set distance toward the QB. The VETERAN anchor was
         // deliberately WIDENED (22→28px effective) so most arrivals are clean
         // catches with the duel reserved for genuinely tight throws.
-        moveToward(e, { x: tgt.x - coverCushion(e, tgt), y: tgt.y }, sp * 0.99, dt);
+        // Against a man in top gear the corner opens up too, just not as far.
+        const turnRun = tgt.vx > 40 ? 1 + (strideGear() - 1) * (offenseIsUser() ? STRIDE_COVER : STRIDE_COVER_CPU) : 1;
+        moveToward(e, { x: tgt.x - coverCushion(e, tgt), y: tgt.y }, sp * 0.99 * turnRun, dt);
         break;
       }
       case "zone": {
@@ -9888,6 +9940,7 @@
       let nearest = null, nd = 1e9;
       for (const p of G.players) { if (p.team === e.team && p.staggerT <= 0 && p.proneT <= 0) { const dd = dist(p, c); if (dd < nd) { nd = dd; nearest = p; } } }
       if (nearest === e) sp *= 1.08;
+      if (e.beatenT > 0) sp *= BEATEN_SPEED;   // he bit; he is rebuilding his stride
     }
     // A safety pursues on foot by default. Straight-line flight is an
     // explicit player-controlled soar (hold/release or SHIFT), never an AI
@@ -10344,6 +10397,7 @@
           const inGrace = c.catchT != null && G.playT - c.catchT < 0.40 && e.diveT <= 0 && e.soarT <= 0;
           if (c.jukeT > 0) {
             e.staggerT = 0.8; e.grapT = 0; e.grappling = null;   // juked out of the wrap
+            e.beatenT = e.staggerT + BEATEN_T;
             c.tackleAcc = Math.max(0, (c.tackleAcc || 0) - 30);
             sfx.juke(); continue;
           }
@@ -10652,7 +10706,12 @@
           // closer to when he is hit. A rating-shaped constant per position, not a
           // roll, and it reads correctly the other way too: this is why a fullback
           // is harder to put on the ground than a slot receiver.
-          const CARRIER_HOLD = { RB: 1, FB: 1.05, QB: 0.85, TE: 0.24, WR: 0.13, WR1: 0.13, WR2: 0.13, WR3: 0.13 };
+          // A PLAYER's receivers fight harder (0.13/0.24 made every won move after
+          // a catch worth nothing). The CPU's keep the old values: it never earns
+          // the move, and with both raised it broke a 20 on a quarter of its catches.
+          const CARRIER_HOLD = offenseIsUser()
+            ? { RB: 1, FB: 1.05, QB: 0.85, TE: 0.5, WR: 0.4, WR1: 0.4, WR2: 0.4, WR3: 0.4 }
+            : { RB: 1, FB: 1.05, QB: 0.85, TE: 0.24, WR: 0.13, WR1: 0.13, WR2: 0.13, WR3: 0.13 };
           const carrierHold = CARRIER_HOLD[c.role] == null ? 0.8 : CARRIER_HOLD[c.role];
           const takedownAt = (60 + ((c.str || 75) - 75) * 1.1 + ((c.apex && c.passive === "truck") ? 16 : 0)) * carrierHold;
           if (c.tackleAcc >= takedownAt) {
@@ -11327,7 +11386,7 @@
     cx.fillStyle = "rgba(4,10,7,.82)"; cx.fillRect(0, 32, W, 18);
     cx.textAlign = "center"; cx.font = PF(7); cx.fillStyle = "#ffd23f";
     const tips = off
-      ? "OFFENSE DRILL — hold & PULL BACK=aim, release=throw · SPACE=bullet · SHIFT=juke · F=stiff-arm · Q=lateral · R=RAMPAGE"
+      ? "OFFENSE DRILL — PULL BACK=aim, release=throw · SPACE=bullet · W/S=cut · SHIFT=juke · F=stiff · Q=lateral · R=RAMPAGE"
       : "DEFENSE DRILL — TAB=switch · SPACE=jump · JUMP+F=punch · SHIFT=soar · R=RAMPAGE";
     // 151 characters at PF(7) is 1057px wide on a 960px canvas — the offence
     // line hung 48.5px off BOTH edges of the screen. The strip is already the
@@ -13175,7 +13234,10 @@
       "After the throw the receiver runs his route on his own —",
       "your ONLY job is SPACE/JUMP as the ball drops in. Time it",
       "right = strong hands; leave it to autopilot = late, shaky leap.",
-      "WASD run · SHIFT juke · F stiff-arm · E dive · Q lateral · X away"]],
+      "WITH THE BALL he runs on his own. Your job: make them miss.",
+      "W / S .......... CUT up or down as a tackler closes in",
+      "SHIFT juke · F stiff-arm · E or tap D twice = dive (ends the play)",
+      "Q lateral · X throw it away"]],
     ["DEFENSE — CONTROLS", [
       "Click a dino before the snap to control HIM (or TAB mid-play).",
       "WASD chase · CLICK or E = dive tackle · SPACE = JUMP",
@@ -14960,7 +15022,7 @@
       " Q / E audible ..... SPACE = snap",
       " PULL BACK ......... hold click, drag backward, release = lob",
       " SPACE / R-CLICK ... BULLET pass while aiming (fast + flat)",
-      " WASD run · SHIFT juke · E dive · X throwaway",
+      " RUN: W/S cut · SHIFT juke · F stiff-arm · E dive · X throwaway",
       " Q while running ... aim a LATERAL (backward, live ball!)",
       " QB sneak / handoff behind the line can still THROW",
       "",

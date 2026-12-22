@@ -614,8 +614,9 @@ is required by browser Firebase SDKs; it is not an Admin SDK secret.
   trajectory and landing spot; drag further to throw deeper; release to lob it
   over defenders. Press **Space / right-click while aiming** for a fast, flat
   **bullet pass** (riskier through traffic).
-- **Run game**: WASD to run and scramble, **Shift** to juke defenders,
-  **E** to dive, **X** to throw the ball away.
+- **Run game**: the carrier runs on his own; **W / S** cut up or down as a
+  tackler closes, **Shift** jukes, **F** stiff-arms, **E** (or double-tap
+  **D / →**) dives and ends the play. **X** throws the ball away.
 - **Play both sides**: on defense you control the ▼ dino (Tab to switch,
   Space to dive tackle) while the CPU quarterback reads coverage.
 - **Audibles**: Q/E at the line to change the play before the snap.
