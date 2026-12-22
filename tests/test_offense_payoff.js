@@ -103,6 +103,23 @@ function check(name, ok, detail) {
   check("the target does not slow down when a deep ball is thrown", before > 0 && after >= before * 0.97,
     before.toFixed(0) + " -> " + after.toFixed(0));
 
+  // ---- a breakaway outlives the 16s safety whistle, even through 0:00
+  {
+    const { c } = duel("WR");
+    g.players.forEach((e) => { if (e !== c) { e.x = 100; e.staggerT = 99; } });
+    c.x = 240 + 10 * 24; g.clock = 3; const q = g.quarter, score = g.score.A;
+    let n = 0; while (g.state === "live" && n++ < 3000) step(16.7);
+    check("an untackled 90-yard run at 0:00 scores instead of being whistled dead",
+      g.score.A === score + 6 && g.quarter === q && g.playT > 16,
+      "score " + g.score.A + " reason " + (g.lastDead && g.lastDead.reason) + " t=" + g.playT.toFixed(1));
+    // ...and a man going nowhere is still whistled
+    const { c: c2 } = duel("WR");
+    g.players.forEach((e) => { if (e !== c2) { e.x = 100; e.staggerT = 99; } });
+    n = 0; while (g.state === "live" && n++ < 3000) { c2.x = 1100; step(16.7); }
+    check("a runner making no headway still gets the safety whistle", g.lastDead.reason === "WHISTLE" && g.playT < 17,
+      g.lastDead.reason + " t=" + g.playT.toFixed(1));
+  }
+
   console.log("\nPASS " + pass + "  FAIL " + fail);
   process.exit(fail ? 1 : 0);
 })();

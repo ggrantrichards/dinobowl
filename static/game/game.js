@@ -16,6 +16,11 @@
   // rare traffic jams or an abandoned user input sequence; normal passes,
   // runs, returns, tackles, and bounds checks all end much sooner.
   const MAX_LIVE_PLAY_T = 16;
+  // ...but never on a man who is still getting somewhere. 70 yards at a dino's
+  // pace takes longer than 16s, so this used to whistle breakaways dead near the
+  // goal line, untackled and in bounds (and at 0:00 it ended the quarter).
+  // Headway = a yard toward his goal in STALL_T. The hard cap still ends anything.
+  const STALL_T = 1.5, HARD_LIVE_PLAY_T = 45;
   const FIELD_X0 = 10 * YPX;            // x of the left goal line
   // Retro Bowl-style pacing: short quarters + a RUNNING clock (the clock
   // ticks through the huddle and presnap; stoppages freeze it until the snap)
@@ -8198,7 +8203,14 @@
     // No live play may silently run forever. At this point the ball has had
     // sixteen real seconds to cross a boundary, score, be caught, recovered,
     // or tackled; whistle its current spot and keep the game flowing.
-    if (G.playT >= MAX_LIVE_PLAY_T) { playDead("WHISTLE", null, false); return; }
+    const runner = G.phase === "carry" ? G.carrier : null;
+    if (runner) {
+      const px = runner.x * (runner.team === "off" ? 1 : -1);
+      const h = G.headway;
+      if (!h || h.who !== runner || h.play !== G.playNo || px > h.px + YPX) G.headway = { who: runner, play: G.playNo, px, t: G.playT };
+    }
+    const advancing = !!runner && G.playT - G.headway.t < STALL_T;
+    if (G.playT >= MAX_LIVE_PLAY_T && (!advancing || G.playT >= HARD_LIVE_PLAY_T)) { playDead("WHISTLE", null, false); return; }
     updateCamera(dt);
     snapshotFrame();
 
