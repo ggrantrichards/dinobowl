@@ -127,12 +127,16 @@ function fits(name, text, font, maxW) {
 
   // 3. PRESNAP footer plate — was 78 chars at PF(9) (702px) inside a 580px plate
   const PRESNAP = [
-    "HOLD YOUR QB & PULL BACK = SNAP + THROW  ·  SPACE = SNAP  ·  Q/E = CHANGE PLAY",
-    "TAP A DINO TO CONTROL HIM  ·  SPACE = SNAP  ·  Q/E = CHANGE DEFENSE",
+    "PULL BACK ON YOUR QB TO THROW  ·  SPACE TO SNAP",
+    "CLICK A DINO TO CONTROL HIM  ·  SPACE TO START",
+    "TAB SWITCH  ·  SPACE JUMP  ·  E DIVE  ·  JUMP + F PUNCH",
+    "W / S CUT  ·  SHIFT JUKE  ·  F STIFF-ARM  ·  E DIVE",
   ];
   const plate = D.presnapFooter ? D.presnapFooter() : { w: 740, tw: 720 };
   check("presnap: the footer plate stays on the canvas", plate.w <= W - 40, plate.w);
-  for (const s of PRESNAP) fits("presnap: footer copy fits its plate", s, PF(9), plate.tw);
+  for (const s of PRESNAP) fits("presnap: footer copy fits its plate", s, PF(10), plate.tw);
+  // the player plate is x 10-260; the hint used to run straight across it
+  check("footer: the hint strip starts right of the player plate", plate.x >= 262, plate.x);
 
   // 4. PRACTICE tips strip — full canvas width, was 1057px at PF(7)
   const TIPS = [

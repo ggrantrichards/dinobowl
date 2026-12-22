@@ -2702,8 +2702,8 @@
       const tm = TEAMS[teamAbbrOf(G.drive)][0].toUpperCase();
       // online, this card is replicated to BOTH screens, so it is written from
       // nobody's seat: the teams, not "you" — and nobody is passing a device
-      if (G.mode === "online") banner(tm + " BALL", tm + " on offense · " + TEAMS[teamAbbrOf(other(G.drive))][0].toUpperCase() + " call the defense", 1.9);
-      else banner(who + " — " + tm + " BALL", "Pass the device · you're on offense", 1.9);
+      if (G.mode === "online") banner(tm + " BALL", tm + " on offense · " + TEAMS[teamAbbrOf(other(G.drive))][0].toUpperCase() + " call the defense", 1.9, { tier: "card" });
+      else banner(who + " — " + tm + " BALL", "Pass the device · you're on offense", 1.9, { tier: "card" });
       G.state = "dead"; G.deadT = 2.0; G.deadNext = askOffense; return;
     }
     askOffense();
@@ -2720,7 +2720,7 @@
       ensureMix(sheet);
       G.callsheet = sheet;
       G.callFor = G.drive;
-      if (G.coachMode) { G.state = "playcall"; return; }
+      if (G.coachMode) { G.state = "playcall"; openCallScreen(); return; }
       // FAST FLOW: line up immediately with the top situational call — the
       // routes drawn on the turf ARE the play call; cycle at the line.
       G.playIdx = 0;
@@ -2752,7 +2752,7 @@
     G.score[cpuSide] += points;
     G.clock = Math.max(0, G.clock - rnd(30, 65));   // the possession costs clock
     banner(TEAMS[teamAbbrOf(cpuSide)][0].toUpperCase() + " DRIVE: " + result,
-      plays + " plays · " + Math.max(0, yds) + " yds", 1.7);
+      plays + " plays · " + Math.max(0, yds) + " yds", 1.7, { tier: "card" });
     if (points >= 6) { sfx.td(); crowdAww(0.9); }
     else if (points === 3) { sfx.kick(); crowdAww(0.5); }
     else crowdCheer(0.35);   // your defense (simulated) got the stop
@@ -2763,13 +2763,21 @@
       enterPlaycall();
     };
   }
+  // The call screen owns the display: the last play's banner has said its piece,
+  // and the lens belongs on this snap (after a kick it was still at the far end
+  // of an empty field). Near moves glide in update(); a far one cuts.
+  const losCamX = () => clamp(xAtYd(G.losYd) - 300, 0, FIELD_LEN - W);
+  function openCallScreen() {
+    if (G.banner && G.banner.t < 90) G.banner = null;
+    if (Math.abs(losCamX() - G.camX) > W * 0.6) G.camX = losCamX();
+  }
   function askDefense() {
     // a human calls the defensive scheme only in single-player while defending;
     // in 2-player the defense is CPU-run (alternating offensive possessions)
     if (defenseIsHuman()) {
       G.callsheet = relevantDefense(4);
       G.callFor = other(G.drive);
-      if (G.coachMode) { G.state = "defcall"; return; }
+      if (G.coachMode) { G.state = "defcall"; openCallScreen(); return; }
       G.playIdx = 0;
       choosePlay(G.callsheet[0], true);
       return;
@@ -3587,6 +3595,9 @@
     G.camX = clamp((s.baseX || xAtYd(60)) - W * 0.45, 0, FIELD_LEN - W);
   }
 
+  // A route has to break in front of the back line: from the 3, a 15-yard post
+  // used to run (and draw) out of the end zone and off the screen.
+  const ROUTE_MAX_YD = 108;
   function buildPlayers() {
     const offAb = G.drive === "A" ? G.my : G.opp;
     const defAb = G.drive === "A" ? G.opp : G.my;
@@ -3781,7 +3792,7 @@
           if (e.role === "RB") e.rbRelease = 1.05;
           continue;
         }
-        e.path = rt.pts.map(([dyd, dy]) => ({ x: e.x + dyd * YPX + 10, y: clamp(e.y + dy, TOP + 10, BOT - 10) }));
+        e.path = rt.pts.map(([dyd, dy]) => ({ x: Math.min(e.x + dyd * YPX + 10, xAtYd(ROUTE_MAX_YD)), y: clamp(e.y + dy, TOP + 10, BOT - 10) }));
         e.endMode = rt.end; e.pathI = 0; e.state = "route";
       }
     } else {
@@ -4332,7 +4343,7 @@
     G.ball = { mode: "held", holder: recoverer, x: recoverer.x, y: recoverer.y, z: 12 };
     G.score[scoringSide] += 6;
     G.rampage[scoringSide] = clamp(G.rampage[scoringSide] + 25, 0, 100);
-    banner("FUMBLE RETURN TD!", lastName(recoverer.name) + " falls on it for six", 2.4);
+    banner("FUMBLE RETURN TD!", lastName(recoverer.name) + " falls on it for six", 2.4, { tier: "mega" });
     announce("td", recoverer.name); sfx.td();
     // WHAT WAS BROKEN: a scoop-and-score is six points and it got a banner and
     // a cheer — no confetti, no flash, no lens punch, no hit-stop — while an
@@ -4746,7 +4757,7 @@
       ["TACKLED", "SACKED!", "FLATTENED!", "DIVE", "OUT OF END ZONE"].includes(reason)) {
       const defT = G.drive === "A" ? "B" : "A";
       G.score[defT] += 2;
-      banner("SAFETY!", "Two points!", 2);
+      banner("SAFETY!", "Two points!", 1.6, { tier: "mega" });
       G.deadT = 1.4; G.deadNext = () => { changePossession(30); enterPlaycall(); };
       return;
     }
@@ -4805,7 +4816,7 @@
 
     if (info.turnover) {
       G.returnPlay = null;
-      banner(reason, info.by ? (info.fumbleRec ? "Recovered by " : "Picked off by ") + lastName(info.by) : "", 1.8);
+      banner(reason, info.by ? (info.fumbleRec ? "Recovered by " : "Picked off by ") + lastName(info.by) : "", 1.5, { tier: "mega" });
       G.deadT = 1.2;   // the pick/scoop was just watched live — no replay tax
       G.deadNext = () => { changePossession(100 - spotYd); enterPlaycall(); };
       return;
@@ -4860,7 +4871,7 @@
       G.toGain = Math.max(1, fdLine - G.losYd);
       G.down += 1;
       if (G.down > 4) {
-        banner("TURNOVER ON DOWNS", "", 1.8);
+        banner("TURNOVER ON DOWNS", "", 1.5, { tier: "mega" });
         // WHAT WAS BROKEN: a fourth-down stop IS a turnover — same swing as a
         // pick — and this branch handed the ball over with no payoff of any
         // kind: no lens, no shake, no crowd, no ticker. Compare the pick
@@ -5723,14 +5734,14 @@
       withFont(PF(12), () => cx.measureText(title).width),
       withFont(PF(8), () => cx.measureText(hint).width)) + 24);
     cx.fillStyle = "rgba(5,12,8,.72)";
-    cx.fillRect(Math.round(W / 2 - bw / 2), 36, Math.round(bw), 44);
+    cx.fillRect(Math.round(W / 2 - bw / 2), 54, Math.round(bw), 40);
     cx.textAlign = "center"; cx.fillStyle = "#ffd23f";
-    fitText(title, W / 2, 52, bw - 16, 12, 9);
+    fitText(title, W / 2, 70, bw - 16, 12, 9);
     cx.fillStyle = "rgba(5,12,8,.8)"; cx.fillRect(W - 122, 10, 108, 30);
     cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(W - 122, 10, 108, 30);
     cx.font = PF(9); cx.fillStyle = "#ffd23f"; cx.fillText("SKIP ▶", W - 68, 30);
     cx.fillStyle = "#9db0a4";
-    fitText(hint, W / 2, 72, bw - 16, 8, 7);
+    fitText(hint, W / 2, 87, bw - 16, 8, 7);
   }
   function drawHalfFG() {
     const h = G.half;
@@ -5815,12 +5826,12 @@
         G.drive = G.openingDrive === "A" ? "B" : "A"; G.losYd = 25; G.down = 1; G.toGain = 10; enterPlaycall();
       };
       if (G.halftimeShow) {
-        banner("HALFTIME", "Mascot minigame time — four shows in the rotation!", 2.0);
+        banner("HALFTIME", "Mascot minigame time — four shows in the rotation!", 2.0, { tier: "card" });
         deadBeat(2.0);
         G.deadNext = () => startHalftimeShow(secondHalf);
       } else {
         // Retro Bowl style: a beat on the score, straight into the 3rd
-        banner("HALFTIME", G.score.A + " — " + G.score.B, 1.6);
+        banner("HALFTIME", G.score.A + " — " + G.score.B, 1.6, { tier: "card" });
         deadBeat(1.6); G.deadNext = secondHalf;
       }
     } else if (G.quarter >= 4) {
@@ -5839,14 +5850,14 @@
         const otBall = Math.random() < 0.5 ? "A" : "B";
         G.drive = otBall; G.losYd = 25; G.down = 1; G.toGain = 10; G.hashY = MID;
         banner(otNo > 1 ? "OVERTIME " + otNo + "!" : "OVERTIME!",
-          TEAMS[teamAbbrOf(otBall)][0].toUpperCase() + " wins the toss — next score wins", 2.2);
+          TEAMS[teamAbbrOf(otBall)][0].toUpperCase() + " wins the toss — next score wins", 2.2, { tier: "card" });
         deadBeat(2.2); G.deadNext = enterPlaycall;
       } else {
         gameOver();
       }
     } else {
       G.quarter += 1; G.clock = (G.qlen || QUARTER_LEN);
-      banner("END OF Q" + (G.quarter - 1), "", 1.6);
+      banner("END OF Q" + (G.quarter - 1), "", 1.6, { tier: "card" });
       deadBeat(1.6); G.deadNext = enterPlaycall;
     }
   }
@@ -7082,13 +7093,14 @@
     const add = (id, label, key) => { b.push({ id, label, key, x: rx, y: ry, r: R }); ry += 64; };
     if (G.state === "presnap") {
       b.push({ id: "snap", label: "SNAP", key: " ", x: W / 2, y: H - 46, r: 38 });
-      add("audR", "AUD▶", "e"); add("audL", "◀AUD", "q");
+      // no audible buttons: the play chip up top is the tap target, and two more
+      // circles here sat on the end-zone routes
     } else if (G.state === "live") {
       // ball in the air: ONE button matters — time the leap
       if (G.phase === "air" && G.ball.mode === "air" && !G.ball.away) {
         b.push({ id: "jump", label: "JUMP!", key: " ", x: W - 64, y: H - 84, r: 40 });
       } else if (iAmOnOffense()) {
-        if (G.phase === "drop") { add("bullet", "BULLET", " "); add("away", "THRWAWY", "x"); }
+        if (G.phase === "drop") { add("bullet", "BULLET", " "); add("away", "AWAY", "x"); }
         else if (G.phase === "carry") { add("juke", "JUKE", "shift"); add("stiff", "STIFF", "f"); add("dive", "DIVE", "e"); add("lat", "LATRL", "q"); if (rampAvail("A")) add("ramp", "🦖", "r"); }
       } else {
         add("switch", "SWITCH", "tab"); add("jump", "JUMP", " "); add("dive", "DIVE", "e"); add("punch", "PUNCH", "f"); add("soar", "SOAR", "shift"); if (rampAvail("A")) add("ramp", "🦖", "r");
@@ -7122,7 +7134,7 @@
     for (const btn of touchButtons()) {
       cx.fillStyle = "rgba(5,12,8,.6)"; cx.strokeStyle = "rgba(255,210,63,.8)"; cx.lineWidth = 2;
       cx.beginPath(); cx.arc(btn.x, btn.y, btn.r, 0, Math.PI * 2); cx.fill(); cx.stroke();
-      cx.fillStyle = "#ffd23f"; cx.font = PF(btn.label.length > 5 ? 7 : 8); cx.textAlign = "center"; cx.textBaseline = "middle";
+      cx.fillStyle = "#ffd23f"; cx.font = PF(btn.r > 30 ? 12 : btn.label.length > 5 ? 8 : btn.label.length > 4 ? 9 : 11); cx.textAlign = "center"; cx.textBaseline = "middle";
       cx.fillText(btn.label, btn.x, btn.y);
       cx.textBaseline = "alphabetic";
     }
@@ -7772,9 +7784,9 @@
     // cw was 168, which could not hold a signature play name: IMMACULATE
     // RECEPTION is 200px at PF(10). Four cards at 196 plus three 16px gaps is
     // 832px of the 960px canvas, so the room was there.
-    const n = cards.length, cw = 196, gap = 16;
+    const n = cards.length, cw = 214, gap = 14;
     const total = n * cw + (n - 1) * gap, x0 = (W - total) / 2;
-    return cards.map((c, i) => ({ x: x0 + i * (cw + gap), y: 356, w: cw, h: 128, c }));
+    return cards.map((c, i) => ({ x: x0 + i * (cw + gap), y: 352, w: cw, h: 172, c }));
   }
   function playcallClick() {
     const cards = currentCards();
@@ -8002,6 +8014,7 @@
     updateParticles(dt);
 
     const S = G.state;
+    if (S === "playcall" || S === "defcall") G.camX += (losCamX() - G.camX) * Math.min(1, dt * 6);
     // PG responsiveness model: track how long this dead beat has been on
     // screen so any input can advance it past a short read-lockout
     if (S === "dead") {
@@ -8318,8 +8331,8 @@
           e.rbRelease = null;
           const side = e.y >= MID ? 1 : -1;
           e.path = [
-            { x: e.x + 2 * YPX, y: clamp(e.y + side * 55, TOP + 12, BOT - 12) },
-            { x: e.x + 7 * YPX, y: clamp(e.y + side * 85, TOP + 12, BOT - 12) },
+            { x: Math.min(e.x + 2 * YPX, xAtYd(ROUTE_MAX_YD)), y: clamp(e.y + side * 55, TOP + 12, BOT - 12) },
+            { x: Math.min(e.x + 7 * YPX, xAtYd(ROUTE_MAX_YD)), y: clamp(e.y + side * 85, TOP + 12, BOT - 12) },
           ];
           e.endMode = "go"; e.pathI = 0; e.state = "route";
         }
@@ -9363,7 +9376,7 @@
         // on the SWEEP PASS the receivers sell the block... then sneak out deep
         if (G.curPlay && G.curPlay.sweepPass && G.playT > 0.9 && !e.leaked) {
           e.leaked = true; e.state = "route";
-          e.path = [{ x: e.x + 10 * YPX, y: clamp(e.y + (e.y < MID ? -40 : 40), TOP + 12, BOT - 12) }];
+          e.path = [{ x: Math.min(e.x + 10 * YPX, xAtYd(ROUTE_MAX_YD)), y: clamp(e.y + (e.y < MID ? -40 : 40), TOP + 12, BOT - 12) }];
           e.pathI = 0; e.endMode = "go";
           // the sold block WORKED: nearby DBs bit on the run and freeze a beat
           for (const d2 of G.players) {
@@ -11354,13 +11367,13 @@
       fitText("SPD " + Math.round((e2.spd / SPEED_SCALE - 96) / 1.9 + 60) + " STR " + (e2.str || 75) + " JMP " + (e2.jump || 70), cxp, cyp + 27, sc.w - 16, 7, 6);
       fitText("HND " + (e2.hands || 75) + " TKL " + (e2.tkl || 75) + " AGI " + (e2.agi || 75) + " STA " + (e2.stam || 82), cxp, cyp + 39, sc.w - 16, 7, 6);
     }
-    if (G.ticker && G.ticker.t > 0) {
+    if (G.ticker && G.ticker.t > 0 && !["playcall", "defcall", "presnap", "live"].includes(S)) {
       const a = Math.min(1, G.ticker.t * 2);
       cx.save(); cx.globalAlpha = a;
       cx.fillStyle = "rgba(4,10,7,.9)"; cx.fillRect(0, H - 32, W, 18);
       cx.fillStyle = "#ffd23f"; cx.fillRect(0, H - 32, 4, 18);
-      cx.font = PF(8); cx.textAlign = "left"; cx.fillStyle = "#f4f6f1";
-      cx.fillText(G.ticker.text, 12, H - 19);
+      cx.textAlign = "left"; cx.fillStyle = "#f4f6f1";
+      fitText(G.ticker.text, 12, H - 18, W - 24, 9, 7);
       cx.restore();
     }
     drawHUD();
@@ -11395,7 +11408,8 @@
 
   function drawPracticeTips() {
     const off = G.practiceSide === "A";
-    cx.fillStyle = "rgba(4,10,7,.82)"; cx.fillRect(0, 32, W, 18);
+    if (["playcall", "defcall"].includes(G.state)) return;   // the cards own the bottom
+    cx.fillStyle = "rgba(4,10,7,.82)"; cx.fillRect(0, H - 28, W, 22);
     cx.textAlign = "center"; cx.font = PF(7); cx.fillStyle = "#ffd23f";
     const tips = off
       ? "OFFENSE DRILL — PULL BACK=aim, release=throw · SPACE=bullet · W/S=cut · SHIFT=juke · F=stiff · Q=lateral · R=RAMPAGE"
@@ -11404,7 +11418,7 @@
     // line hung 48.5px off BOTH edges of the screen. The strip is already the
     // full width of the game, so size is the only lever left: the offence line
     // lands at PF(6) (906px), the defence line (791px) still fits at PF(7).
-    fitText(tips + "     [P] SWITCH DRILL · [ESC] QUIT", W / 2, 45, W - 24, 7, 6);
+    fitText(tips + "     [P] SWITCH DRILL · [ESC] QUIT", W / 2, H - 13, W - 24, 7, 6);
   }
 
   const PF = (s) => s + "px 'Press Start 2P', monospace";
@@ -14131,31 +14145,45 @@
     cx.fillText(G.selStep === 0 && G.selectFor === "exh" ? "ENTER AGAIN TO PICK THE OPPONENT" : G.selStep === 1 ? "ENTER = KICK OFF" : "ENTER = START", W / 2, 468);
   }
   function drawPlaycall() {
-    cx.fillStyle = "rgba(5,12,8,.55)"; cx.fillRect(0, 330, W, H - 330);
+    const defense = G.state === "defcall";
+    cx.fillStyle = "rgba(5,12,8,.86)"; cx.fillRect(0, 316, W, H - 316);
+    cx.fillStyle = "rgba(255,210,63,.35)"; cx.fillRect(0, 316, W, 1);
     cx.textAlign = "center";
-    cx.font = PF(13); cx.fillStyle = "#ffd23f";
-    const label = G.state === "defcall" ? "DEFENSIVE CALL" : "CALL THE PLAY";
-    cx.fillText(label + "  ·  " + downText() + "  ·  " + (G.state === "defcall" ? "CPU ball" : "your ball"), W / 2, 350);
+    cx.font = PF(12); cx.fillStyle = "#ffd23f";
+    // down and distance live on the scoreboard, and only there
+    cx.fillText(defense ? "PICK YOUR DEFENSE" : "PICK YOUR PLAY", W / 2, 340);
     const cards = currentCards();
-    for (const r2 of cardRects(cards)) {
+    cardRects(cards).forEach((r2, i) => {
       const hov = mouse.x >= r2.x && mouse.x <= r2.x + r2.w && mouse.y >= r2.y && mouse.y <= r2.y + r2.h;
       cx.fillStyle = hov ? "#14402a" : "#0d2519";
       cx.fillRect(r2.x, r2.y, r2.w, r2.h);
-      cx.strokeStyle = hov ? "#ffd23f" : "#1d4030"; cx.lineWidth = 2;
+      cx.strokeStyle = hov ? "#ffd23f" : "#2b5a43"; cx.lineWidth = 2;
       cx.strokeRect(r2.x, r2.y, r2.w, r2.h);
-      cx.fillStyle = "#f4f6f1";
-      const name = r2.c.kind === "play" ? r2.c.play.name : r2.c.kind === "FG" ? "FIELD GOAL" : "PUNT";
-      // With the wider card only the two longest signature names (IMMACULATE
-      // RECEPTION, MINNEAPOLIS MIRACLE) step down to PF(9); everything else
-      // stays at PF(10).
-      fitText(name, r2.x + r2.w / 2, r2.y + 24, r2.w - 16, 10, 8);
-      cx.font = PF(8); cx.fillStyle = "#9db0a4";
-      cx.fillText("[" + (cardRects(cards).indexOf(r2) + 1) + "]", r2.x + r2.w / 2, r2.y + r2.h - 10);
-      if (r2.c.kind === "play") drawMiniPlay(r2.c.play, r2.x + r2.w / 2, r2.y + 72);
+      cx.textAlign = "center"; cx.fillStyle = "#f4f6f1";
+      const kick = r2.c.kind !== "play";
+      const name = !kick ? r2.c.play.name : r2.c.kind === "FG" ? "FIELD GOAL" : "PUNT";
+      fitText(name, r2.x + r2.w / 2, r2.y + 22, r2.w - 16, 11, 8);
+      if (!kick) drawMiniPlay(r2.c.play, r2.x + r2.w / 2, r2.y + 91);
       else {
-        cx.font = PF(22); cx.fillText(r2.c.kind === "FG" ? "🦶" : "☁", r2.x + r2.w / 2, r2.y + 80);
+        cx.fillStyle = "#ffd23f"; cx.font = PF(26);
+        cx.fillText(r2.c.kind === "FG" ? Math.round(100 - G.losYd + 17) + "" : "4TH", r2.x + r2.w / 2, r2.y + 92);
+        cx.fillStyle = "#9db0a4"; cx.font = PF(10);
+        cx.fillText(r2.c.kind === "FG" ? "YARDS" : "KICK IT AWAY", r2.x + r2.w / 2, r2.y + 118);
       }
-    }
+      // key badge
+      if (!G.touch) {
+        cx.fillStyle = "#ffd23f"; cx.fillRect(r2.x + 6, r2.y + r2.h - 24, 18, 18);
+        cx.fillStyle = "#0a1f14"; cx.font = PF(10); cx.textAlign = "center";
+        cx.fillText(String(i + 1), r2.x + 16, r2.y + r2.h - 9);
+      }
+      if (!kick) {
+        const p = r2.c.play;
+        cx.fillStyle = "#9db0a4"; cx.textAlign = "center";
+        const cap = p.rush ? "RUSH " + p.rush + (p.man ? " · MAN" : " · ZONE") : p.type === "run" ? (p.hbPass ? "TRICK" : "RUN") :
+          (p.tags && p.tags.includes("deep")) || p.deep ? "DEEP PASS" : p.tags && p.tags.includes("quick") ? "QUICK PASS" : "PASS";
+        fitText(cap, r2.x + r2.w / 2 + 6, r2.y + r2.h - 10, r2.w - 60, 9, 8);
+      }
+    });
   }
   // Play-card minis are CHALKBOARD DIAGRAMS: pixel dots on the palette with
   // the gold primary read telling you the play's intent at a glance — the
@@ -14183,47 +14211,81 @@
     cx.beginPath(); cx.moveTo(0, 0); cx.lineTo(-4, -3); cx.moveTo(0, 0); cx.lineTo(-4, 3); cx.stroke();
     cx.restore();
   }
+  // The card IS the field, shrunk: same alignments and route points as
+  // buildPlayers, one scale both ways, same colours as the turf. Everything is
+  // clamped to the sidelines, so nothing can leave the card.
+  const MINI_S = 0.245;
   function drawMiniPlay(play, cxx, cyy) {
-    if (!play.routes && play.type !== "run") {
-      // defensive call: X marks
-      cx.font = PF(9); cx.fillStyle = "#ff7a6b"; cx.textAlign = "center";
-      const n = play.rush || 3;
-      cx.fillText("RUSH " + n, cxx, cyy);
-      cx.fillText(play.man ? "MAN COVER" : "ZONE COVER", cxx, cyy + 22);
-      return;
-    }
-    // LOS tick: a dotted sage line so every diagram reads as a piece of field
+    const defense = !play.routes && play.type !== "run";
+    const lx = cxx - (defense ? 44 : 72);                     // line of scrimmage
+    const X = (x) => lx + x * MINI_S;
+    const Y = (y) => cyy + (clamp(y, TOP + 10, BOT - 10) - MID) * MINI_S;
+    const man = (x, y, color, size) => {
+      const z = size || 5; cx.fillStyle = color;
+      cx.fillRect(Math.round(X(x) - z / 2), Math.round(Y(y) - z / 2), z, z);
+    };
     cx.fillStyle = "rgba(157,176,164,.5)";
-    for (let y = cyy - 30; y <= cyy + 34; y += 5) cx.fillRect(Math.round(cxx - 42), y, 1, 2);
+    for (let y = cyy - 52; y <= cyy + 52; y += 5) cx.fillRect(Math.round(lx), y, 1, 2);
+    if (defense) { drawMiniDefense(play, X, Y, man); return; }
+    for (let i = 0; i < 5; i++) man(-14, MID - 64 + i * 32, "rgba(157,176,164,.6)");
+    man(-46, MID, "#f4f6f1");
     if (play.type === "run") {
-      const lane = play.lane || 0;
-      const pts = [
-        { x: cxx - 20, y: cyy + 16 },
-        { x: cxx - 6, y: cyy + 16 },
-        { x: cxx + 26, y: cyy + 16 + lane * 18 - 8 },
-      ];
-      miniDots(pts, "#ffd23f");
-      miniChevron(pts[1], pts[2], "#ffd23f");
-      cx.fillStyle = "#f4f6f1"; cx.fillRect(cxx - 24, cyy + 13, 6, 6);
+      const lane = clamp(MID + (play.lane || 0) * 44, TOP + 16, BOT - 16), ry = MID + 14;
+      const pts = [[-56, ry], [60 - 56, (ry + lane) / 2], [170 - 56, lane]].map(([x, y]) => ({ x: X(x), y: Y(y) }));
+      man(-56, ry, "#ffd23f", 6);
+      miniDots(pts, "#ffd23f", 3); miniChevron(pts[1], pts[2], "#ffd23f");
       return;
     }
-    const offs = [[-46, -24], [-30, -10], [14, 10], [34, 24], [-40, 30]];
-    const keysR = ["WR1", "WR3", "TE", "WR2", "RB"];
-    const prim = play.primary || "WR1";
-    for (let i = 0; i < keysR.length; i++) {
-      const rt = play.routes[keysR[i]];
+    const from = { WR1: [-10, TOP + 36], WR3: [-22, TOP + 110], TE: [-12, BOT - 120], WR2: [-10, BOT - 36], RB: [-56, MID + 14] };
+    const prim = play.primary || "WR1", maxX = (ROUTE_MAX_YD - G.losYd) * YPX;
+    // the primary is drawn last so no other route can cross over it
+    for (const k of Object.keys(from).sort((a, b) => (a === prim) - (b === prim))) {
+      const rt = play.routes[k];
+      const [x0, y0] = from[k];
+      const col = k === prim ? "#ffd23f" : k === "RB" ? "#9db0a4" : "rgba(244,246,241,.75)";
+      man(x0, y0, col);
       if (!rt || rt.end === "block") continue;
-      let px = cxx - 50 + 8, py = cyy + offs[i][1];
-      const pts = [{ x: px, y: py }];
-      for (const [dyd, dy] of rt.pts) { px += dyd * 2.4; py += dy * 0.22; pts.push({ x: px, y: py }); }
-      if (rt.end === "go") pts.push({ x: px + 16, y: py });
-      const isPrim = keysR[i] === prim;
-      miniDots(pts, isPrim ? "#ffd23f" : "rgba(244,246,241,.55)");
-      if (isPrim) miniChevron(pts[pts.length - 2], pts[pts.length - 1], "#ffd23f");
-      else {
-        cx.fillStyle = "rgba(244,246,241,.55)";
-        cx.fillRect(Math.round(pts[pts.length - 1].x) - 1, Math.round(pts[pts.length - 1].y) - 1, 2, 2);
+      // waypoints are offsets from the ALIGNMENT, not from each other
+      const pts = [[x0, y0]].concat(rt.pts.map(([dyd, dy]) => [Math.min(x0 + dyd * YPX + 10, maxX), clamp(y0 + dy, TOP + 10, BOT - 10)]));
+      const last = pts[pts.length - 1];
+      if (rt.end === "go") pts.push([Math.min(last[0] + 80, maxX + YPX), last[1]]);
+      const px = pts.map(([x, y]) => ({ x: X(x), y: Y(y) }));
+      miniDots(px, col, k === prim ? 3 : 2);
+      miniChevron(px[px.length - 2], px[px.length - 1], col);
+    }
+  }
+  // who rushes, who covers whom, and where the zones sit (mirrors buildPlayers)
+  function drawMiniDefense(play, X, Y, man) {
+    const RUSH = "#ff7a6b", COVER = "#8ecafc", MANC = "#f4f6f1";
+    const rush = play.rush || 4;
+    const rusher = (x, y) => {
+      man(x, y, RUSH, 6);
+      const a = { x: X(x), y: Y(y) }, b = { x: X(x - 90), y: Y(y) };
+      miniDots([a, b], RUSH); miniChevron(a, b, RUSH);
+    };
+    [-60, -20, 20, 60].forEach((dy, i) => { if (i === 3 && rush <= 3) man(16, MID + dy, MANC, 6); else rusher(16, MID + dy); });
+    const lbX = play.run ? 40 : 90;
+    [-50, 50].forEach((dy, i) => {
+      if (rush >= 5 + i) rusher(lbX, MID + dy);
+      else man(lbX, MID + dy, i === 0 && (play.spy || play.tampa) ? "#ffd23f" : MANC, 6);
+    });
+    const sX = play.deep ? (play.prevent ? 320 : 260) : null;
+    if (play.man) {
+      for (const [x, y] of [[34, TOP + 36], [30, TOP + 110], [34, BOT - 36]]) {
+        man(x, y, MANC, 6);
+        miniDots([{ x: X(x), y: Y(y) }, { x: X(x + 90), y: Y(y) }], MANC);
       }
+      if (sX) { man(sX, MID - 90, COVER, 6); man(sX, MID + 90, COVER, 6); }
+      else { man(play.run ? 40 : 150, BOT - 130, MANC, 6); man(play.run ? 40 : 230, MID, COVER, 6); }
+      return;
+    }
+    const cbX = play.deep ? 300 : 190, sfX = play.deep ? 380 : 260;
+    const zones = [[cbX, TOP + 70], [cbX, BOT - 70], [cbX, MID], [sfX, MID + 110], [sfX, MID - 110]];
+    if (play.tampa) zones.push([280, MID]);
+    for (const [x, y] of zones) {
+      const zx = Math.round(X(x)), zy = Math.round(Y(y));
+      cx.fillStyle = "rgba(142,202,252,.28)"; cx.fillRect(zx - 11, zy - 8, 22, 16);
+      cx.fillStyle = COVER; cx.fillRect(zx - 2, zy - 2, 5, 5);
     }
   }
 
@@ -14268,6 +14330,24 @@
       }
     }
   }
+  function presnapHint() {
+    if (iAmOnOffense()) return G.touch ? "PULL BACK ON YOUR QB TO THROW" : "PULL BACK ON YOUR QB TO THROW  ·  SPACE TO SNAP";
+    return G.touch ? "TAP A DINO TO CONTROL HIM" : "CLICK A DINO TO CONTROL HIM  ·  SPACE TO START";
+  }
+  // The footer strip. It starts right of the player plate (and stops short of the
+  // big centre button on touch), so neither can cover it again.
+  const FOOTER = { x: 270, w: 680, touchX: 10, touchW: 400 };
+  function footerHint(txt) {
+    if (!txt || G.practice) return;   // the drill strip owns this row in practice
+    const fx = G.touch ? FOOTER.touchX : FOOTER.x, fw = G.touch ? FOOTER.touchW : FOOTER.w;
+    const size = fitFont(txt, fw - 20, 10, 8);
+    const tw = Math.ceil(withFont(PF(size), () => cx.measureText(txt).width)) + 20;
+    const mid = G.touch ? fx + tw / 2 : fx + fw / 2;
+    const fy = G.touch ? H - 60 : H - 28;
+    cx.fillStyle = "rgba(4,10,7,.8)"; cx.fillRect(Math.round(mid - tw / 2), fy, tw, 22);
+    cx.textAlign = "center"; cx.fillStyle = "#ffd23f";
+    fitText(txt, mid, fy + 16, fw - 20, 10, 8);
+  }
   function drawPresnapUI() {
     if (iAmOnOffense() && G.curPlay) {
       if (G.curPlay.type === "pass") {
@@ -14287,7 +14367,7 @@
           const pts = [{ x: e.x - G.camX, y: e.y }].concat(e.path.map((wp) => ({ x: wp.x - G.camX, y: wp.y })));
           if (e.endMode === "go") {
             const lp = pts[pts.length - 1];
-            pts.push({ x: lp.x + 80, y: lp.y });
+            pts.push({ x: Math.min(lp.x + 80, xAtYd(ROUTE_MAX_YD + 1) - G.camX), y: lp.y });
           }
           // palette color code: GOLD = the play's primary read, chalk = the
           // rest, sage = the back — the routes team WITH the field now
@@ -14308,32 +14388,15 @@
         }
       }
     }
-    // down & distance plate ON the field at the line of scrimmage
-    if (!G.patMode) {
-      // Same reason as the LOS stripe: on an extra point the snap is at
-      // enterKick's fixed origin, not at the touchdown's line of scrimmage, so
-      // anchoring the plate to G.losYd would strand it ~17 yards downfield of
-      // the formation. Gated on state "kick" so a spent G.kick cannot drag the
-      // plate into the next drive.
-      const losX = xAtYd(G.state === "kick" && G.kick && G.kick.originYd != null ? G.kick.originYd : G.losYd) - G.camX;
-      if (losX > -80 && losX < W + 80) {
-        const txt = downText();
-        cx.font = PF(10); cx.textAlign = "center";
-        const w2 = cx.measureText(txt).width + 26;
-        cx.fillStyle = "rgba(4,10,7,.85)"; cx.fillRect(losX - w2 / 2 - 60, MID + 62, w2, 24);
-        cx.strokeStyle = "rgba(244,246,241,.35)"; cx.strokeRect(losX - w2 / 2 - 60, MID + 62, w2, 24);
-        cx.fillStyle = "#f4f6f1"; cx.fillText(txt, losX - 60, MID + 79);
-      }
-    }
     // CHANGE PLAY chip — top-right, like the reference
     if (!G.patMode && (iAmOnOffense() || iAmOnDefense())) {
       cx.fillStyle = "rgba(4,10,7,.85)"; cx.fillRect(W - 196, 44, 178, 40);
       cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(W - 196, 44, 178, 40);
-      cx.font = PF(9); cx.textAlign = "center"; cx.fillStyle = "#ffd23f";
-      cx.fillText(iAmOnOffense() ? "CHANGE PLAY" : "CHANGE DEFENSE", W - 107, 60);
-      cx.font = PF(7); cx.fillStyle = "#9db0a4";
+      cx.textAlign = "center"; cx.fillStyle = "#f4f6f1";
       const name = iAmOnOffense() ? (G.curPlay ? G.curPlay.name : "") : (G.defCall ? G.defCall.name : "");
-      cx.fillText("⟳ " + name, W - 107, 76);
+      fitText(name, W - 107, 62, 166, 10, 8);
+      cx.fillStyle = "#ffd23f"; cx.font = PF(8);
+      cx.fillText(G.touch ? "TAP TO CHANGE" : "Q / E  CHANGE", W - 107, 78);
     }
     // star players: yellow star + soft gold pulse + initials (Retro style)
     const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 260);
@@ -14349,30 +14412,24 @@
       cx.fillText("★", ex, e.y - 40);
       if (e.routeEligible && e.name) {
         const init = e.name.split(" ").map((w) => w[0]).join(".");
-        cx.font = PF(7); cx.fillStyle = "rgba(244,246,241,.85)";
+        cx.font = PF(8); cx.fillStyle = "rgba(244,246,241,.85)";
         cx.fillText(init, ex + 16, e.y - 30);
       }
     }
     cx.textAlign = "center"; cx.font = PF(9);
-    // TEXT BOX: the offence hint is 78 characters, 702px at PF(9), and this
-    // plate used to be 580 — the gold copy hung 61px off BOTH ends of its own
-    // backing onto the grass. The plate is now sized to the copy (740px, still
-    // 110px clear of each screen edge) and fitText is the belt and braces.
-    cx.fillStyle = "rgba(0,0,0,.55)"; cx.fillRect(W / 2 - 370, H - 30, 740, 22);
-    cx.fillStyle = "#ffd23f";
-    // the footer teaches the SIGNATURE gesture, not the fallback
-    fitText(iAmOnOffense()
-      ? "HOLD YOUR QB & PULL BACK = SNAP + THROW  ·  SPACE = SNAP  ·  Q/E = CHANGE PLAY"
-      : "TAP A DINO TO CONTROL HIM  ·  SPACE = SNAP  ·  Q/E = CHANGE DEFENSE", W / 2, H - 14, 720, 9, 7);
+    // one line, only what this moment needs, in the words of the device in use
+    footerHint(presnapHint());
     // first-3-snaps coach bubble floats over the QB himself
     if (iAmOnOffense() && (G.snapTaught || 0) < 3 && !G.patMode) {
       const qb2 = G.players.find((p) => p.team === "off" && p.role === "QB");
       if (qb2) {
         const bx2 = qb2.x - G.camX, pulse = Math.sin(performance.now() / 260) * 2;
-        cx.fillStyle = "rgba(4,10,7,.85)"; cx.fillRect(bx2 - 84, qb2.y - 58 + pulse, 168, 18);
-        cx.strokeStyle = "#ffd23f"; cx.lineWidth = 1; cx.strokeRect(bx2 - 84, qb2.y - 58 + pulse, 168, 18);
-        cx.font = PF(7); cx.fillStyle = "#ffd23f";
-        cx.fillText("HOLD ME + PULL BACK ⟵", bx2, qb2.y - 45 + pulse);
+        // behind the quarterback, over open grass: above him it sat on the line
+        const bw = 212, bl = Math.max(6, bx2 - bw - 4), bt = Math.round(qb2.y - 62 + pulse);
+        cx.fillStyle = "rgba(4,10,7,.9)"; cx.fillRect(bl, bt, bw, 24);
+        cx.strokeStyle = "#ffd23f"; cx.lineWidth = 1; cx.strokeRect(bl, bt, bw, 24);
+        cx.textAlign = "center"; cx.fillStyle = "#ffd23f";
+        fitText("HOLD ME + PULL BACK", bl + bw / 2, bt + 17, bw - 12, 10, 8);
       }
     }
   }
@@ -14427,8 +14484,8 @@
     // grip planted but not pulled yet: coach the windup
     if (G.slingAnchor && !G.aim && G.ball.holder && mouse.down) {
       const qb = G.ball.holder;
-      cx.font = PF(8); cx.fillStyle = "#ffd23f"; cx.textAlign = "center";
-      cx.fillText("⟵ PULL BACK TO WIND UP", qb.x - G.camX, qb.y - 44);
+      cx.font = PF(10); cx.fillStyle = "#ffd23f"; cx.textAlign = "center";
+      cx.fillText("PULL BACK", qb.x - G.camX, qb.y - 44);
     }
     // aiming arc
     if (G.aim && G.ball.holder) {
@@ -14506,32 +14563,37 @@
     const cc = G.controlled;
     const prompt = (txt, tint) => {
       const px = cc.x - G.camX, py = cc.y - 40;
-      cx.font = PF(8); cx.textAlign = "center";
+      cx.font = PF(9); cx.textAlign = "center";
       const w2 = cx.measureText(txt).width + 12;
-      cx.fillStyle = "rgba(5,12,8,.8)"; cx.fillRect(px - w2 / 2, py - 10, w2, 14);
+      cx.fillStyle = "rgba(5,12,8,.8)"; cx.fillRect(px - w2 / 2, py - 13, w2, 18);
       cx.fillStyle = tint || "#ffd23f"; cx.fillText(txt, px, py);
     };
     if (cc && G.state === "live" && !G.soarAim) {
       if (iAmOnOffense() && cc === G.carrier && G.phase === "carry") {
         // a trailing teammate exists to pitch to?
         const mate = G.players.find((p) => p.team === "off" && p !== cc && p.role !== "OL" && p.x < cc.x - 4);
-        if (mate && !cc.canPass) prompt("Q LATERAL");
-        else if (cc.canPass) prompt("HOLD & PULL BACK TO PASS · Q LATERAL");
+        if (mate && !cc.canPass) prompt(G.touch ? "LATERAL OPEN" : "Q LATERAL");
+        else if (cc.canPass) prompt("PULL BACK TO PASS");
       } else if (!iAmOnOffense() && cc.soarT <= 0) {
         if (cc.species === "quetz" && soarReady(cc)) {
           prompt((cc.soarCharge >= 0.98 ? "SOAR — FULL RANGE" : "SOAR — SHORT HOP (" + Math.round(cc.soarCharge * 100) + "%)"), "#8ecafc");
         }
         else if (cc.species === "quetz") prompt("WINGS CHARGING " + Math.round((cc.soarCharge || 0) * 100) + "%", "#5a7a94");
-        else if (cc.blockedBy) prompt("SHIFT: SPIN OFF THE BLOCK", "#ff8a5c");
-        else if (G.carrier && dist(cc, G.carrier) < 46) prompt("JUMP + F PUNCH", "#ff8a5c");
+        else if (cc.blockedBy) prompt(G.touch ? "SOAR = SPIN FREE" : "SHIFT = SPIN FREE", "#ff8a5c");
+        else if (G.carrier && dist(cc, G.carrier) < 46) prompt(G.touch ? "DIVE TO TACKLE" : "E = DIVE TACKLE", "#ff8a5c");
       }
     }
-    // defense footer hint
-    if (!iAmOnOffense() && G.controlled) {
-      cx.font = PF(8); cx.fillStyle = "rgba(244,246,241,.7)"; cx.textAlign = "center";
-      const soarer = G.controlled.species === "quetz";
-      cx.fillText("TAB SWITCH · SPACE JUMP · CLICK/E DIVE · JUMP+F PUNCH" + (soarer ? " · PULL-CLICK / SHIFT = SOAR" : ""), W / 2, H - 14);
+    // one contextual line; on touch the buttons already say all of this
+    if (!G.touch && !G.practice && G.controlled) footerHint(liveHint());
+  }
+  function liveHint() {
+    if (G.phase === "air") return G.ball.away ? "" : "SPACE = JUMP AS THE BALL COMES DOWN";
+    if (iAmOnOffense()) {
+      if (G.phase === "drop") return G.aim ? "RELEASE = LOB  ·  SPACE = BULLET" : "";
+      return G.controlled === G.carrier && G.phase === "carry" ? "W / S CUT  ·  SHIFT JUKE  ·  F STIFF-ARM  ·  E DIVE" : "";
     }
+    if (G.controlled.species === "quetz") return "TAB SWITCH  ·  SPACE JUMP  ·  E DIVE  ·  SHIFT SOAR";
+    return "TAB SWITCH  ·  SPACE JUMP  ·  E DIVE  ·  JUMP + F PUNCH";
   }
 
   // How much room the kick title has before it reaches the WIND readout
@@ -14726,54 +14788,74 @@
   }
 
   function drawHUD() {
-    // opaque top bar so the scoreboard reads over bright skylines/crowds
-    cx.fillStyle = "rgba(4,10,7,.97)"; cx.fillRect(0, 0, W, 30);
-    cx.fillStyle = "rgba(255,210,63,.35)"; cx.fillRect(0, 30, W, 1); // thin gold underline
-    cx.textAlign = "left"; cx.font = PF(11);
+    // ONE scoreboard: teams, score, timeouts, possession, clock and down in a
+    // single panel. They used to be spread over a 960px strip at 9-11px, with
+    // the down repeated on the turf and again over the play cards.
     const nA = G.my || "YOU", nB = G.opp || "CPU";
-    hudText(nA + " " + G.score.A, 14, 20, G._popA ? "#ffd23f" : hudColor(G.my));
-    hudText("—", 118, 20, "#9db0a4");
-    hudText(nB + " " + G.score.B, 140, 20, G._popB ? "#ffd23f" : hudColor(G.opp));
-    // floating +N tags rise off the bug when points land
-    for (const [pop, px] of [[G._popA, 60], [G._popB, 186]]) {
-      if (!pop) continue;
-      cx.globalAlpha = Math.min(1, pop.t);
-      cx.font = PF(10); cx.fillStyle = "#ffd23f";
-      cx.fillText("+" + pop.amt, px, 20 + (1.2 - pop.t) * -14 + 14);
-      cx.globalAlpha = 1;
-      cx.font = PF(11);
-    }
-    cx.textAlign = "center";
+    if (G.state !== "halftime") { cx.fillStyle = "rgba(4,10,7,.9)"; cx.fillRect(0, 0, W, 30); }
+    const SB = { x: 250, y: 3, team: 150, mid: 160, h: 46 };
+    const midX = SB.x + SB.team, bX = midX + SB.mid;
+    cx.fillStyle = "#04100a"; cx.fillRect(SB.x - 2, SB.y - 2, SB.team * 2 + SB.mid + 4, SB.h + 4);
+    const teamBox = (ab, side, x, mirror) => {
+      const base = TEAMS[ab] ? TEAMS[ab][1] : "#1d4030";
+      const ink = lum(base) > 140 ? "#0a1410" : "#ffffff";
+      cx.fillStyle = base; cx.fillRect(x, SB.y, SB.team, SB.h);
+      cx.fillStyle = TEAMS[ab] ? TEAMS[ab][2] : "#ffd23f"; cx.fillRect(x, SB.y + SB.h - 4, SB.team, 4);
+      const pop = side === "A" ? G._popA : G._popB;
+      cx.fillStyle = ink; cx.font = PF(14);
+      cx.textAlign = mirror ? "right" : "left";
+      cx.fillText(ab, mirror ? x + SB.team - 10 : x + 10, SB.y + 24);
+      cx.font = PF(20); cx.textAlign = mirror ? "left" : "right";
+      cx.fillStyle = pop ? "#ffd23f" : ink;
+      cx.fillText(String(G.score[side]), mirror ? x + 12 : x + SB.team - 10, SB.y + 29);
+      // timeouts, tucked under the name
+      if (G.timeouts && !G.practice) {
+        cx.fillStyle = ink;
+        for (let i = 0; i < (G.timeouts[side] || 0); i++) cx.fillRect(mirror ? x + SB.team - 17 - i * 11 : x + 10 + i * 11, SB.y + 31, 8, 4);
+      }
+      if (pop) {   // +N rises off the box when points land
+        cx.globalAlpha = Math.min(1, pop.t);
+        cx.font = PF(12); cx.fillStyle = "#ffd23f"; cx.textAlign = "center";
+        cx.fillText("+" + pop.amt, x + SB.team / 2, SB.y + SB.h + 18 - (1.2 - pop.t) * 8);
+        cx.globalAlpha = 1;
+      }
+    };
+    teamBox(nA, "A", SB.x, false); teamBox(nB, "B", bX, true);
     const qtxt = G.quarter <= 4 ? "Q" + G.quarter : "OT";
     const mm = Math.floor(G.clock / 60), ss = ("0" + Math.floor(G.clock % 60)).slice(-2);
-    const ckCol = G.clock <= 0 ? "#ff5533" : G.clock < 60 ? "#ffd23f" : "#f4f6f1";
-    hudText(qtxt + " " + mm + ":" + ss, W / 2 - 60, 20, ckCol);
-    hudText(downText(), W / 2 + 62, 20, "#ffd23f");
-    // possession + weather
-    cx.textAlign = "right"; cx.font = PF(9);
-    const wIco = G.weather ? (G.weather.type === "RAIN" ? "☔" : G.weather.type === "SNOW" ? "❄" : "☀") : "";
-    hudText("◈ " + (G.drive === "A" ? nA : nB) + " BALL  " + wIco + " " + windArrow(), W - 120, 20, "#9db0a4");
+    cx.textAlign = "center"; cx.font = PF(13);
+    cx.fillStyle = G.clock <= 0 ? "#ff5533" : G.clock < 60 ? "#ffd23f" : "#f4f6f1";
+    cx.fillText(qtxt + " " + mm + ":" + ss, midX + SB.mid / 2, SB.y + 20);
+    if (G.state !== "halftime") {
+      cx.font = PF(11); cx.fillStyle = "#ffd23f";
+      cx.fillText(downText(), midX + SB.mid / 2, SB.y + 39);
+      // possession: a gold arrow on the side of the team with the ball
+      const px = G.drive === "A" ? midX + 5 : bX - 5, dir = G.drive === "A" ? -1 : 1;
+      for (let i = 0; i < 5; i++) cx.fillRect(px + dir * (i - 2) - 1, SB.y + 30 - (4 - i), 2, (4 - i) * 2 + 1);
+    }
+    // weather, one plate on the left
+    if (G.weather && G.state !== "halftime") {
+      const wd = G.weather.wind, mph = Math.round(Math.hypot(wd.x, wd.y) / 6);
+      const t = G.weather.temp != null ? G.weather.temp : 72;
+      cx.textAlign = "left"; cx.font = PF(9);
+      cx.fillStyle = t <= 32 ? "#8ecafc" : t >= 85 ? "#ff8a5c" : "#c9d6cd";
+      const sky = G.stadium && G.stadium.dome ? "DOME" : G.weather.type === "RAIN" ? "RAIN" : G.weather.type === "SNOW" ? "SNOW" : "";
+      cx.fillText([t + "°F", sky, mph ? "WIND " + mph + windArrow() : ""].filter(Boolean).join(" "), 12, 20);
+    }
     // controlled-player plate: condition smiley + NAME [ROLE] (Retro style)
     const cc0 = G.controlled || G.carrier;
-    if (cc0 && cc0.name && ["live", "presnap"].includes(G.state)) {
+    if (cc0 && cc0.name && !G.practice && ["live", "presnap"].includes(G.state)) {
       const cond = cc0.stamNow == null ? 1 : cc0.stamNow;
       const face = cond > 0.65 ? "#ffd23f" : cond > 0.35 ? "#ff9b3f" : "#ff5533";
-      cx.fillStyle = "rgba(4,10,7,.7)"; cx.fillRect(10, H - 34, 250, 24);
-      cx.fillStyle = face; cx.fillRect(16, H - 30, 16, 16);
+      cx.fillStyle = "rgba(4,10,7,.8)"; cx.fillRect(10, H - 28, 250, 22);
+      cx.fillStyle = face; cx.fillRect(16, H - 25, 16, 16);
       cx.fillStyle = "#101010";
-      cx.fillRect(20, H - 26, 2, 3); cx.fillRect(26, H - 26, 2, 3);       // eyes
-      if (cond > 0.65) cx.fillRect(20, H - 19, 8, 2);                     // smile
-      else if (cond > 0.35) { cx.fillRect(20, H - 18, 8, 2); }            // flat
-      else { cx.fillRect(20, H - 17, 8, 2); cx.fillRect(19, H - 19, 2, 2); cx.fillRect(27, H - 19, 2, 2); } // frown
-      cx.font = PF(9); cx.textAlign = "left"; cx.fillStyle = "#f4f6f1";
-      cx.fillText(lastName(cc0.name) + " [" + (cc0.role || "") + "]", 40, H - 17);
-    }
-    // timeout pips (3 per half per side) under the scoreboard
-    if (G.timeouts && !G.practice) {
-      cx.fillStyle = "#ffd23f";
-      for (let i = 0; i < (G.timeouts.A || 0); i++) cx.fillRect(14 + i * 8, 26, 5, 3);
-      cx.fillStyle = "#9db0a4";
-      for (let i = 0; i < (G.timeouts.B || 0); i++) cx.fillRect(140 + i * 8, 26, 5, 3);
+      cx.fillRect(20, H - 21, 2, 3); cx.fillRect(26, H - 21, 2, 3);       // eyes
+      if (cond > 0.65) cx.fillRect(20, H - 14, 8, 2);                     // smile
+      else if (cond > 0.35) { cx.fillRect(20, H - 13, 8, 2); }            // flat
+      else { cx.fillRect(20, H - 12, 8, 2); cx.fillRect(19, H - 14, 2, 2); cx.fillRect(27, H - 14, 2, 2); } // frown
+      cx.textAlign = "left"; cx.fillStyle = "#f4f6f1";
+      fitText(lastName(cc0.name).toUpperCase() + " " + (cc0.role || ""), 40, H - 12, 212, 10, 8);
     }
     // STOP CLOCK chip: shown during the dead beat while the clock would run
     // (stopChipVisible is THE shared truth — the tap hotspot mirrors it)
@@ -14781,7 +14863,7 @@
       cx.fillStyle = "rgba(4,10,7,.85)"; cx.fillRect(10, 40, 196, 36);
       cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(10, 40, 196, 36);
       cx.font = PF(9); cx.textAlign = "left"; cx.fillStyle = "#ffd23f";
-      cx.fillText("⏱ STOP CLOCK (T)", 22, 63);
+      cx.fillText(G.touch ? "STOP CLOCK" : "STOP CLOCK (T)", 22, 63);
     }
     // SAVE HIGHLIGHT chip: the GIF exporter's own door (see highlightBeat).
     // highlightChipRect() is THE shared truth — the tap hotspot mirrors it.
@@ -14790,53 +14872,27 @@
       cx.fillStyle = "rgba(4,10,7,.85)"; cx.fillRect(hr.x, hr.y, hr.w, hr.h);
       cx.strokeStyle = "#ff5533"; cx.lineWidth = 2; cx.strokeRect(hr.x, hr.y, hr.w, hr.h);
       cx.font = PF(9); cx.textAlign = "left"; cx.fillStyle = "#ff5533";
-      cx.fillText("🎥 SAVE HIGHLIGHT (G)", hr.x + 12, hr.y + 23);
+      cx.fillText(G.touch ? "SAVE HIGHLIGHT" : "SAVE HIGHLIGHT (G)", hr.x + 12, hr.y + 23);
     }
     // rampage meter (one per half — spent = grayed out until the break).
     // 2-player versus draws BOTH meters, one per human.
-    const drawRampMeter = (side, mx0) => {
+    const drawRampMeter = (side, my) => {
+      const mx0 = W - 164, mw = 152, mh = 17;
       const spent = !G.practice && G.rampUsed && G.rampUsed[side] === (G.quarter <= 2 ? 1 : 2);
-      cx.fillStyle = "#0d2519"; cx.fillRect(mx0, 8, 90, 14);
-      const rp = G.rampage[side];
-      cx.fillStyle = spent ? "#3a4441" : (rp >= 100 ? "#ff4444" : "#e8622c");
-      cx.fillRect(mx0, 8, 90 * (spent ? 1 : rp / 100), 14);
-      const ready = !spent && rp >= 100, pulse = 0.5 + 0.5 * Math.sin(performance.now() / 110);
-      if (ready) { cx.fillStyle = "rgba(255,210,63," + (0.25 + 0.4 * pulse) + ")"; cx.fillRect(mx0 - 4, 4, 98, 22); }
-      cx.strokeStyle = ready ? "#ffd23f" : "#f4f6f1"; cx.lineWidth = ready ? 2 : 1; cx.strokeRect(mx0, 8, 90, 14); cx.lineWidth = 1;
-      cx.font = PF(7); cx.textAlign = "center";
+      const rp = G.rampage[side], ready = !spent && rp >= 100, pulse = 0.5 + 0.5 * Math.sin(performance.now() / 110);
+      cx.fillStyle = "#0d2519"; cx.fillRect(mx0, my, mw, mh);
+      cx.fillStyle = spent ? "#3a4441" : (ready ? "#ff4444" : "#e8622c");
+      cx.fillRect(mx0, my, mw * (spent ? 1 : rp / 100), mh);
+      if (ready) { cx.fillStyle = "rgba(255,210,63," + (0.25 + 0.4 * pulse) + ")"; cx.fillRect(mx0, my, mw, mh); }
+      cx.strokeStyle = ready ? "#ffd23f" : "rgba(244,246,241,.5)"; cx.lineWidth = ready ? 2 : 1; cx.strokeRect(mx0, my, mw, mh); cx.lineWidth = 1;
+      cx.font = PF(9); cx.textAlign = "center";
       cx.fillStyle = spent ? "#9db0a4" : (ready && pulse > 0.5 ? "#1a1200" : "#fff");
-      cx.fillText(spent ? "SPENT·½" : (rp >= 100 ? "R=RAMPAGE!" : "🦖RAMPAGE"), mx0 + 45, 18);
+      cx.fillText(spent ? "SPENT" : ready ? (G.touch ? "RAMPAGE!" : "R = RAMPAGE!") : "RAMPAGE", mx0 + mw / 2, my + 13);
     };
-    drawRampMeter("A", W - 104);
-    if (G.humanB) drawRampMeter("B", W - 204);
-
-    // compact temperature + time-of-day dial (hidden under the practice tips bar)
-    if (!G.practice && G.stadium && ["live", "presnap", "dead", "playcall", "defcall", "kick", "ptchoice"].includes(G.state)) {
-      const dx = W - 30, dy = 44, r = 9;
-      cx.fillStyle = "rgba(4,10,7,.75)";
-      cx.beginPath(); cx.arc(dx, dy, r + 2, 0, Math.PI * 2); cx.fill();
-      // sun arcs across the dial by time of day; moon at night; bulb icon in domes
-      cx.strokeStyle = "rgba(255,255,255,.25)"; cx.lineWidth = 1;
-      cx.beginPath(); cx.arc(dx, dy, r, 0, Math.PI * 2); cx.stroke();
-      if (G.stadium.dome) {
-        cx.fillStyle = "#f4e9c0"; cx.fillRect(dx - 2, dy - 4, 4, 5); cx.fillRect(dx - 1, dy + 2, 2, 2); // roof light
-      } else {
-        const ang = { day: -Math.PI / 2, dusk: -Math.PI / 8, night: Math.PI / 2 }[G.stadium.time] || -Math.PI / 2;
-        const sx2 = dx + Math.cos(ang) * (r - 3), sy2 = dy + Math.sin(ang) * (r - 3);
-        cx.fillStyle = G.stadium.time === "night" ? "#cfd8ea" : "#ffd23f";
-        cx.beginPath(); cx.arc(sx2, sy2, 3, 0, Math.PI * 2); cx.fill();
-      }
-      // TEXT BOX: this readout had none -- it sat on bare grass next to the
-      // dial, so it was only legible over dark turf, and a checker has nothing
-      // to measure it against. A plate measured from the string fixes both.
-      const t = G.weather.temp != null ? G.weather.temp : 72;
-      const ts = t + "°F";
-      cx.font = PF(7); cx.textAlign = "right";
-      const tw2 = Math.ceil(cx.measureText(ts).width);
-      cx.fillStyle = "rgba(4,10,7,.75)";
-      cx.fillRect(dx - 17 - tw2, dy - 6, tw2 + 5, 13);
-      cx.fillStyle = t <= 32 ? "#8ecafc" : t >= 85 ? "#ff8a5c" : "#9db0a4";
-      cx.fillText(ts, dx - 14, dy + 3);
+    // the halftime games own the top-right corner (their SKIP chip lives there)
+    if (G.state !== "halftime") {
+      drawRampMeter("A", 6);
+      if (G.humanB) drawRampMeter("B", 25);
     }
   }
 
@@ -14862,6 +14918,23 @@
       fitText(b.text, 0, 0, (W - 40) / slam, 31, 18);
       cx.setTransform(1, 0, 0, 1, 0, 0);
       if (b.sub) { cx.textAlign = "center"; cx.fillStyle = "#f4f6f1"; fitText(b.sub, W / 2, H / 2 + 30, W - 40, 11, 8); }
+      cx.restore();
+      return;
+    }
+    // An ordinary result is a caption over the stands, clear of the field and
+    // of the two chips that share this row. Full width is for the big moments
+    // (mega) and for period breaks, where there is no play to watch.
+    if (b.tier === "mid" && ["live", "presnap", "dead", "kick", "kickfly", "ptchoice"].includes(G.state)) {
+      const maxW = 500;
+      const hs = fitFont(b.text, maxW - 24, 14, 9), ss = b.sub ? fitFont(b.sub, maxW - 24, 10, 8) : 0;
+      const bw = Math.min(maxW, 24 + Math.ceil(Math.max(withFont(PF(hs), () => cx.measureText(b.text).width),
+        b.sub ? withFont(PF(ss), () => cx.measureText(b.sub).width) : 0)));
+      const by = 52, bh = b.sub ? 40 : 26, bx = Math.round(W / 2 - bw / 2);
+      cx.fillStyle = "rgba(4,10,7,.94)"; cx.fillRect(bx, by, bw, bh);
+      cx.fillStyle = "#ffd23f"; cx.fillRect(bx, by, bw, 2);
+      cx.textAlign = "center";
+      fitText(b.text, W / 2, by + 20, maxW - 24, 14, 9);
+      if (b.sub) { cx.fillStyle = "#f4f6f1"; fitText(b.sub, W / 2, by + 35, maxW - 24, 10, 8); }
       cx.restore();
       return;
     }
@@ -15084,7 +15157,7 @@
     // rather than quietly un-fixing an overflow.
     textfit: { withFont, fitFont, fitText, ellipsize, wrapLines, wrapText },
     cardGeom: () => ({ cw: cardRects([{}, {}, {}, {}])[0].w, gap: 16 }),
-    presnapFooter: () => ({ w: 740, tw: 720 }),
+    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD,
     ptReplayGeom: ptReplayRect,
     kickTitleW: () => KICK_TITLE_W,
     selCardGeom: selCardRect,
