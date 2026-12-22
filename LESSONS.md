@@ -174,3 +174,15 @@ before touching physics, animation, clock, or audio code.
     `cutT`/`cutDir`. Rewards for won moves (`CARRIER_HOLD`, `wrapGrit`,
     `strideGear`) are larger for a human offense on purpose: given equally, the
     CPU doubled its passing yards and the player gained little.
+
+26. **A block has to act on the man's own tick.** Downfield blocks halved the
+    defender's `vx`, and his `pursue()` rewrote it in the same frame, so every
+    linebacker and corner ran at full speed through his blocker for months. Put
+    the effect on a timer the defender reads when he picks his speed (`stalkT`).
+27. **Measure runs with a mixed play history.** A bench that runs every down
+    teaches `cpuChooseDef` to stack the box and reads about a yard low.
+    `tests/test_run_game.js` pins `G.recentOff`. Targets: 3-5.5 yd hands-off,
+    4-7 with well-timed cuts. Cutting must always beat doing nothing.
+28. **Long plays are sped up, not shortened.** `openFieldRate()` runs the whole sim
+    faster only while nobody can reach the carrier. Never raise player speed to
+    fix pace (LESSON #5).

@@ -698,15 +698,13 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
       const losYd0 = g.losYd;
       key(" ");
       if (g.state !== "live") continue;
-      const everBlocked = new Map();
       const frozenStreak = new Map();
       const lastPos = new Map();
-      let carrier = null, tackler = null, lastX = null, fit = 0;
+      let carrier = null, tackler = null, tacklerBlocked = false, lastX = null, fit = 0;
       while (g.state === "live" && g.playT < 12) {
         step(16.7);
         for (const e of g.players) {
           if (e.team !== "def") continue;
-          if (e.blockedBy) everBlocked.set(e, true);
           // LESSON #1 / P0-2: a block must cost a defender ground and tempo, not
           // weld him in place. A previous batch measured 35-59% of STALK-CONTACT
           // frames at exactly vx===0 && vy===0, worst unbroken pin 94 frames
@@ -731,6 +729,10 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
             frozenStreak.set(e, 0); lastPos.set(e, e.x + "," + e.y);
             continue;
           }
+          // 2026-12-22: blockers are now ASSIGNED at the snap, so a linebacker
+          // reads as stalked while he waits at his spot for the handoff with
+          // nobody near him. That is not a weld; count from the handoff on.
+          if (g.phase !== "carry") { frozenStreak.set(e, 0); lastPos.set(e, e.x + "," + e.y); continue; }
           contactFrames++;
           const posKey = e.x + "," + e.y;
           if (lastPos.get(e) === posKey) {
@@ -745,11 +747,13 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
         const c = g.carrier;
         if (c) lastX = c.x;
         if (c && g.phase === "carry") {
-          if (!tackler) {
-            const hit = g.players.find((pl) => pl.team === "def" &&
-              Math.hypot(pl.x - c.x, pl.y - c.y) < bodyRange(pl, c, 2));
-            if (hit) tackler = hit;
-          }
+          // WHO FINISHES IT, blocked or not at that moment. This used to take the
+          // first man to touch him and ask whether he had EVER been blocked.
+          // With the linebackers blocked too, the first touch is usually a
+          // lineman reaching out of his block, which only slows the back now.
+          const hit = g.players.filter((pl) => pl.team === "def" && pl.grapT > 0 && pl.grappling === c)
+            .sort((p, q) => Math.hypot(p.x - c.x, p.y - c.y) - Math.hypot(q.x - c.x, q.y - c.y))[0];
+          if (hit) { tackler = hit; tacklerBlocked = !!hit.blockedBy || hit.stalkT > 0; }
           // THE CREASE: the widest y-interval ahead of him that no body occupies,
           // measured against his 26px body DIAMETER and only counted within 60px
           // of his own line, because a hole he cannot reach is not a hole. This is
@@ -772,7 +776,7 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
       carriesRun++;
       gains.push(ydAtX(lastX) - losYd0);
       creaseFits.push(fit);
-      if (tackler) blockedTackler.push(everBlocked.get(tackler) ? 1 : 0);
+      if (tackler) blockedTackler.push(tacklerBlocked ? 1 : 0);
     }
     const med = (xs) => {
       const a = xs.slice().sort((x, y) => x - y);

@@ -790,7 +790,7 @@
   // per-SNAP dice, rolled ONCE at latch — the source's own irandom(3..5) on
   // my_tackle_limit (±~18%). Never per-frame (LESSONS #15).
   const BLK_JITTER_LO = 0.82, BLK_JITTER_HI = 1.18;
-  const BLK_RUN_ANCHOR_MULT = 1.45;   // drive blocking holds longer
+  const BLK_RUN_ANCHOR_MULT = 2;   // drive blocking holds longer
   const BLK_HOLD_FLOOR = 0.55;        // no instant sheds
   const BLK_HOLD_CEIL_PASS = 3.0, BLK_HOLD_CEIL_RUN = 2.6;
   const BLK_TECH_FEED = { spin: 1.30, speed: 1.12, bull: 1.00 };
@@ -969,6 +969,61 @@
     if (!r.blockedBy || !r.blockFeed) return 0;
     return Math.max(0, (r.blockShedAt - (r.blockAcc || 0)) / r.blockFeed);
   }
+  // RUN ASSIGNMENTS. The front was blocked and the hole opened, and then an
+  // unassigned linebacker stood in it: first contact on 43 of 60 traced carries.
+  // At the snap the spare lineman, the tight end and the slot each get a man at
+  // the second level, nearest the ball first. That leaves a safety free, and he
+  // is the one you have to beat.
+  function assignRunBlocks() {
+    if (!(G.curPlay && G.curPlay.type === "run")) return;
+    const lane = runLaneY(), los = xAtYd(G.losYd);
+    const D = G.players.filter((p) => p.team === "def"), O = G.players.filter((p) => p.team === "off");
+    const line = O.filter((p) => p.state === "block" && p.role === "OL");
+    for (const ru of D.filter((p) => p.state === "rush")) {
+      line.sort((a, b) => dist(a, ru) - dist(b, ru));
+      line.shift();
+    }
+    const free = line.concat(O.filter((p) => p.state === "runblock" && (p.role === "TE" || p.role === "WR3")));
+    const men = D.filter((p) => (p.role === "LB" || p.role === "S") && p.state !== "rush" && p.x < los + 200)
+      .sort((a, b) => (Math.abs(a.y - lane) + Math.max(0, a.x - los) * 0.5) - (Math.abs(b.y - lane) + Math.max(0, b.x - los) * 0.5));
+    for (const m of men) {
+      if (!free.length) break;
+      free.sort((a, b) => dist(a, m) - dist(b, m));
+      const b = free.shift();
+      b.block = m; b.climbTo = m;
+    }
+  }
+
+  // A man with a blocker on him can only reach out an arm: he slows the back, he
+  // does not bring him down like a free tackler.
+  const ARM_TACKLE = 0.2, ARM_ANCHOR = 0.3;
+  const blockedMan = (e) => !!e.blockedBy || e.stalkT > 0;
+  // The CPU's back gets the same rules at a smaller size: at full strength he
+  // broke more long ones than a player could.
+  const CPU_READ = 0, CPU_STALK_LEGS = 0.7, CPU_ARM_TACKLE = 0.7;
+  const WON_CUT_T = 0.9, WON_CUT_SPEED = 1.3;
+  const CLIMB_TOP = 125;
+  const RUN_BURST = 1.2;
+  const CLIMB_BURST = 1.7, STALK_DRIVE = 2.6;
+  const STALK_LEGS = 0.25;   // a man being blocked downfield still moves, just not freely
+
+  // RUN READ. Every man behind the line used to know it was a run on the frame
+  // of the handoff, so six or seven of them met the back two yards downfield on
+  // every carry (max 5.3 yd in 1,000 human carries, no matter what you did with
+  // the stick). They now have to read it, front to back, unless the ball gets
+  // close or the call was a run stuff. Times are fixed: no roll (LESSON #19).
+  const RUN_READ = { LB: 0.45, CB: 0.9, S: 1.1 }, RUN_READ_NEAR = 54;
+  function readingRun(e, dt) {
+    const c = G.carrier;
+    if (!c || c.team !== "off" || c.role !== "RB" || c.catchT != null || G.phase !== "carry" ||
+      !(G.curPlay && G.curPlay.type === "run") || e.runStuff) return false;
+    if (e.runSeen === G.playNo) return false;
+    if ((c.carryT || 0) >= (RUN_READ[e.role] || 0) * (offenseIsUser() ? 1 : CPU_READ) || dist(e, c) < RUN_READ_NEAR) { e.runSeen = G.playNo; return false; }
+    // flat-footed but never frozen: he creeps up and slides with the ball
+    moveToward(e, { x: e.x - 14, y: c.y }, e.spd * 0.3, dt);
+    return true;
+  }
+
   // The run lane: the y the football is actually travelling on. Pre-handoff the
   // back is not the carrier yet, so his alignment stands in for it — which is
   // also the ROADMAP's definition ("derived from RB alignment"). Returns null on
@@ -3982,7 +4037,7 @@
     // latch resets where the play resets.
     clearCelebration();
     G.zeroBannerPlay = null;
-    for (const e of G.players) { e.punchedThisPlay = false; e.punchRolled = false; e.pressDone = false; e.fdCeleb = 0; e.hasThrown = false; e.canPass = false; e.pancakeDone = false; e.beatenT = 0; e.jukeConsidered = null; e.stiffConsidered = null; e.jukePlantT = 0; e.stiffPlantT = 0; e.qbRampT = null; }
+    for (const e of G.players) { e.punchedThisPlay = false; e.punchRolled = false; e.pressDone = false; e.fdCeleb = 0; e.hasThrown = false; e.canPass = false; e.pancakeDone = false; e.beatenT = 0; e.wonCutT = 0; e.stalkT = 0; e.climbTo = null; e.jukeConsidered = null; e.stiffConsidered = null; e.jukePlantT = 0; e.stiffPlantT = 0; e.qbRampT = null; }
     // The takedown ledger, the escape ledger and the per-play contact clock are
     // latches, so they reset where the play resets — LESSON #20, which is exactly
     // what the loop above already exists to honour.
@@ -3990,6 +4045,7 @@
       e.firstContactT = null; e.breakAcc = 0; e.wrapClock = 0; e.brokeFree = false;
       e.tackleAcc = 0; e.grappledT = 0; e.wrapTop = 0; e.wrapN = 0; e.wrapStampT = null;
     }
+    assignRunBlocks();
     G.qbImprov = false;
     if (offenseIsUser()) G.snapTaught = (G.snapTaught || 0) + 1;   // coach bubble fades after 3 snaps
     const qb = G.players.find((e) => e.role === "QB");
@@ -7817,6 +7873,27 @@
     G.slowT = Math.max(G.slowT || 0, slow || 0);
     G.slowScale = scale || 0.45;
   }
+  // OPEN FIELD. Once he is past everybody the play is decided, but at 4 yd/s a
+  // 60-yard run still took 15 seconds to finish. The whole sim (both teams and
+  // the clock) runs faster while nobody is near him and eases back to normal
+  // before anyone can make a play, so no contest is ever played at speed.
+  // The aim is a sprint on screen, not a multiplier: a runner this far gone is
+  // tired and down near 3 yd/s. 8 yd/s is half the pace LESSON #5 calls too fast.
+  const OPEN_FIELD_PXS = 8 * YPX, OPEN_FIELD_MAX = 2.6;
+  function openFieldRate(dt) {
+    let want = 1;
+    const c = G.carrier;
+    if (G.state === "live" && G.phase === "carry" && c && c.proneT <= 0 && !(c.grappledT > 0) && !Net.role) {
+      const fwd = c.team === "off" ? 1 : -1;
+      const clear = !G.players.some((p) => p.team !== c.team && !(p.proneT > 0) &&
+        dist(p, c) < ((p.x - c.x) * fwd > -8 ? 170 : p.controlled ? 60 : 26));
+      if (clear) want = clamp(OPEN_FIELD_PXS / Math.max(1, Math.abs(c.vx || 0)), 1, OPEN_FIELD_MAX);
+    }
+    const k = G.openRate || 1;
+    G.openRate = want > k ? Math.min(want, k + dt * 2) : Math.max(want, k - dt * 8);
+    return G.openRate;
+  }
+
   function loop(t) {
     const dt = Math.min(0.033, (t - lastT) / 1000 || 0.016);
     lastT = t;
@@ -7864,7 +7941,16 @@
     else if (!scalable) { G.freezeT = 0; G.slowT = 0; }
     let threw = false;
     try {
-      if (!G.qaStill) update(sdt);
+      if (!G.qaStill) {
+        const fast = openFieldRate(dt);
+        update(sdt);
+        // the extra time runs as its own ordinary-sized steps, so nothing moves
+        // further per tick than it does at normal speed
+        for (let more = fast - 1; more > 0.01 && G.state === "live" && sdt > 0; more -= 1) {
+          G.rdt = 0.0001; update(sdt * Math.min(1, more));
+        }
+        G.rdt = dt;
+      }
       // 12 fps state replication is smooth for this pixel-art game while
       // leaving enough database headroom for player input.
       if (Net.role === "host" && Net.db && Net.room && G.state !== "online_wait" && t - Net.lastFrame > 83) {
@@ -8550,6 +8636,8 @@
     }
     if (e.impactT > 0) e.impactT -= dt;
     if (e.beatenT > 0) e.beatenT -= dt;
+    if (e.stalkT > 0) e.stalkT -= dt;
+    if (e.wonCutT > 0) e.wonCutT -= dt;
     tickTackleImpact(e, dt);
     if (e.coldT > 0) e.coldT = Math.max(0, e.coldT - dt);
     // a soaring quetzalcoatlus is UNSTOPPABLE mid-flight: blocks, jukes and
@@ -8626,7 +8714,16 @@
     const yac = (e === G.carrier && e.catchT != null && e.catchX != null) ? Math.abs(e.x - e.catchX) / YPX : 0;
     const yacFade = clamp((yac - 6) * 0.006, 0, 0.18);
     const carryFade = Math.max(longCarryFade, yacFade);
-    const burst = (e === G.carrier && e.role !== "QB" && !G.playPass && (e.carryT || 0) < 1.2) ? 1.12 : 1;   // hitting the hole (backs only)
+    // hitting the hole (backs only), and he keeps it for as long as nobody has
+    // laid a hand on him: a back through the line used to be run down from behind
+    // by the linemen he had just passed
+    if (e === G.carrier && e.grappledT > 0) e.burstLost = G.playNo;
+    let burst = 1;
+    if (e === G.carrier && e.role !== "QB" && !G.playPass) {
+      const mine = offenseIsUser() && (e.role === "RB" || e.role === "FB");
+      if ((e.carryT || 0) < 1.2 || (mine && e.burstLost !== G.playNo)) burst = mine ? RUN_BURST : 1.12;
+      if (e.wonCutT > 0) burst *= WON_CUT_SPEED;
+    }
     // the line of scrimmage is the last place a forward pass is legal: the frame
     // a carrier crosses it he loses the throw, and any half-drawn aim is cancelled
     if (e === G.carrier && e.canPass && e.team === "off" && e.x > xAtYd(G.losYd) + 2) {
@@ -8812,6 +8909,7 @@
             df.staggerT = Math.max(df.staggerT || 0,
               CUT_BEAT_STAGGER + Math.max(0, ((e.agi || 75) - (df.agi || 75))) / 240);
             df.beatenT = df.staggerT + BEATEN_T;
+            if (!G.playPass) { e.cutSlowT = 0; e.wonCutT = WON_CUT_T; }   // he made a man miss: hit the gap
             G.shake = Math.max(G.shake || 0, 0.06);
           }
         }
@@ -8945,6 +9043,12 @@
         // and the threshold re-rolled each cycle (185/165/198/175/181 work units)
         // while the accumulator stayed pinned at 0. Run-only: heldPocket
         // latches-per-rep was already exactly 1.00 with sd 0 over 480 reps.
+        const cl = e.climbTo;
+        if (cl) {
+          if (!e.engaged && runLaneY() != null && cl.proneT <= 0 && !cl.blockedBy && !(cl.freeT > 0) && !(cl.soarT > 0) &&
+            !(G.carrier && cl.x < G.carrier.x - 12)) { e.block = cl; stalkBlock(e, cl, Math.min(sp * CLIMB_BURST, CLIMB_TOP), dt, runLaneY()); break; }
+          e.climbTo = null; e.block = null; e.blockHold = 0;
+        }
         const rushers = G.players.filter((p) => p.team !== e.team && p.state === "rush" && !p.blockedBy && !(p.freeT > 0) && !(p.staggerT > 0) && !(G.ramp && G.ramp.ent === p));
         rushers.sort((a, b) => dist(a, e) - dist(b, e));
         if (!rushers[0] || dist(rushers[0], e) > 120) {
@@ -9193,7 +9297,8 @@
       }
       case "read": { // linebackers: read-and-react — crash the run, wall the pass
         const tgt = G.carrier || (G.qbImprov ? G.ball.holder : null);
-        if (tgt) {
+        if (readingRun(e, dt)) { /* sorting out the run */ }
+        else if (tgt) {
           // run fit: trigger DOWNHILL hard while the back is still in the box
           // (a run-stuff call sends them downhill even harder)
           const qbSneak = tgt.role === "QB" && G.curPlay && G.curPlay.qbKeep;
@@ -9226,7 +9331,7 @@
       case "cover": { // man coverage
         if (G.ball.mode === "air" && breakOnBall(e, sp, dt)) break;
         if (G.ball.mode === "loose") { moveToward(e, G.ball, sp, dt); break; }
-        if (G.carrier) { pursue(e, G.carrier, sp * 1.0, dt); break; }
+        if (G.carrier) { if (!readingRun(e, dt)) pursue(e, G.carrier, sp * 1.0, dt); break; }
         // scramble rally: a man defender whose receiver has FINISHED his
         // route plasters off and closes on the improvising QB
         // THE FREEZE ON A LATE THROW (owner report 2026-09-09: "QB ran backwards
@@ -9290,7 +9395,7 @@
       case "zone": {
         if (G.ball.mode === "air" && breakOnBall(e, sp, dt)) break;
         if (G.ball.mode === "loose") { moveToward(e, G.ball, sp, dt); break; }
-        if (G.carrier) { pursue(e, G.carrier, sp * 1.0, dt); break; }
+        if (G.carrier) { if (!readingRun(e, dt)) pursue(e, G.carrier, sp * 1.0, dt); break; }
         // scramble rally: underneath zones collapse on the improvising QB;
         // safeties keep the deep lid so the late bomb still gets punished
         if (G.qbImprov && G.ball.holder && e.role !== "S") { pursue(e, G.ball.holder, sp * 0.9, dt); break; }
@@ -9433,7 +9538,7 @@
           // or farther, so this removes the weld, not the block.
           // stalk blocks obey the trench rules too: strength decides how long
           // the pin lasts, and nothing stays blocked past 1.7 seconds
-          stalkBlock(e, b2, sp, dt);
+          stalkBlock(e, b2, e.climbTo === b2 ? Math.min(sp * CLIMB_BURST, CLIMB_TOP) : sp, dt, runLaneY());
         } else {
           moveToward(e, { x: e.x + 100, y: e.y }, sp * 0.9, dt);
         }
@@ -9931,13 +10036,13 @@
     const side = b2.x > ref.x ? -bodyContactRange(e, b2, 1) : bodyContactRange(e, b2, 1);
     moveToward(e, { x: b2.x + side, y: b2.y }, sp * 0.95, dt);
     if (dist(e, b2) >= bodyContactRange(e, b2, 2)) return;
-    b2.vx *= 0.5; b2.vy *= 0.5;
+    b2.stalkT = 0.08;   // read by pursue(): halving b2.vx here did nothing, he re-aims on his own tick
     const shove = clamp(26 + ((e.str || 68) - (b2.str || 70)) * 0.6, 8, 46) * dt;
     const sdx = b2.x - e.x, sdy = b2.y - e.y, sm = Math.hypot(sdx, sdy) || 1;
     b2.x += (sdx / sm) * shove; b2.y += (sdy / sm) * shove;
     e.blockHold = (e.blockHold || 0) + dt;
     const cap = clamp(0.9 + ((e.str || 68) - (b2.str || 70)) / 40, 0.45, 1.7);
-    if (lane != null) driveOutOfLane(e, b2, lane, dt);
+    if (lane != null) driveOutOfLane(e, b2, lane, dt * STALK_DRIVE);
     if (e.blockHold > cap) {
       e.blockHold = 0; e.block = null; e.staggerT = 0.5;
       b2.staggerT = 0; b2.freeT = 1.0;   // the defender sheds and runs free
@@ -9965,6 +10070,7 @@
       let nearest = null, nd = 1e9;
       for (const p of G.players) { if (p.team === e.team && p.staggerT <= 0 && p.proneT <= 0) { const dd = dist(p, c); if (dd < nd) { nd = dd; nearest = p; } } }
       if (nearest === e) sp *= 1.08;
+      if (e.stalkT > 0) sp *= offenseIsUser() ? STALK_LEGS : CPU_STALK_LEGS;
       if (e.beatenT > 0) sp *= BEATEN_SPEED;   // he bit; he is rebuilding his stride
     }
     // A safety pursues on foot by default. Straight-line flight is an
@@ -10680,7 +10786,7 @@
           // against a defensive tackle.
           const WRAP_ANCHOR = { DL: 1.12, EDGE: 1.04, LB: 0.96, CB: 0.84, S: 0.82 };
           c.wrapTop = Math.max(c.wrapTop || 0,
-            (((e.str || 75) + (e.tkl || 75)) / 2) * (WRAP_ANCHOR[e.role] || 0.95));
+            (((e.str || 75) + (e.tkl || 75)) / 2) * (WRAP_ANCHOR[e.role] || 0.95) * (blockedMan(e) ? ARM_ANCHOR : 1));
           c.wrapN = (c.wrapN || 0) + 1;
           // HOW LONG THIS PLAY HAS BEEN IN CONTACT — and the guarantee that the
           // takedown cannot outrun LESSON #23's one-second screen-time budget.
@@ -10706,7 +10812,7 @@
           // diving tackler into a stationary carrier and expects the play over.
           const standUp = 1.9 - clamp(Math.hypot(c.vx, c.vy) / Math.max(1, c.spd), 0, 1) * 0.9;
           const pour = gang * roleFinish * ((e.str || 75) / 75) * (0.55 + clamp(p, 0.2, 1) * 0.6) * dt * 66 *
-            (e.diveT > 0 || e.soarT > 0 ? 3.8 : 1) * (e.controlled ? 1.15 : 1) * grindRamp * standUp;
+            (e.diveT > 0 || e.soarT > 0 ? 3.8 : 1) * (e.controlled ? 1.15 : 1) * grindRamp * standUp * (blockedMan(e) && !airborne ? (offenseIsUser() ? ARM_TACKLE : CPU_ARM_TACKLE) : 1);
           // THE HARD-HIT CHUNK, kept only where it is actually the play. The old
           // flat +46 was 46 of the 60 needed in ONE frame for any hard hit, which
           // is a takedown by fiat and is why the measured median grind was four
@@ -11349,7 +11455,8 @@
     if (zoomed) cx.restore();
     if (S === "presnap") drawPresnapUI();
     if (S === "live") drawLiveUI();
-    if (S === "playcall" || S === "defcall") drawPlaycall();
+    // help and the box score are see-through panels: the cards read as noise behind them
+    if ((S === "playcall" || S === "defcall") && !G.help && !G.showBox) drawPlaycall();
     if (S === "ptchoice") drawPTChoice();
     if (S === "kick") drawKickUI();
     // tapped-player info card (name + unique ratings)
@@ -14218,40 +14325,47 @@
   function drawMiniPlay(play, cxx, cyy) {
     const defense = !play.routes && play.type !== "run";
     const lx = cxx - (defense ? 44 : 72);                     // line of scrimmage
-    const X = (x) => lx + x * MINI_S;
-    const Y = (y) => cyy + (clamp(y, TOP + 10, BOT - 10) - MID) * MINI_S;
-    const man = (x, y, color, size) => {
-      const z = size || 5; cx.fillStyle = color;
-      cx.fillRect(Math.round(X(x) - z / 2), Math.round(Y(y) - z / 2), z, z);
-    };
     cx.fillStyle = "rgba(157,176,164,.5)";
     for (let y = cyy - 52; y <= cyy + 52; y += 5) cx.fillRect(Math.round(lx), y, 1, 2);
-    if (defense) { drawMiniDefense(play, X, Y, man); return; }
-    for (let i = 0; i < 5; i++) man(-14, MID - 64 + i * 32, "rgba(157,176,164,.6)");
-    man(-46, MID, "#f4f6f1");
-    if (play.type === "run") {
-      const lane = clamp(MID + (play.lane || 0) * 44, TOP + 16, BOT - 16), ry = MID + 14;
-      const pts = [[-56, ry], [60 - 56, (ry + lane) / 2], [170 - 56, lane]].map(([x, y]) => ({ x: X(x), y: Y(y) }));
-      man(-56, ry, "#ffd23f", 6);
-      miniDots(pts, "#ffd23f", 3); miniChevron(pts[1], pts[2], "#ffd23f");
+    if (defense) {
+      const X = (x) => lx + x * MINI_S;
+      const Y = (y) => cyy + (clamp(y, TOP + 10, BOT - 10) - MID) * MINI_S;
+      drawMiniDefense(play, X, Y, (x, y, color, size) => {
+        const z = size || 5; cx.fillStyle = color;
+        cx.fillRect(Math.round(X(x) - z / 2), Math.round(Y(y) - z / 2), z, z);
+      });
       return;
     }
-    const from = { WR1: [-10, TOP + 36], WR3: [-22, TOP + 110], TE: [-12, BOT - 120], WR2: [-10, BOT - 36], RB: [-56, MID + 14] };
-    const prim = play.primary || "WR1", maxX = (ROUTE_MAX_YD - G.losYd) * YPX;
-    // the primary is drawn last so no other route can cross over it
-    for (const k of Object.keys(from).sort((a, b) => (a === prim) - (b === prim))) {
+    // Offense is a chalk sketch, not a diagram: thin dotted lines, gold for the
+    // main target, everyone else faint with a plain dot at the end (owner call,
+    // 2026-12-22: the boxed version with arrows on every route read worse).
+    if (play.type === "run") {
+      const lane = play.lane || 0;
+      const pts = [{ x: lx + 8, y: cyy + 4 }, { x: lx + 34, y: cyy + 4 }, { x: lx + 96, y: cyy - 6 + lane * 32 }];
+      miniDots(pts, "#ffd23f"); miniChevron(pts[1], pts[2], "#ffd23f");
+      cx.fillStyle = "#f4f6f1"; cx.fillRect(lx + 2, cyy + 1, 6, 6);
+      return;
+    }
+    const rows = { WR1: -40, WR3: -18, TE: 16, WR2: 40, RB: 28 };
+    const prim = play.primary || "WR1", maxYd = ROUTE_MAX_YD - G.losYd, faint = "rgba(244,246,241,.55)";
+    const drawn = [];
+    for (const k of Object.keys(rows).sort((a, b) => (a === prim) - (b === prim))) {
       const rt = play.routes[k];
-      const [x0, y0] = from[k];
-      const col = k === prim ? "#ffd23f" : k === "RB" ? "#9db0a4" : "rgba(244,246,241,.75)";
-      man(x0, y0, col);
       if (!rt || rt.end === "block") continue;
-      // waypoints are offsets from the ALIGNMENT, not from each other
-      const pts = [[x0, y0]].concat(rt.pts.map(([dyd, dy]) => [Math.min(x0 + dyd * YPX + 10, maxX), clamp(y0 + dy, TOP + 10, BOT - 10)]));
+      const pts = [[0, rows[k]]].concat(rt.pts.map(([dyd, dy]) => [Math.min(dyd, maxYd), rows[k] + dy * 0.25]));
       const last = pts[pts.length - 1];
-      if (rt.end === "go") pts.push([Math.min(last[0] + 80, maxX + YPX), last[1]]);
-      const px = pts.map(([x, y]) => ({ x: X(x), y: Y(y) }));
-      miniDots(px, col, k === prim ? 3 : 2);
-      miniChevron(px[px.length - 2], px[px.length - 1], col);
+      if (rt.end === "go") pts.push([Math.min(last[0] + 4, maxYd + 1), last[1]]);
+      drawn.push([k, pts]);
+    }
+    // shrink the whole sketch together when a deep route would leave the card
+    const deep = Math.max(1, ...drawn.map(([, pts]) => Math.max(...pts.map((p) => p[0]))));
+    const sx = Math.min(6, 160 / deep);
+    for (const [k, pts] of drawn) {
+      const px = pts.map(([x, y]) => ({ x: lx + 4 + x * sx, y: cyy + clamp(y, -52, 52) }));
+      const b = px[px.length - 1];
+      miniDots(px, k === prim ? "#ffd23f" : faint);
+      if (k === prim) miniChevron(px[px.length - 2], b, "#ffd23f");
+      else { cx.fillStyle = faint; cx.fillRect(Math.round(b.x) - 1, Math.round(b.y) - 1, 2, 2); }
     }
   }
   // who rushes, who covers whom, and where the zones sit (mirrors buildPlayers)
@@ -15157,7 +15271,7 @@
     // rather than quietly un-fixing an overflow.
     textfit: { withFont, fitFont, fitText, ellipsize, wrapLines, wrapText },
     cardGeom: () => ({ cw: cardRects([{}, {}, {}, {}])[0].w, gap: 16 }),
-    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD,
+    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate,
     ptReplayGeom: ptReplayRect,
     kickTitleW: () => KICK_TITLE_W,
     selCardGeom: selCardRect,
