@@ -208,5 +208,6 @@ before touching physics, animation, clock, or audio code.
     (owner's rule). The rule also covers the replacement: when a starter is cut,
     the spot goes to whoever was NAMED next, even if he is hurt now and a third
     man is playing. Starters live in `qb_starters.py`, not in the stat cache.
-    A QB look needs one thing you can name at 40 px (a clock, antlers, a
-    surfboard). Speed lines, a blindfold and icicles all read as noise.
+    A QB look needs one thing you can name at 40 px (a fire hat, antlers,
+    a dumbbell), on him or in his hand. Props parked behind him, speed lines and
+    a blindfold all read as noise. A clock on the head was "weird".

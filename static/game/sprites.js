@@ -948,6 +948,7 @@
         if (free) { box(cx, cy, 7, 3, "#5d6675"); box(cx, cy, 7, 1, "#8f9aab"); box(cx + 1, cy, 1, 3, "#ffd23f"); box(cx + 6, cy - 1, 2, 5, "#39404c"); set(cx + 7, cy + 1, "#ff7a1f"); }
         else for (let i = 0; i <= n; i++) box(ax + (tx - ax) * i / n, ay + (ty - ay) * i / n - 1, 2, 3, i === 1 ? "#ffd23f" : i >= n - 1 ? "#39404c" : "#5d6675");
       }
+      if (has("bionic")) { for (let i = 0; i <= n; i++) box(ax + (tx - ax) * i / n, ay + (ty - ay) * i / n - 1, 1, 3, i % 2 ? "#8793a3" : "#dfe6ee"); box(tx, ty - 1, 2, 3, "#dfe6ee"); set(tx, ty, "#ff2a2a"); }
       if (has("usa")) for (let i = 1; i <= n; i++) box(ax + (tx - ax) * i / n, ay + (ty - ay) * i / n, 1, 2, i === n ? tone : ["#2456b8", "#e8262b", "#f4f6f1"][i % 3]);
       if (has("watch")) { box(tx - 1, ty - 1, 2, 3, "#ffd23f"); set(tx - 1, ty, "#bff1ff"); set(tx, ty - 2, "#ffffff"); }
       if (free) {
@@ -959,6 +960,8 @@
         if (has("gamepad")) hold(["wwwww", "wkwrw", "w...w"], -1, -1, { w: "#e8ecf2", k: "#14141c", r: "#e8262b" });
         if (has("corn")) hold(["..yy.", ".yoyy", ".yyoy", ".yoyy", "gyyog", "ggygg", ".ggg."], -1, -4, { y: "#ffe14d", o: "#e8a91c", g: "#6cc04a" });
         if (has("snowball")) hold([".ww.", "wwww", "wwwi", ".ii."], 0, -2, { w: "#ffffff", i: "#a9dcf5" });
+        if (has("dumbbell")) hold(["kk...kk", "kk...kk", "kkssskk", "kk...kk", "kk...kk"], -2, -2, { k: "#2b303a", s: "#c3ccd6" });
+        if (has("axe")) hold(["..b..", "sssrr", "ssbrr", "s.b..", "..b..", "..b..", "..b.."], -1, -4, { b: "#b07a3c", s: "#dfe6ee", r: "#e8262b" });
         if (has("letter")) hold(["kwwwwk", "wkwwkw", "wwkkww", "wwrrww", "wwwwww"], 0, -3, { w: "#f7f3e6", k: "#a39a80", r: "#e8262b" });
         if (has("book")) hold(["rrrr", "rwwr", "rrrr", "wwww"], 0, -2, { r: "#8f2430", w: "#f7f3e6" });
       }
@@ -969,16 +972,13 @@
       const x = jx0 + bx, y = jy0 + by;
       if (has("rocket")) stamp2(x - 5, y - 4, ["...r..", "..rrr.", "..www.", "..wrw.", "..www.", ".kkkk.", o.fi % 2 ? "yff..." : ".ff...", o.fi % 2 ? "yy...." : "fy...."], { r: "#e8262b", w: "#e4e9f0", k: "#39404c", f: "#ff7a1f", y: "#ffd23f" });
       if (has("wings")) stamp2(x - 6, y - 4, ["ww.....", "www....", "wwww...", ".wwwww.", ".swwwww", "..swwww", "...ssww"], { w: "#ffffff", s: "#c9d8ea" });
-      if (has("surf")) stamp2(x - 6, y - 7, ["..o..", ".ooo.", ".owo.", "oowoo", "oowoo", "oowoo", "yywyy", "yywyy", "oowoo", "oowoo", "oowoo", ".owo.", ".owo."], { o: "#ff7a3d", w: "#ffffff", y: "#ffd23f" });
-      if (has("pack")) { box(x - 3, y, 4, 6, "#eef2f7"); box(x - 3, y + 2, 3, 1, "#b8c2cf"); set(x - 2, y + 4, "#e8262b"); }
-      if (has("moon")) stamp2(-3, 1 + P.hy, [".mmm.", "mmdmm", "mmmmm", "mdmmd", ".mmm."], { m: "#eef0e2", d: "#b9bba6" });
       if (has("robe")) { box(x - 1, y - 1, 5, 2, "#8a5f38"); box(x - 2, y + 1, 4, 3, "#8a5f38"); box(x - 3, y + 4, 4, 3, "#6b4526"); }
-      if (has("pusher")) stamp2(-4, 12, ["..ww....", "bwwwww..", "bwwkkkw.", "bwwwwwww", "bwwkkkk.", "bwwwwww."], { w: "#ffffff", k: "#9aa6b4", b: "#0a6b57" });
       if (has("sun")) stamp2(-3, 2 + P.hy, ["..y..", ".yoy.", "yoooy", ".yoy.", "..y.."], { y: "#ffd23f", o: "#ff9d2e" });
       if (has("cape")) { const x = jx0 + bx - 3, y = jy0 + by; box(x + 1, y, 4, 2, "#d6283a"); box(x, y + 2, 4, 3, "#d6283a"); box(x - 1, y + 4, 2, 2, "#a81c2c"); }
     }
     function stamp2(x, y, rows, q) { rows.forEach((r2, j) => { for (let i = 0; i < r2.length; i++) if (r2[i] !== ".") set(x + i, y + j, q[r2[i]]); }); }
     function wearOnBody(x0, x1, y0, y1) {
+      if (has("blazer")) { box(x0, y0, 3, y1 - y0 + 1, "#f7f7fb"); box(x1 - 1, y0, 1, y1 - y0 + 1, "#f7f7fb"); set(x0 + 3, y0, "#d5d9e6"); box(x0, y1, 3, 1, "#d5d9e6"); }
       if (has("spots")) for (const [i, j] of [[-6, 3], [-4, 4], [-2, 4], [-3, 5]]) set(x0 + i, y0 + j, "#ffffff");
       if (has("tigerstripes")) for (const [i, j, h] of [[-6, 1, 2], [-4, 2, 3], [-2, 3, 3]]) box(x0 + i, y0 + j, 1, h, "#1a1a20");
       if (has("rattle")) { stamp2(BX + bx - 1, BY + by - 2, ["yy", "dd", "yy", "dd"], { y: "#f0dc9a", d: "#a8803a" }); for (const [i, j] of [[-4, 3], [-2, 4], [-5, 2]]) set(x0 + i, y0 + j, p); }
@@ -1023,19 +1023,21 @@
       if (has("wizard")) { stamp2(tl - 3, top - 5, ["...pp......", "....pp.....", "...ppyp....", "...pppp....", "..pypppp...", "..ppppyp...", "ppppppppppp"], { p: "#4a2f8f", y: GOLD }); }
       if (has("beanie")) { box(tl - 1, top - 1, tw + 2, 2, "#2f7fd6"); box(tl - 2, top + 1, tw + 4, 1, WHITE); box(tl + (tw >> 1) - 1, top - 3, 2, 2, WHITE); }
       if (has("glasses")) { box(ex - 2, ey - 1, 5, 4, GOLD); box(ex - 1, ey, 3, 2, "#ffffff"); box(ex, ey, 1, 2, pal.k); box(hl + 2, ey, ex - hl - 4, 1, GOLD); }
-      if (has("sideeye")) { box(ex - 2, ey - 1, 4, 4, "#ffffff"); box(ex - 2, ey, 2, 2, "#14141c"); }
-      if (has("sparkle") && !lie) for (const [x, y] of [[ex + 6, ey - 4], [ex + 9, ey + 1]]) { set(x, y - 1, "#fff8b0"); box(x - 1, y, 3, 1, GOLD); set(x, y + 1, "#fff8b0"); }
-      if (has("clock")) stamp2(tl - 1, top - 3, ["rr.....rr", "r.ggggg.r", ".gwwkwwg.", "gwwwkwwwg", "gwwwkkkwg", ".gwwwwwg.", "..ggggg.."], { r: GOLD, g: "#e8262b", w: WHITE, k: "#14141c" });
+      if (has("firehat")) stamp2(tl - 3, top - 3, ["....rrrrrr....", "...rrrrrggr...", "..rrrrrrggrr..", "..rrrrrrggrr..", "dddddddddddddd", "dd............"], { r: "#e8262b", g: GOLD, d: "#a5161f" });
       if (has("antlers")) stamp2(tl - 1, top - 3, ["a.a....a.a", "a.a....a.a", ".aa....aa.", "..a....a.."], { a: "#e0bd86" });
       if (has("shards")) stamp2(tl - 2, top - 3, ["......w.....", "..w..wi..w..", "..wi.wi.wi..", "w.wi.wi.wi.w", "wiwiwwiiwiwi", ".wiiwiiiwii."], { w: "#f2fcff", i: "#7fd0f7" });
       if (has("ears")) { stamp2(tl - 3, top - 2, ["ee....", "epee..", ".eppe.", "..eee."], { e: "#b8783f", p: "#ffc9b8" }); stamp2(tr - 2, top - 3, ["..ee", ".epe", "epe.", "ee.."], { e: "#b8783f", p: "#ffc9b8" }); }
       if (has("rednose")) { let nx = ex; for (const c of at("b").concat(at("d"))) if (c[1] >= ey && c[1] <= ey + 2) nx = Math.max(nx, c[0]); box(nx - 1, ey, 3, 3, "#ff2a2a"); set(nx - 1, ey, "#ffb3a8"); }
-      if (has("stache")) { box(ex - 1, ey + 3, 5, 1, "#5b3216"); set(ex - 2, ey + 4, "#5b3216"); set(ex + 4, ey + 4, "#5b3216"); }
+      if (has("stache")) { box(ex + 1, ey + 2, 3, 1, "#5b3216"); box(ex, ey + 3, 4, 1, "#5b3216"); set(ex - 1, ey + 4, "#5b3216"); set(ex, ey + 4, "#5b3216"); }
+      if (has("aviators")) { box(hl + 3, ey - 1, ex - hl, 1, GOLD); box(ex - 3, ey - 1, 5, 1, GOLD); box(ex - 3, ey, 5, 1, "#1b2230"); box(ex - 2, ey + 1, 3, 1, "#1b2230"); set(ex + 1, ey + 1, b); box(ex - 2, ey, 2, 1, "#8ec7ff"); if (e2 > ey + 1) set(ex, e2, b); }
+      if (has("pinkshades")) { box(ex - 3, ey, 6, 2, "#ff4fa3"); box(ex - 2, ey, 2, 1, "#ffc2e0"); if (e2 > ey + 1) box(ex - 1, e2, 3, 1, b); box(hl + 3, ey, ex - hl - 6, 1, "#14141c"); }
+      if (has("robo")) { box(ex - 2, ey - 2, 4, 5, "#c9d2dc"); box(ex - 2, ey + 2, 4, 1, "#8793a3"); box(ex - 1, ey - 1, 3, 3, "#1b2230"); box(ex, ey, 1, 1, "#ff2a2a"); set(ex + 1, ey, "#ff2a2a"); }
+      if (has("band")) { const y = Math.max(top + 2, ey - 3); box(hl, y, ex - hl + 2, 2, RED); for (let i = hl + 1; i < ex + 1; i += 3) set(i, y + (i % 2), WHITE); set(hl - 1, y + 1, RED); set(hl - 2, y + 2, RED); set(hl - 3, y + 2, RED); set(hl - 4, y + 3, "#b81a20"); set(hl - 1, y + 3, RED); set(hl - 2, y + 4, RED); set(hl - 2, y + 5, "#b81a20"); }
       if (has("doe")) { box(ex - 1, ey - 1, 3, 4, "#14141c"); box(ex, ey - 1, 1, 2, "#ffffff"); set(ex - 2, ey - 1, "#14141c"); set(ex + 2, ey - 2, "#14141c"); }
       if (has("wideeye")) { box(ex - 1, ey - 1, 3, 4, "#ffffff"); box(ex, ey, 1, 2, "#14141c"); }
       if (has("headset")) { box(hl + 2, top, 1, 4, "#23262f"); box(hl + 1, ey, 3, 3, "#23262f"); set(hl + 2, ey + 1, "#6de07a"); set(hl + 3, ey + 3, "#23262f"); box(hl + 4, ey + 4, 4, 1, "#23262f"); set(hl + 8, ey + 4, "#e8262b"); }
       if (has("vr")) { box(hl, ey, ex - hl, 2, "#eef2f7"); box(ex - 2, ey - 2, 6, 5, "#23262f"); box(ex - 1, ey, 5, 1, "#55e0ff"); set(ex + 3, ey - 1, "#55e0ff"); box(ex - 2, ey - 2, 6, 1, "#59606e"); }
-      if (has("mullet")) { box(hl - 1, ey - 1, 3, 4, "#d9a94a"); box(hl - 2, ey + 2, 3, 5, "#d9a94a"); box(hl - 3, ey + 5, 2, 3, "#b9822d"); }
+      if (has("mullet") && !lie) { box(hl, ey + 2, 3, 3, "#7a4a22"); box(hl - 1, ey + 4, 3, 3, "#7a4a22"); set(hl - 2, ey + 6, "#7a4a22"); }
       if (has("bullseye")) stamp2(hl + 1, top + 1, [".www.", "wrrrw", "wrwrw", "wrrrw", ".www."], { w: WHITE, r: RED });
       if (has("angry")) { set(ex - 2, ey - 2, "#14141c"); set(ex - 1, ey - 2, "#14141c"); set(ex, ey - 1, "#14141c"); set(ex + 1, ey - 1, "#14141c"); }
       if (has("ghost") && !lie) ["..www..", ".wwwww.", ".wkwkw.", ".wwwww.", ".w.w.w."].forEach((r, y) => { for (let x = 1; x < 6; x++) if (r[x] !== ".") set(x - 1, 5 + y + P.hy, r[x] === "k" ? "#14141c" : "#f0f4ff"); });
