@@ -211,3 +211,17 @@ before touching physics, animation, clock, or audio code.
     A QB look needs one thing you can name at 40 px (a fire hat, antlers,
     a dumbbell), on him or in his hand. Props parked behind him, speed lines and
     a blindfold all read as noise. A clock on the head was "weird".
+33. **Judge coverage by the receiver, not the landing spot** (owner: "too
+    unlikely to be picked... not a lot you can do"). The receiver is led onto the
+    spot, so "defender closer to the ball" was almost never true: corners 16px
+    away were not counted and blind heaves completed 94%. `hipPlay` gives a man
+    within reach one swipe, worse on floaters, and both jumps move it. Targets
+    from staged throws: open 80-85% caught, deep heave 63% (80% with a timed
+    jump), 9-16% picked. CPU against you: about 75% hands off, 60% played well.
+    A controlled defender with no input must keep playing; standing still was a
+    penalty for picking him. Guarded by `tests/test_coverage.js`.
+34. **A seeded test repeated is one sample.** G5 passed 20 of 20 on the old code
+    and failed every time on the new, which looked like a regression. Over 16
+    different seeds both builds failed 4. Before blaming or clearing a change,
+    vary the seed on BOTH builds. (The bug was real and old: a pursuer standing
+    on his intercept point froze until the back arrived. Fixed in `pursue`.)

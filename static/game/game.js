@@ -810,7 +810,7 @@
   // TOP GEAR. At 3.8 yd/s a receiver was ~9 yards deep when the old pocket gave
   // way, so no 20-yard window could exist. Upfield stems open up after the
   // release; the corner turns and runs a beat late (see case "cover").
-  const STRIDE_T0 = 0.7, STRIDE_RAMP = 0.6, STRIDE_MAX = 0.24, STRIDE_MAX_CPU = 0.1, STRIDE_COVER = 0.7, STRIDE_COVER_CPU = 1.15;
+  const STRIDE_T0 = 0.7, STRIDE_RAMP = 0.6, STRIDE_MAX = 0.24, STRIDE_MAX_CPU = 0.1, STRIDE_COVER = 0.88, STRIDE_COVER_CPU = 1.15;
   const strideGear = () => 1 + (offenseIsUser() ? STRIDE_MAX : STRIDE_MAX_CPU) * clamp((G.playT - STRIDE_T0) / STRIDE_RAMP, 0, 1);
   const BLK_COLLAPSE_LEFT = 0.18;     // pocket-collapse leaves this much grind
   // --- RUN LANE: the designed hole, MAINTAINED (ROADMAP S4/S5).
@@ -4201,7 +4201,10 @@
     // rarely erases the catch anymore (box-out at the catch point), so he
     // should not scare the QB off the throw the way a defender closing from
     // in FRONT of the catch point does.
-    if (defender && spot.x > qb.x + 40 && dfFutureX < projected.x - 8) risk = Math.max(0, risk - 0.10);
+    // That stops at arm's length: a man ON the hip plays the ball now
+    // (hipPlay), so the discount fades out as he gets into reach.
+    if (defender && spot.x > qb.x + 40 && dfFutureX < projected.x - 8)
+      risk = Math.max(0, risk - 0.10 + 0.16 * clamp((HIP_REACH + 14 - separation) / 28, 0, 1));
     return {
       risk, separation, placement, defender,
       label: risk < 0.24 ? "OPEN WINDOW" : risk < 0.56 ? "TIGHT WINDOW" : "DANGER — DEFENDER"
@@ -4259,6 +4262,7 @@
     G.phase = "air"; G.aim = null; G.slingAnchor = null; qb.state = "idle"; qb.throwT = 0.3; playPose(qb, "throw", 0.32);
     controlIntendedReceiver(to, rec);
     if (G.carrier === qb) { G.carrier = null; qb.canPass = false; qb.hasThrown = true; }
+    handToBallHawk(to, T);
     G.playPass = { passer: qb }; addStat(qb, "att");
     sfx.throw();
   }
@@ -4310,6 +4314,7 @@
     G.phase = "air"; G.aim = null; G.slingAnchor = null; qb.state = "idle"; qb.throwT = 0.3; playPose(qb, "throw", 0.32);
     controlIntendedReceiver(tgt, rec);
     if (G.carrier === qb) { G.carrier = null; qb.canPass = false; qb.hasThrown = true; }
+    handToBallHawk(tgt, T);
     G.playPass = { passer: qb }; addStat(qb, "att");
     sfx.bullet();
   }
@@ -4325,6 +4330,20 @@
       resetJumpFlags();
       setControlledFor(netDuel() ? G.drive : mySide(), rec);
     }
+  }
+  // The offense is handed the receiver when a pass goes up. The defense kept
+  // whoever it had, usually a man with no way of getting there.
+  function handToBallHawk(to, T) {
+    const side = other(G.drive);
+    if (!isHuman(side) || G.practice || G.ball.away) return;
+    const cur = G.players.find((p) => p.team === "def" && p.controlled && (!p.ctrlSide || p.ctrlSide === side));
+    const reach = (e) => dist(e, to) / Math.max(1, e.spd || 1);
+    if (cur && !cur.blockedBy && cur.proneT <= 0 && (cur.soarT > 0 || reach(cur) <= T + 0.15)) return;
+    const best = G.players.filter((p) => p.team === "def" && p.role !== "DL" && !p.blockedBy && p.proneT <= 0 && p.staggerT <= 0)
+      .sort((a, b2) => reach(a) - reach(b2))[0];
+    if (!best || best === cur) return;
+    setControlledFor(side, best);
+    best.hawkT = 0.35;   // he breaks on it himself first, so a held key cannot run him away
   }
   function timedJump(e, quiet) {
     if (e.jumpT > 0) return;
@@ -4423,6 +4442,43 @@
   }
 
   // ------------------------------------------------------------- catch logic
+  // TIGHT COVERAGE PLAYS THE BALL. WHAT WAS BROKEN: a throw counted as covered
+  // only if a defender stood closer to the landing spot than the receiver, and
+  // the receiver is led onto that spot, so he almost never did. On the median
+  // "uncontested" catch the corner was 16px away: touching him. Heaving it to
+  // the deepest man regardless of coverage completed 91-99%, and no input on
+  // defense moved the CPU off 96-99%. Now a man within reach of the RECEIVER
+  // gets one swipe through his hands. Two steps of separation is still a catch,
+  // full stop, and timing your jump is the counter on both sides of the ball.
+  const HIP_REACH = 30;        // px between the two bodies; contact is ~16
+  const HIP_BASE = 0.07, HIP_CLOSE = 0.10, HIP_HANG = 0.32, HIP_MAX = 0.75;
+  const HIP_PICK = 0.15;       // share of won swipes that are picks, not swats
+  const BALL_DIVE_REACH = 38, BALL_DIVE_P = 0.6;   // laying out for the ball itself: a gamble, he is on the turf if he misses
+  function hipPlay(rec, defs, b, spot, noIntZone, shortThrow, dScale) {
+    let h = null, gap = HIP_REACH;
+    for (const d of defs) {
+      // a corner arriving at full tilt rakes through the arms from a step away
+      const dx = rec.e.x - d.e.x, dy = rec.e.y - d.e.y, m = Math.hypot(dx, dy) || 1;
+      const closing = ((d.e.vx - rec.e.vx) * dx + (d.e.vy - rec.e.vy) * dy) / m;
+      const q = m - clamp(closing * 0.12, 0, 11);
+      if (q < gap) { gap = q; h = d; }
+    }
+    // laying out: he does not need the receiver's hip, only the ball
+    const diver = defs.find((d) => d.e.diveT > 0 && d.e.controlled && d.d < BALL_DIVE_REACH);
+    if (diver) return Math.random() < BALL_DIVE_P ? { e: diver.e, out: "dive" } : null;
+    if (!h) return null;
+    const e = h.e, hang = clamp((b.T - 0.45) / 1.1, 0, 1);   // a floated ball gives him time to find it
+    const p = (HIP_BASE + HIP_CLOSE * clamp((HIP_REACH - gap) / 14, 0, 1) + HIP_HANG * hang +
+      ((e.jump || 70) - 75) * 0.003 - ((rec.e.hands || 75) - 75) * 0.003 +
+      (e.controlled && e.jumpTimed ? 0.24 : e.jumpTimed ? 0.08 : e.jumpMistimed ? -0.10 : 0) -
+      (rec.e.controlled && rec.e.jumpTimed ? 0.12 : rec.e.jumpTimed ? 0.05 : 0) +
+      (rec.e.jumpMistimed ? 0.12 : 0)) * (1 - dScale * 2);
+    if (Math.random() >= clamp(p, 0.03, HIP_MAX)) return null;
+    const pick = noIntZone ? 0 : (HIP_PICK + 0.45 * hang * hang + ((e.hands || 70) - 70) * 0.003 +
+      (e.controlled && e.jumpTimed ? 0.03 : 0)) * (shortThrow ? 0.5 : 1) *
+      (offenseIsUser() ? 1 : 0.55);   // the CPU throws into more coverage than you do: swats, mostly
+    return { e, out: Math.random() < pick ? "pick" : "swat" };
+  }
   function resolveArrival() {
     const b = G.ball;
     if (G.qaTele) G.qaTele.push({ tag: "arrive:" + (G.patMode ? "pat" : "reg") + ":" + (G.playPass ? "pp" : "nopp"), drive: G.drive });
@@ -4617,6 +4673,19 @@
       if (noIntZone) w = 0;   // RB source: no picks within 5 yds of the QB
       if (lurkHasBall && df.d < w) { qaT("int:lurk"); intercepted(df.e, spot); return; }
       if (!rec || df.d < rec.d - 4) { qaT("swat:lurk"); incomplete(spot); return; }
+    }
+    // --- covered at arm's length, or a defender laying out: see hipPlay
+    if (rec && rec.d < recR) {
+      const hip = hipPlay(rec, defs, b, spot, noIntZone, shortThrow, dScale);
+      if (hip) {
+        hip.e.jumpT = Math.max(hip.e.jumpT || 0, 0.4);
+        if (hip.out === "pick") { qaT("int:hip"); intercepted(hip.e, spot); return; }
+        qaT("swat:" + (hip.out === "dive" ? "dive" : "hip"));
+        if (hip.out !== "dive") playPose(hip.e, b.kind === "lob" ? "catchHigh" : "catchLow", 0.4);
+        impactMoment(0.03, 0.12, 0.5);
+        if (hip.e.controlled) G.gainTag = { x: hip.e.x, y: hip.e.y - 34, text: "PASS DEFENSED!", t: 0.9 };
+        incomplete(spot, "BROKEN UP!"); return;
+      }
     }
     // --- solo receiver: RB tip model — an uncontested ball in the window is
     // CAUGHT. Full stop. A drop needs a cause the camera already showed:
@@ -7551,7 +7620,8 @@
   function switchDefender() {
     const defs = G.players.filter((e) => e.team === "def" && e.role !== "DL");
     if (!defs.length) return;
-    const ref = G.carrier || G.ball;
+    // a ball in flight is judged by where it is GOING, not where it is
+    const ref = G.carrier || (G.ball.mode === "air" && G.ball.to && !G.ball.away ? G.ball.to : G.ball);
     defs.sort((a, b) => dist(a, ref) - dist(b, ref));
     const cur = defs.indexOf(G.controlled);
     setControlled(defs[(cur + 1) % defs.length]);
@@ -8809,7 +8879,16 @@
     // Your only input is TIMING THE JUMP (space/click as it arrives); the
     // sticks come back the instant he catches it.
     const receiverOnAuto = e.team === "off" && e !== G.carrier && G.ball.mode === "air" && !G.ball.away;
-    if (e.controlled && !receiverOnAuto && (e === G.carrier || e !== G.ball.holder) && (e.team === "def" ||
+    // Let go of the stick against the pass and your man keeps doing his job:
+    // he covers, then breaks on the ball. He used to stop dead. Steering takes
+    // him back at once.
+    if (e.hawkT > 0) e.hawkT -= dt;
+    let defenderOnAuto = false;
+    if (e.controlled && e.team === "def" && !G.carrier && (G.phase === "drop" || (G.phase === "air" && !G.ball.away && G.ball.kind !== "lateral"))) {
+      const kd = kdir(e);
+      defenderOnAuto = (!kd.x && !kd.y) || e.hawkT > 0;
+    }
+    if (e.controlled && !receiverOnAuto && !defenderOnAuto && (e === G.carrier || e !== G.ball.holder) && (e.team === "def" ||
       e.team === "off") && G.state === "live") {
       const d = kdir(e);
       // hands off the sticks? a controlled receiver keeps running his route
@@ -10029,6 +10108,9 @@
     const d = dist(e, c);
     const t = clamp(d / Math.max(60, sp), 0, 0.9);
     const lead = { x: c.x + c.vx * t * 0.85, y: clamp(c.y + c.vy * t * 0.85, TOP + 4, BOT - 4) };
+    // Already standing on the intercept point: step up to the man. moveToward
+    // stops dead inside 2px, so he used to freeze there until the back arrived.
+    if (d > 6 && dist(e, lead) < 3) { lead.x = c.x; lead.y = c.y; }
     // the closest pursuer to the carrier bears down a touch faster
     if (c === G.carrier) {
       let nearest = null, nd = 1e9;
@@ -14715,6 +14797,15 @@
       cx.fillText("RELEASE TO SOAR", a.x - G.camX, a.y - 20);
     }
 
+    // ON DEFENSE, where the ball is coming down. You cannot play a ball you
+    // cannot place, and the only cue was its shadow. The ring closes to the
+    // width of the jump window as the ball lands.
+    const fb = G.ball;
+    if (G.state === "live" && G.phase === "air" && fb.to && !fb.away && fb.kind !== "lateral" && iAmOnDefense()) {
+      const left = clamp((fb.T - fb.t) / Math.max(0.01, fb.T), 0, 1);
+      pxRing(fb.to.x - G.camX, fb.to.y, 11 + 15 * left, fb.T - fb.t <= 0.35 ? "#4ee36b" : "#ffd23f");
+    }
+
     // floating contextual key prompt over the controlled dino
     const cc = G.controlled;
     const prompt = (txt, tint) => {
@@ -14743,7 +14834,7 @@
     if (!G.touch && !G.practice && G.controlled) footerHint(liveHint());
   }
   function liveHint() {
-    if (G.phase === "air") return G.ball.away ? "" : "SPACE = JUMP AS THE BALL COMES DOWN";
+    if (G.phase === "air") return G.ball.away ? "" : iAmOnOffense() ? "SPACE = JUMP AS THE BALL COMES DOWN" : "SPACE = JUMP FOR THE PICK  ·  E = DIVE TO BREAK IT UP";
     if (iAmOnOffense()) {
       if (G.phase === "drop") return G.aim ? "RELEASE = LOB  ·  SPACE = BULLET" : "";
       return G.controlled === G.carrier && G.phase === "carry" ? "W / S CUT  ·  SHIFT JUKE  ·  F STIFF-ARM  ·  E DIVE" : "";
