@@ -216,7 +216,7 @@ const SRC = fs.readFileSync(path.join(__dirname, "..", "static", "game", "game.j
   // Redefined with the redraw: a look is now a hide plus gear, painted into the
   // sprite. Same promise, held tighter: 32 QBs and 32 legends, no two alike.
   check("#12 QBs and legends wear their identity in-game",
-    /if \(e\.apex\) return legendLook\(ab\);\s*return e\.role === "QB" \? qbLook\(ab\) : null;/.test(SRC));
+    /if \(e\.apex\) return legendLook\(ab\);\s*return e\.role === "QB" \? qbLook\(e\.homeAb \|\| ab\) : null;/.test(SRC));
   for (const table of ["QB_LOOK", "LEGEND_LOOK"]) {
     const m = SRC.match(new RegExp("const " + table + " = \\{([\\s\\S]*?)\\};"));
     const looks = m ? [...m[1].matchAll(/[A-Z]{2,3}: "([^"]+)"/g)].map((x) => x[1]) : [];

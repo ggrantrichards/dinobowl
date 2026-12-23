@@ -236,3 +236,11 @@ before touching physics, animation, clock, or audio code.
     shared by 32 starters, both sides, nickname pops up when it fires. Anything
     that changes flight time must go through `qbFlight`, because the aim ring,
     the CPU's lead and the throw all have to agree. `tests/test_qb_powers.js`.
+37. **Season depth lives on `G.szn` and prices everything in one currency.**
+    Bones buy players, coaches, buildings and care; `depthBtns()` is the one
+    list that draws, taps and keys each screen. New fields are filled in by
+    `depth(z)`, so old saves open. `roster()` applies the moves to BOTH teams
+    and the team overall follows. Simulate three seasons before touching a
+    price: the first one let you replace all 16 starters in a year, and energy
+    that recovered by a flat amount pinned low-stamina players at the floor.
+    `tests/test_season_depth.js`.

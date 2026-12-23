@@ -317,6 +317,8 @@
     LA: "moon", LAC: "cannon", LV: "slip", MIA: "speed", MIN: "clutch", NE: "onrun", NO: "truck", NYG: "quick",
     NYJ: "hot", PHI: "truck", PIT: "quick", SEA: "ice", SF: "touch", TB: "hot", TEN: "cannon", WAS: "moon",
   };
+  const qbHome = (p, ab) => p && p.added ? p.fromTeam || "ROOK" : ab;
+  const qbPowerOf = (home, name) => QB_POWER[home] || Object.keys(QB_POWERS)[seedHash(name || "") % 11];
   const qbMoving = (q) => Math.hypot(q.vx, q.vy) > q.spd * 0.35;
   const qbStreak = (q) => (G.qbHot && G.qbHot.name === q.name ? G.qbHot.n : (G.qbHotO && G.qbHotO.name === q.name ? G.qbHotO.n : 0));
   // flight-time multiplier: the aim ring, the CPU's leads and the throw share it
@@ -2024,30 +2026,21 @@
     const base = rosterBase(abbr);
     const f = loadFranchise ? loadFranchise() : null;
     let r2 = base, cloned = false;
-    if (f && f.team === abbr && G.szn) {
+    if (G.szn && teamMoved(abbr, f)) {
       r2 = JSON.parse(JSON.stringify(base)); cloned = true;
-      const agePen = Math.min(4, f.aged || 0);
-      for (const p2 of r2.offense) p2.spd = Math.max(58, (p2.spd || 75) - agePen);
-      for (const a of (f.adds || [])) {
-        const slotPos = a.pos === "FB" ? "RB" : a.pos;
-        const group = r2.offense.filter((p2) => p2.pos === slotPos);
-        if (group.length && ["QB", "RB", "WR", "TE"].includes(slotPos)) {
-          // the newcomer replaces the weakest current option at his position
-          let worst = group[0];
-          for (const g2 of group) if ((g2.spd + (g2.hands || 70)) < (worst.spd + (worst.hands || 70))) worst = g2;
-          const idx = r2.offense.indexOf(worst);
-          r2.offense[idx] = Object.assign({}, a, { role: worst.role });
-        } else if (r2.defense && r2.defense.length) {
-          r2.defense[r2.defense.length - 1] = Object.assign({}, a);
-        }
+      if (f && f.team === abbr && G.szn.team === abbr) {
+        const agePen = Math.min(4, f.aged || 0);
+        for (const p2 of r2.offense) p2.spd = Math.max(58, (p2.spd || 75) - agePen);
       }
+      applyMoves(r2, abbr, f);
     }
     // in-season development: hot streaks raise a player's ratings, slumps
     // drop them — earned game by game over the year (Retro Bowl style)
-    if (G.szn && G.szn.team === abbr && ((G.szn.dev && Object.keys(G.szn.dev).length) || (G.szn.devF && Object.keys(G.szn.devF).length))) {
-      if (!cloned) { r2 = JSON.parse(JSON.stringify(r2)); cloned = true; }
+    if (G.szn && G.szn.team === abbr) {
       const applyDev = (p2) => {
-        const d = (G.szn.dev || {})[p2.name];
+        // ...and a fired-up dino plays above himself, a grumpy one below
+        const d = ((G.szn.dev || {})[p2.name] || 0) + moodAdj(moodOf(G.szn, p2.name));
+        const was = playerOvr(p2), shown = ovrOf(p2);
         if (d) for (const f2 of ["spd", "hands", "agi", "acc", "arm", "tkl", "str"]) {
           if (p2[f2] != null) p2[f2] = clamp(p2[f2] + d, 55, 99);
         }
@@ -2056,9 +2049,16 @@
         if (df2) for (const [f3, amt] of Object.entries(df2)) {
           p2[f3] = clamp((p2[f3] || 70) + amt, 40, 99);
         }
+        p2.ovr = clamp(shown + playerOvr(p2) - was, 40, 99);
       };
       r2.offense.forEach(applyDev);
       (r2.defense || []).forEach(applyDev);
+    }
+    // the team number moves with the men on it; it used to be frozen all year
+    if (cloned) {
+      let up = 0;
+      for (const side of ["offense", "defense"]) (r2[side] || []).forEach((p2, i) => { if (base[side][i]) up += ovrOf(p2) - ovrOf(base[side][i]); });
+      r2.ovr = Math.round(clamp((base.ovr || 80) + up / 18 * 1.6, 50, 99));
     }
     return r2;
   };
@@ -2203,7 +2203,7 @@
   }
   const genStaff = () => ({ hc: mkCoach("HC"), oc: mkCoach("OC"), dc: mkCoach("DC") });
 
-  function newSeason(team) {
+  function newSeason(team, keep) {
     const rivals = DIVISIONS[divisionOf(team)].filter((t) => t !== team);
     const others = ABBRS.filter((t) => t !== team && !rivals.includes(t)).sort(() => Math.random() - 0.5);
     const opps = rivals.concat(rivals, others.slice(0, 11)).sort(() => Math.random() - 0.5);
@@ -2218,6 +2218,8 @@
       records, results: [], seasonStats: {}, playoffs: null, champion: null,
       staff: genStaff(), dev: {},
     };
+    Object.assign(G.szn, keep || {});   // bones, buildings, coaches and training outlive the year
+    depth(G.szn);
     saveSeason();
   }
   function saveSeason() { if (G.szn) lsSet("dinobowl_season", JSON.stringify(G.szn)); }
@@ -2267,7 +2269,7 @@
       if (s.side !== "A") continue;
       const score = s.passYds * 0.4 + s.passTd * 25 - s.passInt * 20 + s.rushYds * 0.8 + s.rushTd * 20 +
         s.recYds * 0.8 + s.recTd * 20 + s.rec * 3 + s.tkl * 5 + s.sacks * 20 + s.defInt * 30 + s.ff * 20;
-      const touches = s.att + s.car + s.rec + s.tkl + s.sacks;
+      const touches = s.att + s.car + s.rec;   // three tackles is an honest day, not a slump
       let delta = 0;
       if (score >= 90) delta = 1;                       // a genuinely big game
       else if (score < 22 && touches >= 3) delta = -1;  // heavily involved, produced nothing
@@ -2298,8 +2300,11 @@
       if (s2.side !== "A") continue;
       const st = stamOf(s2.name, s2.pos);
       const drop = rnd(8, 20) - (st - 75) * 0.5;
-      G.szn.condition[s2.name] = Math.round(clamp(100 - Math.max(0, drop), 78, 100));
+      setEnergy(G.szn, s2.name, -Math.max(0, drop));   // it adds up now; it used to reset every week
     }
+    depth(G.szn);
+    for (const n2 of Object.keys(G.szn.condition)) setEnergy(G.szn, n2, (100 - energyOf(G.szn, n2)) * (0.4 + 0.1 * (G.szn.fac.spa - 1)));   // rest gives back a share, so nobody sticks at the bottom
+    depthAfterGame(won, tied, G.szn.phase === "regular" ? !!G.szn.schedule[G.szn.week - 1].home : !!(G.szn.playoffs && G.szn.playoffs.seed <= 2));
     careerXpAfterGame();
     if (G.szn.phase === "regular") {
       const sched = G.szn.schedule[G.szn.week - 1];
@@ -2315,6 +2320,7 @@
     } else if (G.szn.phase === "playoffs") {
       advancePlayoffs(won);
     }
+    depthSeasonDone();
     saveSeason();
   }
 
@@ -2424,7 +2430,7 @@
   function startCareerFlow() {
     const saved = loadCareer();
     const szn = loadSeason();
-    if (saved && szn) { G.mode = "career"; G.career = saved; G.szn = szn; G.state = "hub"; return; }
+    if (saved && szn) { G.mode = "career"; G.career = saved; G.szn = szn; goHub(); return; }
     G.mode = "career";
     G.cflow = {
       step: "create", row: 0, first: (Math.random() * NAME_FIRST.length) | 0,
@@ -3739,7 +3745,8 @@
     }
     // QB: troodon
     const eqb = mkEnt("off", "troodon", qb.name, "QB", qb.spd, { acc: qb.acc, arm: qb.arm, agi: qb.agi, hands: 70, str: qb.str || 72, jump: qb.jump || 65, stam: qb.stam, stiff: qb.stiff });
-    eqb.qp = QB_POWER[offAb]; eqb.qpName = (QB_ID[offAb] || [""])[0];
+    eqb.homeAb = qbHome(qb, offAb);
+    eqb.qp = qbPowerOf(eqb.homeAb, qb.name); eqb.qpName = (QB_ID[eqb.homeAb] || ["THE ROOKIE"])[0];
     eqb.x = losX - 46; eqb.y = MID; P.push(eqb);
     // RB: carnotaurus
     const erb = mkEnt("off", "carno", rb.name, "RB", rb.spd, { hands: rb.hands, agi: rb.agi, str: rb.str || 78, jump: rb.jump || 70, stam: rb.stam, stiff: rb.stiff });
@@ -3922,16 +3929,18 @@
     // apex rampager: mark the starter whose role matches the franchise pick,
     // and give it that franchise star's signature passive ability
     const offApex = APEX_ROLE[offAb], defApex = APEX_ROLE[defAb];
+    // ...unless somebody else has the job now (signed, drafted, or filling in)
+    const newMan = (n) => offR.offense.concat(defR.defense || []).some((p) => p.added && p.name === n);
     for (const e of P) {
       if (e.team === "off" && !APEX_DEF_ROLES.includes(offApex) && e.role === offApex) {
         e.apex = true; e.passive = passiveOf(offAb);
-        if (RAMPAGERS[offAb]) e.name = RAMPAGERS[offAb][0];   // the rampager IS the star
+        if (RAMPAGERS[offAb] && !newMan(e.name)) e.name = RAMPAGERS[offAb][0];   // the rampager IS the star
       }
       if (e.team === "def" && APEX_DEF_ROLES.includes(defApex) &&
         (e.role === defApex || (defApex === "EDGE" && e.role === "EDGE") || (defApex === "DL" && e.role === "DL"))) {
         if (!P.some((o) => o.apex && o.team === "def")) {
           e.apex = true; e.passive = passiveOf(defAb);
-          if (RAMPAGERS[defAb]) e.name = RAMPAGERS[defAb][0];
+          if (RAMPAGERS[defAb] && !newMan(e.name)) e.name = RAMPAGERS[defAb][0];
         }
       }
     }
@@ -7144,6 +7153,7 @@
       return;
     }
     if (S === "upgrade") { upgradeClick(); return; }
+    if (S === "week" || S === "squad" || S === "office") { depthTap(); return; }
     if (S === "standings" || S === "sznstats") { G.state = "hub"; return; }
     if (S === "select") { selectClick(); return; }
     if (S === "playcall" || S === "defcall") { playcallClick(); return; }
@@ -7472,6 +7482,7 @@
     if (S === "pregame" && (k === "enter" || k === " ")) { kickoffAfterPregame(); return; }
     if (S === "hub") { hubKey(k); return; }
     if (S === "standings" || S === "sznstats") { if (k === "enter" || k === "escape" || k === "b" || k === "s") G.state = "hub"; return; }
+    if (S === "week" || S === "squad" || S === "office") { depthKey(k); return; }
     if (S === "upgrade") { if (k === "escape" || k === "enter" || k === "u") G.state = "hub"; return; }
     if (S === "settings") { settingsKey(k); return; }
     if (S === "dead" && k === "t") { useTimeout(G.humanB ? G.drive : "A"); return; }
@@ -7497,7 +7508,7 @@
     if (S === "kick" && !G.kick.cpu && (k === " " || k === "enter")) { kickLocked(); return; }
     if (S === "over" && (k === "enter" || k === " ")) {
       G.showBox = false;
-      if (G.mode === "season" || G.mode === "career") { G.state = "hub"; }
+      if (G.mode === "season" || G.mode === "career") goHub();
       else { G.state = "menu"; G.menuIdx = 0; }
       return;
     }
@@ -7808,7 +7819,7 @@
     } else if (pick === "PRACTICE") {
       startPractice();
     } else if (pick === "CONTINUE SEASON") {
-      G.mode = "season"; G.career = null; G.szn = loadSeason(); G.state = "hub";
+      G.mode = "season"; G.career = null; G.szn = loadSeason(); goHub();
     } else if (pick === "CONTINUE CAREER") {
       startCareerFlow();
     } else if (pick === "NEW SEASON") {
@@ -7884,6 +7895,8 @@
     if (k === "s") G.state = "standings";
     if (k === "t") G.state = "sznstats";
     if (k === "u") openUpgrade();
+    if (k === "r") openSquad();
+    if (k === "f") openOffice();
     if (k === "escape") { saveSeason(); G.state = "menu"; G.menuIdx = 0; }
   }
 
@@ -11475,7 +11488,7 @@
   // ================================================================== RENDER
   // screen-level state changes get a fast fade instead of a hard cut —
   // match-internal flips (live/dead/playcall) never fade, they must be instant
-  const SHELL_STATES = { title: 1, menu: 1, allmodes: 1, select: 1, hub: 1, settings: 1, standings: 1, qbs: 1, tutorial: 1, scout: 1, editor: 1, offseason: 1, upgrade: 1, sznstats: 1, pregame: 1, over: 1, online_wait: 1 };
+  const SHELL_STATES = { title: 1, menu: 1, allmodes: 1, select: 1, hub: 1, settings: 1, standings: 1, qbs: 1, tutorial: 1, scout: 1, editor: 1, offseason: 1, upgrade: 1, week: 1, squad: 1, office: 1, sznstats: 1, pregame: 1, over: 1, online_wait: 1 };
   function render() {
     if (G._lastRState !== G.state) {
       if ((SHELL_STATES[G._lastRState] || SHELL_STATES[G.state]) && G._lastRState !== undefined) G.transT = 0.18;
@@ -11559,6 +11572,9 @@
     if (S === "hub") { drawHub(); cx.restore(); return; }
     if (S === "standings") { drawStandings(); cx.restore(); return; }
     if (S === "upgrade") { drawUpgrade(); cx.restore(); return; }
+    if (S === "week") { drawWeek(); cx.restore(); return; }
+    if (S === "squad") { drawSquad(); cx.restore(); return; }
+    if (S === "office") { drawOffice(); cx.restore(); return; }
     if (S === "sznstats") { drawSznStats(); cx.restore(); return; }
     if (S === "select") { drawSelect(); cx.restore(); return; }
     if (["career_create", "career_quiz", "career_drill", "career_draft"].includes(S)) { drawCareer(); cx.restore(); return; }
@@ -13164,7 +13180,7 @@
   // One list draws them and hit-tests them, so a finger can do what a key does.
   function uiHeaderBtns() {
     const S = G.state, back = { label: "BACK", key: "escape", x: 14, w: 96 }, out = [];
-    if (S === "standings" || S === "upgrade" || S === "sznstats" || S === "allmodes" || S === "settings" || S === "qbs") out.push(back);
+    if (S === "standings" || S === "upgrade" || S === "squad" || S === "office" || S === "sznstats" || S === "allmodes" || S === "settings" || S === "qbs") out.push(back);
     if (S === "tutorial") {
       const last = (G.tut || 0) >= TUT_PAGES.length - 1;
       out.push({ label: G.tutFirst ? "SKIP" : "BACK", key: "escape", x: 14, w: 96 }, { label: last ? "DONE" : "NEXT", key: "enter", x: W - 134, w: 120, hot: true });
@@ -13623,7 +13639,7 @@
   function playerOvr(p) {
     if (p.role === "QB") return Math.round((p.arm * 1.2 + p.acc + (p.spd - 40) * 0.4) / 2.4);
     if (p.role === "RB") return Math.round((p.spd + p.agi + p.hands * 0.6) / 2.6);
-    if (["WR1", "WR2", "WR3", "TE"].includes(p.role)) return Math.round((p.hands + p.spd + p.agi * 0.5) / 2.5);
+    if (["WR", "WR1", "WR2", "WR3", "TE"].includes(p.role)) return Math.round((p.hands + p.spd + p.agi * 0.5) / 2.5);
     return Math.round(((p.spd || 75) + (p.tkl || 75)) / 2);
   }
   // pregame INTRO: each team's QB and rampager charge across the screen with
@@ -13642,15 +13658,16 @@
     const rampInfo = RAMPAGERS[ab] || ["Apex Dino", "truck"];
     const spec = APEX_SPECIES[APEX_ROLE[ab] || "QB"] || "trex";
     const runX = flip ? W + 80 - t * 300 : -80 + t * 300;
-    uiDino("troodon", ab, runX, 350, 112, { left: flip, ms: 130, look: qbLook(ab) });
+    const qh = qbHome(qb, ab);
+    uiDino("troodon", ab, runX, 350, 112, { left: flip, ms: 130, look: qbLook(qh) });
     uiDino(spec, ab, runX + (flip ? 140 : -140), 350, 112, { left: flip, ms: 130, look: legendLook(ab) });
     // names + nicknames
     chunk(W / 2 - 380, 366, 760, 100, UI.ink); chunk(W / 2 - 376, 370, 752, 92, UI.panel);
     const a2 = clamp((t - 0.5) * 2, 0, 1);
     cx.save(); cx.globalAlpha = a2;
     cx.font = PF(13); cx.fillStyle = "#f4f6f1";
-    cx.fillText(lastName(qb.name).toUpperCase() + "  ·  \u201C" + ((QB_ID[ab] || ["THE STARTER"])[0]) + "\u201D", W / 2, 394);
-    cx.fillStyle = UI.gold; fitText(QB_POWERS[QB_POWER[ab]] || "", W / 2, 414, 720, 8, 7);
+    cx.fillText(lastName(qb.name).toUpperCase() + "  ·  \u201C" + ((QB_ID[qh] || ["THE ROOKIE"])[0]) + "\u201D", W / 2, 394);
+    cx.fillStyle = UI.gold; fitText(QB_POWERS[qbPowerOf(qh, qb.name)], W / 2, 414, 720, 8, 7);
     cx.font = PF(11); cx.fillStyle = "#ff5533";
     cx.fillText("\u2605 " + rampInfo[0].toUpperCase() + "  ·  " + (PASSIVES[rampInfo[1]] || PASSIVES.truck).label, W / 2, 444);
     cx.restore();
@@ -13735,7 +13752,7 @@
     const ab = teamAbbrOf(sideOf(e));
     if (e.careerAcc) return Object.assign({}, blingLook(e.careerAcc), { skin: null });
     if (e.apex) return legendLook(ab);
-    return e.role === "QB" ? qbLook(ab) : null;
+    return e.role === "QB" ? qbLook(e.homeAb || ab) : null;
   }
   const artSheet = (sheet, species, look) => look && sheet.dressed ? sheet.dressed(species, look) : sheet[species];
   // WHAT WAS BROKEN: this built a FULL team sheet (every species, every action
@@ -14069,7 +14086,7 @@
   function saveFranchise(f) { lsSet("dinobowl_franchise", JSON.stringify(f)); }
   function genRookie(i) {
     const POS2 = ["QB", "RB", "WR", "TE", "LB", "CB", "S"][(Math.random() * 7) | 0];
-    const nm = ["Rex Halloway", "Dot Comet", "Sarge Fossil", "Nova Quickstep", "Bruiser Yates", "Echo Nightwing"][(Math.random() * 6) | 0] + " Jr.";
+    const nm = NAME_FIRST[(Math.random() * NAME_FIRST.length) | 0] + " " + NAME_LAST[(Math.random() * NAME_LAST.length) | 0] + " Jr.";
     const q2 = 70 + ((Math.random() * 28) | 0);
     return {
       name: nm, pos: POS2, role: POS2 === "QB" ? "QB" : POS2 === "RB" ? "RB" : POS2 === "WR" ? "WR" : POS2 === "TE" ? "TE" : POS2,
@@ -14086,16 +14103,20 @@
       const star = ros.offense[(Math.random() * ros.offense.length) | 0];
       if (star) fas.push(dict_star(star, t));
     }
-    G.off = { step: 0, picks: [genRookie(0), genRookie(1), genRookie(2)], fas, chosen: {} };
+    depth(G.szn);
+    const deals = contractsUp();
+    G.off = { step: deals.length ? -1 : 0, deals, picks: [genRookie(0), genRookie(1), genRookie(2)], fas, chosen: {} };
     G.state = "offseason";
   }
   function dict_star(p2, t) { const c = JSON.parse(JSON.stringify(p2)); c.fromTeam = t; return c; }
   function offseasonKey(k) {
+    if (G.off.step === -1) { depthKey(k); return; }
     const n = parseInt(k, 10);
     if (n >= 1 && n <= 3) offseasonPick(n - 1);
     if (k === "escape") finishOffseason();
   }
   function offseasonClick() {
+    if (G.off.step === -1) { depthTap(); return; }
     const i = Math.floor((mouse.x - 90) / 270);
     if (i >= 0 && i <= 2 && mouse.y > 150 && mouse.y < 420) offseasonPick(i);
   }
@@ -14104,21 +14125,30 @@
     else { G.off.chosen.fa = G.off.fas[i]; finishOffseason(); }
   }
   function finishOffseason() {
-    const f = loadFranchise() || { year: 1, adds: [], aged: 0 };
+    const z = depth(G.szn);
+    let f = loadFranchise();
+    if (!f || f.team !== z.team) f = { year: 1, adds: [], aged: 0 };   // another team's history is not yours
     f.year++; f.aged++;
+    // this year's signings join for good, then the unsigned contracts walk
+    f.adds = (f.adds || []).concat(z.signed);
+    const left = ((G.off && G.off.deals) || []).filter((d) => !d.keep).map((d) => d.p.name);
+    f.gone = (f.gone || []).concat(left.filter((n) => !f.adds.some((a) => a.name === n)));
+    f.adds = f.adds.filter((a) => !left.includes(a.name));
+    if (z.champion === z.team) f.titles = (f.titles || 0) + 1;
     if (G.off && G.off.chosen.draft) f.adds.push(dictTeamAdd(G.off.chosen.draft));
     if (G.off && G.off.chosen.fa) f.adds.push(dictTeamAdd(G.off.chosen.fa));
     f.team = G.szn.team;
     saveFranchise(f);
     const team = G.szn.team;
     clearSeason();
-    newSeason(team);
+    newSeason(team, { bones: z.bones, fans: Math.round((z.fans + 50) / 2), fac: z.fac, staff: z.staff, devF: z.devF || {}, trainPts: z.trainPts || 0, year: f.year, titles: f.titles || 0 });
     banner("YEAR " + f.year + " BEGINS!", "Your legends return — a little older, a little wiser.", 2.4);
     G.state = "hub";
   }
-  function dictTeamAdd(p2) { const c = JSON.parse(JSON.stringify(p2)); delete c.fromTeam; return c; }
+  function dictTeamAdd(p2) { return JSON.parse(JSON.stringify(p2)); }
   function drawOffseason() {
     const o = G.off;
+    if (o.step === -1) { drawContracts(); return; }
     uiPage(o.step === 0 ? "THE DINO DRAFT" : "FREE AGENCY", "1-3 / TAP TO CHOOSE");
     cx.textAlign = "center"; cx.font = PF(12); uiShout(o.step === 0 ? "PICK ONE ROOKIE" : "SIGN ONE STAR", W / 2, 116, UI.chalk, 2);
     const list = o.step === 0 ? o.picks : o.fas;
@@ -14188,11 +14218,13 @@
       : "PLAY " + ((z.playoffs && z.playoffs.roundNames[z.playoffs.round]) || "PLAYOFFS");
     const pts = z.trainPts || 0;
     const defs = [
-      { id: "play", label: play, key: "enter", w: 250, hot: true },
-      { id: "standings", label: "STANDINGS", key: "s", w: 150 },
-      { id: "stats", label: "TEAM STATS", key: "t", w: 160 },
-      { id: "train", label: "TRAIN · " + pts + " PTS", key: "u", w: 170, glow: pts > 0 },
-      { id: "menu", label: "MENU", key: "escape", w: 96 },
+      { id: "play", label: play, key: "enter", w: 224, hot: true },
+      { id: "squad", label: "SQUAD", key: "r", w: 98 },
+      { id: "office", label: "OFFICE", key: "f", w: 106 },
+      { id: "train", label: "TRAIN · " + pts, key: "u", w: 124, glow: pts > 0 },
+      { id: "standings", label: "STANDINGS", key: "s", w: 126 },
+      { id: "stats", label: "STATS", key: "t", w: 90 },
+      { id: "menu", label: "MENU", key: "escape", w: 84 },
     ];
     const gap = 10, total = defs.reduce((a, d) => a + d.w, 0) + gap * (defs.length - 1);
     let x = Math.round((W - total) / 2);
@@ -14208,14 +14240,17 @@
     if (!z) { G.state = "menu"; return; }
     const ab = z.team, t = TEAMS[ab];
     const dr = divRank(z, ab), st = streakOf(z);
+    depth(z);
     if (z.phase === "done") {
-      drawTeamBand(ab, recStr(z.records[ab]), "SEASON COMPLETE  ·  " + ORD(dr.rank) + " IN THE " + dr.div);
+      drawTeamBand(ab, recStr(z.records[ab]), "SEASON COMPLETE  ·  " + ORD(dr.rank) + " IN THE " + dr.div + (z.year > 1 ? "  ·  YEAR " + z.year : ""));
       const champ = z.champion;
       panel(W / 2 - 340, 124, 680, G.career ? 330 : 262);
       cx.textAlign = "center"; cx.fillStyle = UI.gold;
       fitText(champ === z.team ? "DINO BOWL CHAMPIONS!" : "SEASON OVER", W / 2, 176, 640, 26, 14);
       cx.fillStyle = "#f4f6f1";
       fitText(champ === z.team ? "The " + t[0] + " rule the Cretaceous." : TEAMS[champ][0].toUpperCase() + " win the DINO BOWL.", W / 2, 210, 640, 11, 8);
+      cx.fillStyle = z.ownerPaid ? "#69be28" : UI.sage;
+      if (z.ownerPaid != null) fitText((z.ownerPaid ? "THE OWNER IS THRILLED: +" + z.ownerPaid + " BONES" : "THE OWNER WANTED MORE: " + OWNER[z.owner].t) + "  ·  " + z.bones + " IN THE BANK", W / 2, 230, 640, 8, 7);
       const ch = champ && TEAMS[champ] ? champ : ab;
       uiDino(starSpecies(ch), ch, W / 2, 354, 128); uiIcon("trophy", W / 2 - 190, 262, 72); uiIcon("trophy", W / 2 + 118, 262, 72);
       if (G.career) drawCareerSummary(380);
@@ -14225,7 +14260,7 @@
     const verb = st ? (st.kind === "W" ? "WON" : st.kind === "L" ? "LOST" : "TIED") : "";
     const streakTxt = !st ? "" : st.n === 1 ? "  ·  " + verb + " LAST TIME OUT" : "  ·  " + verb + " " + st.n + " STRAIGHT";
     const seedTxt = z.phase === "playoffs" ? "  ·  SEED #" + z.playoffs.seed : "";
-    drawTeamBand(ab, recStr(z.records[ab]), ORD(dr.rank) + " IN THE " + dr.div + streakTxt + seedTxt);
+    drawTeamBand(ab, recStr(z.records[ab]), (z.year > 1 ? "YEAR " + z.year + "  ·  " + (z.titles ? z.titles + (z.titles > 1 ? " TITLES" : " TITLE") + "  ·  " : "") : "") + ORD(dr.rank) + " IN THE " + dr.div + streakTxt + seedTxt);
 
     // ---- NEXT UP: the opponent as a matchup, not a line of text
     let oppAb = null, home = true, heading;
@@ -14304,20 +14339,21 @@
       cx.fillText("PLAYOFFS  ·  " + (z.playoffs.roundNames[z.playoffs.round] || "PLAYOFFS") + "  ·  SEED #" + z.playoffs.seed, W / 2, y0 + 92);
     }
 
+    drawHubStrip(z, 430);
     // ---- career player: the between-game read on YOU
     if (G.career) {
       const pl = G.career;
       cx.textAlign = "center"; cx.font = PF(8); cx.fillStyle = "#ffd23f";
-      fitText(pl.name.toUpperCase() + " · " + pl.pos + " · LVL " + pl.level + "  ·  XP " + pl.xp + "/" + pl.level * 120 + "  ·  SPD " + pl.ratings.spd + " HND " + pl.ratings.hands + " STR " + pl.ratings.tkl, W / 2, 446, 860, 8, 7);
-      cx.fillStyle = "#0d2519"; cx.fillRect(W / 2 - 150, 454, 300, 8);
-      cx.fillStyle = "#69be28"; cx.fillRect(W / 2 - 150, 454, Math.round(300 * clamp(pl.xp / (pl.level * 120), 0, 1)), 8);
+      fitText(pl.name.toUpperCase() + " · " + pl.pos + " · LVL " + pl.level + "  ·  XP " + pl.xp + "/" + pl.level * 120 + "  ·  SPD " + pl.ratings.spd + " HND " + pl.ratings.hands + " STR " + pl.ratings.tkl, W / 2, 471, 860, 8, 7);
+      cx.fillStyle = "#0d2519"; cx.fillRect(W / 2 - 150, 474, 300, 4);
+      cx.fillStyle = "#69be28"; cx.fillRect(W / 2 - 150, 474, Math.round(300 * clamp(pl.xp / (pl.level * 120), 0, 1)), 4);
     }
 
     // ---- ACTIONS
     drawChips(hubChips());
   }
 
-  // the training room: one point per stat, capped per season
+  // the training room: one point per stat, capped, and it lasts
   const TRAIN_CAP = 5;
   function trainCols(p2) {
     return p2.role === "QB" || p2.pos === "QB"
@@ -14363,7 +14399,7 @@
     const [field] = trainCols(p2)[hit.j];
     z.devF = z.devF || {};
     const mine = z.devF[p2.name] = z.devF[p2.name] || {};
-    if ((mine[field] || 0) >= TRAIN_CAP) { banner("MAXED THIS SEASON", "+" + TRAIN_CAP + " is the yearly cap per skill", 1.1); return; }
+    if ((mine[field] || 0) >= TRAIN_CAP) { banner("MAXED OUT", "+" + TRAIN_CAP + " is the most any skill can gain", 1.1); return; }
     mine[field] = (mine[field] || 0) + 1;
     z.trainPts--;
     saveSeason();
@@ -14371,7 +14407,7 @@
     sfx.firstdown();
   }
   function drawUpgrade() {
-    uiPage("TRAINING ROOM", "TAP A STAT TO SPEND A POINT  ·  +1 EACH, MAX +" + TRAIN_CAP + " PER SKILL PER SEASON  ·  WINS EARN MORE", G.szn.team);
+    uiPage("TRAINING ROOM", "TAP A STAT TO SPEND A POINT  ·  +1 EACH, MAX +" + TRAIN_CAP + " PER SKILL  ·  IT STAYS WITH HIM", G.szn.team);
     chunk(W - 166, 11, 150, 38, UI.ink); chunk(W - 163, 14, 144, 32, UI.gold);
     cx.textAlign = "center"; cx.fillStyle = "#2a1a02"; fitText((G.szn.trainPts || 0) + " POINTS", W - 91, 35, 130, 11, 8);
     const rows = G.upRows || [];
@@ -14395,6 +14431,400 @@
       });
     });
   }
+  // ============================================== SEASON DEPTH
+  // The season had a schedule and a training room and nothing to DECIDE. Now a
+  // game pays BONES, bones buy players, coaches, buildings and care, and every
+  // week asks one question with the price of both answers printed on it.
+  // Everything lives on G.szn, so exhibition and online never see it.
+  const FAC = {
+    gym: { name: "TRAINING HALL", desc: ["1 extra point per win", "1 extra point per game", "2 extra per win, 1 otherwise", "2 extra points per game"] },
+    spa: { name: "TAR SPA", desc: ["Legs recover faster each week", "Legs recover much faster", "Barely tired in December", "Fresh legs all year"] },
+    stadium: { name: "STADIUM", desc: ["+1 bone per home game", "+2 bones per home game", "+3 bones per home game", "+4 bones per home game"] },
+  };
+  const FAC_COST = [8, 14, 22, 32], FAC_MAX = 5;
+  const COACH_COST = [0, 4, 6, 10, 15, 22];
+  const PEP_COST = 2, SPA_COST = 2;
+  const STARTERS_AT = { QB: 1, RB: 1, WR: 3, TE: 1, DL: 4, LB: 2, DB: 5 };
+  const slotOf = (p) => p.pos === "FB" ? "RB" : p.pos === "CB" || p.pos === "S" ? "DB" : p.pos;
+  const ovrOf = (p) => p.ovr || playerOvr(p);
+  const priceOf = (p) => Math.max(5, Math.round(Math.pow(Math.max(0, ovrOf(p) - 66), 2) / 14) + (p.pos === "QB" ? 8 : 0));
+  const moodOf = (z, n) => { const m = (z.mood || {})[n]; return m == null ? 55 : m; };
+  const MOOD_UP = 75, MOOD_DOWN = 30;
+  const moodAdj = (m) => m >= MOOD_UP ? 2 : m <= MOOD_DOWN ? -2 : 0;
+  const moodWord = (m) => m >= MOOD_UP ? "FIRED UP" : m >= 45 ? "HAPPY" : m > MOOD_DOWN ? "RESTLESS" : "GRUMPY";
+  const moodCol = (m) => m >= MOOD_UP ? "#ffd23f" : m >= 45 ? "#69be28" : m > MOOD_DOWN ? "#ff9d4d" : "#ff7a6b";
+  const energyOf = (z, n) => { const c = (z.condition || {})[n]; return c == null ? 100 : c; };
+
+  // saves made before any of this existed fill in here
+  function depth(z) {
+    if (!z) return null;
+    if (z.bones == null) z.bones = 8;
+    if (z.fans == null) z.fans = 50;
+    z.fac = z.fac || { gym: 1, spa: 1, stadium: 1 };
+    z.mood = z.mood || {}; z.signed = z.signed || []; z.condition = z.condition || {};
+    z.staff = z.staff || genStaff(); z.seen = z.seen || [];
+    if (!z.owner) {
+      const rank = ABBRS.filter((t) => teamOvr(t) > teamOvr(z.team)).length;
+      z.owner = rank < 8 ? "division" : rank < 20 ? "playoffs" : "seven";
+    }
+    return z;
+  }
+  const OWNER = {
+    division: { t: "WIN THE DIVISION", pay: 20, ok: (z) => divRank(z, z.team).rank === 1 },
+    playoffs: { t: "MAKE THE PLAYOFFS", pay: 16, ok: (z) => !!z.playoffs && z.playoffs.seed >= 1 && z.playoffs.seed <= 7 },
+    seven: { t: "WIN 7 GAMES", pay: 12, ok: (z) => z.records[z.team].w >= 7 },
+  };
+  const GOAL_PAY = 3;
+  const WEEK_GOALS = [
+    { t: "THROW 2 TOUCHDOWNS", ok: (s) => s.passTd >= 2 },
+    { t: "RUN FOR 60 YARDS", ok: (s) => s.rushYds >= 60 },
+    { t: "THROW NO INTERCEPTIONS", ok: (s) => s.passInt === 0 },
+    { t: "WIN BY 7 OR MORE", ok: () => G.score.A - G.score.B >= 7 },
+    { t: "HOLD THEM TO 14 OR LESS", ok: () => G.score.B <= 14 },
+    { t: "THROW FOR 150 YARDS", ok: (s) => s.passYds >= 150 },
+    { t: "FORCE A TURNOVER", ok: (s) => s.defInt + s.ff >= 1 },
+    { t: "SCORE 21 POINTS", ok: () => G.score.A >= 21 },
+    { t: "RUN ONE IN", ok: (s) => s.rushTd >= 1 },
+    { t: "GET 2 SACKS", ok: (s) => s.sacks >= 2 },
+  ];
+  const gameNo = (z) => z.results.length + (z.phase === "playoffs" && z.playoffs ? 1 + z.playoffs.round : 0);
+  const weekGoal = (z) => WEEK_GOALS[(seedHash(z.team + (z.year || 1)) + gameNo(z) * 3) % WEEK_GOALS.length];
+
+  // ---------------------------------------------------------------- roster math
+  // Someone new takes the weakest man's place; the best of the group starts.
+  function applyAdd(r2, a) {
+    const slot = slotOf(a), list = ["QB", "RB", "WR", "TE"].includes(slot) ? r2.offense : r2.defense;
+    const at = []; (list || []).forEach((p, i) => { if (slotOf(p) === slot) at.push(i); });
+    if (!at.length) return;
+    let w = at[0]; for (const i of at) if (ovrOf(list[i]) < ovrOf(list[w])) w = i;
+    list[w] = Object.assign({}, a, { pos: list[w].pos, role: list[w].role, ovr: ovrOf(a), added: true });
+    if (["RB", "WR", "LB"].includes(slot)) {
+      const g2 = at.map((i) => list[i]).sort((x, y) => ovrOf(y) - ovrOf(x));
+      at.forEach((i, k) => { list[i] = g2[k]; });
+    }
+  }
+  // the man who steps in when a player leaves
+  function understudy(p) {
+    const h = seedHash(p.name + "sub"), c = Object.assign({}, p, { added: true, stats: {} });
+    c.name = NAME_FIRST[h % NAME_FIRST.length] + " " + NAME_LAST[(h >>> 5) % NAME_LAST.length];
+    delete c.fromTeam;
+    for (const f of ["spd", "hands", "agi", "acc", "arm", "tkl", "str", "jump"]) if (c[f] != null) c[f] = Math.max(Math.min(c[f], 45), c[f] - 8);
+    c.ovr = Math.max(58, ovrOf(p) - 14);
+    return c;
+  }
+  // everyone who changed teams, applied to either side of the move
+  function applyMoves(r2, abbr, f) {
+    const z = G.szn, mine = z.team === abbr, own = f && f.team === z.team;
+    const adds = ((own && f.adds) || []).concat(z.signed || []);
+    const gone = new Set(mine ? ((own && f.gone) || []) : adds.filter((a) => a.fromTeam === abbr).map((a) => a.name));
+    if (gone.size) for (const list of [r2.offense, r2.defense || []]) list.forEach((p, i) => { if (gone.has(p.name)) list[i] = understudy(p); });
+    if (mine) adds.forEach((a) => applyAdd(r2, a));
+  }
+  const teamMoved = (abbr, f) => {
+    const z = G.szn, own = f && f.team === z.team;
+    if (z.team === abbr) return true;
+    return (z.signed || []).some((a) => a.fromTeam === abbr) || (own && (f.adds || []).some((a) => a.fromTeam === abbr));
+  };
+  function starters() {
+    const r2 = roster(G.szn.team), out = [];
+    for (const [pos, n] of Object.entries(STARTERS_AT))
+      r2.offense.concat(r2.defense || []).filter((p) => slotOf(p) === pos).slice(0, n).forEach((p) => out.push(p));
+    return out;
+  }
+  const weakestAt = (list, pos) => list.filter((p) => slotOf(p) === pos).sort((a, b) => ovrOf(a) - ovrOf(b))[0] || null;
+
+  // ---------------------------------------------------------------- after a game
+  const EVENTS = [
+    { id: "touches", who: ["WR", "TE"], t: "{P} wants the ball more.", a: ["PROMISE MORE TARGETS", { mood: 15, team: -2 }], b: ["SPREAD IT AROUND", { mood: -10, team: 3 }] },
+    { id: "hatchery", who: 1, t: "The local egg hatchery would love a visit from {P}.", a: ["SEND THEM OVER", { fans: 6, energy: -10 }], b: ["REST UP INSTEAD", { energy: 10, fans: -2 }] },
+    { id: "advert", who: 1, t: "TAR-AID wants {P} in a commercial.", a: ["LIGHTS, CAMERA", { bones: 4, energy: -10 }], b: ["STAY FOCUSED", { train: 1 }] },
+    { id: "practice", t: "Your coaches want a second practice this week.", a: ["RUN IT TWICE", { train: 2, legs: -5 }], b: ["GIVE THEM A LIGHT DAY", { legs: 6 }] },
+    { id: "roast", t: "The team is hungry. Buy everyone a mammoth roast?", a: ["ROAST FOR ALL", { bones: -3, team: 8 }], b: ["PACK YOUR OWN LUNCH", { team: -3 }] },
+    { id: "autographs", t: "A line of fans is wrapped around the stadium.", a: ["EVERYONE SIGNS", { fans: 6, legs: -4 }], b: ["STRAIGHT TO MEETINGS", { fans: -3, train: 1 }] },
+    { id: "tickets", t: "Time to set ticket prices.", a: ["RAISE THEM", { bones: 5, fans: -6 }], b: ["HALF-PRICE NIGHT", { bones: -2, fans: 8 }] },
+    { id: "reporter", t: "A reporter says your team just gets lucky.", a: ["ROAR BACK", { team: 5, fans: -4 }], b: ["STAY HUMBLE", { fans: 4, team: -2 }] },
+    { id: "film", who: 1, t: "{P} asks you to stay late and watch film.", a: ["GRAB THE POPCORN", { mood: 15, energy: -6 }], b: ["SEND AN ASSISTANT", { mood: -5 }] },
+    { id: "balls", t: "The mascot ate every practice ball.", a: ["BUY NEW ONES", { bones: -2 }], b: ["PRACTICE WITH ROCKS", { legs: -5, train: 1 }] },
+    { id: "prank", t: "The rookies painted your office pink.", a: ["LAUGH IT OFF", { team: 5 }], b: ["EXTRA LAPS", { train: 2, team: -5 }] },
+    { id: "travel", t: "The next road trip is a long one.", a: ["RIDE IN STYLE", { bones: -3, legs: 8 }], b: ["EVERYBODY WALKS", { legs: -4 }] },
+    { id: "captain", who: 1, t: "The locker room needs a captain. {P} is interested.", a: ["HAND OVER THE ARMBAND", { mood: 18 }], b: ["LET THE TEAM VOTE", { team: 4 }] },
+    { id: "snacks", t: "The snack stand wants to sell drumsticks bigger than your QB.", a: ["SELL THEM", { bones: 4, team: -4 }], b: ["KEEP IT HEALTHY", { legs: 4 }] },
+  ];
+  const FX_WORD = { bones: "BONES", fans: "FANS", team: "TEAM MOOD", train: "TRAINING", legs: "TEAM ENERGY", mood: "MOOD", energy: "ENERGY" };
+  function fxText(fx, who) {
+    return Object.entries(fx).map(([k, v]) => ({ t: (v > 0 ? "+" : "") + v + " " + (who && (k === "mood" || k === "energy") ? lastName(who).toUpperCase() + " " : "") + FX_WORD[k], good: v > 0 }));
+  }
+  const setMood = (z, n, d) => { z.mood[n] = Math.round(clamp(moodOf(z, n) + d, 0, 100)); };
+  const setEnergy = (z, n, d) => { z.condition[n] = Math.round(clamp(energyOf(z, n) + d, 55, 100)); };
+  function applyFx(z, fx, who) {
+    if (fx.bones) z.bones = Math.max(0, z.bones + fx.bones);
+    if (fx.fans) z.fans = clamp(z.fans + fx.fans, 0, 100);
+    if (fx.train) z.trainPts = (z.trainPts || 0) + fx.train;
+    if (fx.team || fx.legs) for (const p of starters()) { if (fx.team) setMood(z, p.name, fx.team); if (fx.legs) setEnergy(z, p.name, fx.legs); }
+    if (who && fx.mood) setMood(z, who, fx.mood);
+    if (who && fx.energy) setEnergy(z, who, fx.energy);
+  }
+  // Runs before the week turns over, so the goal it grades is the one shown.
+  function depthAfterGame(won, tied, home) {
+    const z = depth(G.szn), lines = Object.values(G.gameStats || {}).filter((s) => s.side === "A");
+    const sum = {}; for (const k of ["passTd", "passYds", "passInt", "rushYds", "rushTd", "defInt", "ff", "sacks"]) sum[k] = lines.reduce((n, s) => n + (s[k] || 0), 0);
+    const pay = [];
+    const add = (t, n) => { pay.push([t, n]); z.bones += n; };
+    add(won ? "WIN" : tied ? "TIE" : "GAME PLAYED", won ? 4 : tied ? 3 : 2);
+    if (home && z.fac.stadium > 1) add("HOME CROWD", z.fac.stadium - 1);
+    if (z.fans >= 70) add("PACKED STANDS", 1);
+    const goal = weekGoal(z), met = goal.ok(sum);
+    if (met) add("GOAL MET", GOAL_PAY);
+    const gym = (won ? [0, 1, 1, 2, 2] : [0, 0, 1, 1, 2])[z.fac.gym - 1] || 0;
+    z.trainPts = (z.trainPts || 0) + gym;
+    const f0 = z.fans, margin = G.score.A - G.score.B;
+    z.fans = clamp(z.fans + (won ? (margin >= 14 ? 7 : 5) : tied ? 0 : margin <= -14 ? -6 : -4), 0, 100);
+    // moods: the result, his own day, and a slow drift back to normal
+    const by = {}; lines.forEach((s) => { by[s.name] = s; });
+    const moved = [];
+    for (const p of starters()) {
+      const m = moodOf(z, p.name), s = by[p.name];
+      let d = (won ? 3 : tied ? 0 : -4) + (55 - m) * 0.08, why = "";
+      const big = s ? s.passYds * 0.4 + s.passTd * 25 - s.passInt * 20 + s.rushYds * 0.8 + s.rushTd * 20 + s.recYds * 0.8 + s.recTd * 20 + s.rec * 3 + s.tkl * 5 + s.sacks * 20 + s.defInt * 30 + s.ff * 20 : 0;
+      if (big >= 90) { d += 10; why = "BIG GAME"; }
+      else if (["WR", "TE"].includes(slotOf(p)) && !(s && s.rec)) { d -= 5; why = "NO CATCHES"; }
+      setMood(z, p.name, d);
+      if (why) moved.push([lastName(p.name).toUpperCase(), why, d > 0]);
+    }
+    let pool = EVENTS.filter((e) => !z.seen.includes(e.id));
+    if (!pool.length) { z.seen = []; pool = EVENTS; }
+    const ev = pool[(Math.random() * pool.length) | 0];
+    z.seen.push(ev.id); if (z.seen.length > 9) z.seen.shift();
+    const men = starters().filter((p) => Array.isArray(ev.who) ? ev.who.includes(slotOf(p)) : true);
+    z.report = { won, tied, my: G.score.A, them: G.score.B, opp: G.opp, pay, goal: goal.t, met, f0, f1: z.fans, moved: moved.slice(0, 4),
+      ev: ev.id, who: ev.who && men.length ? men[(Math.random() * men.length) | 0].name : null, done: false };
+    z.market = null;
+  }
+  function depthSeasonDone() {
+    const z = depth(G.szn);
+    if (z.phase !== "done" || z.ownerPaid != null) return;
+    z.ownerPaid = OWNER[z.owner].ok(z) ? OWNER[z.owner].pay : 0;
+    z.bones += z.ownerPaid; if (z.champion === z.team) z.bones += 15;
+    if (z.report) z.report.done = true;
+  }
+  const goHub = () => { G.state = G.szn && G.szn.report && !G.szn.report.done && G.szn.phase !== "done" ? "week" : "hub"; };
+
+  // ---- one list of buttons per screen: it draws them, taps them, and keys 1-9
+  function depthBtns() {
+    const z = depth(G.szn), S = G.state; if (!z) return [];
+    if (S === "week") {
+      const r = z.report, ev = EVENTS.find((e) => e.id === (r && r.ev)); if (!ev) return [{ x: 480, y: 440, w: 440, h: 40, label: "CONTINUE", hot: true, act: () => { G.state = "hub"; } }];
+      return [ev.a, ev.b].map(([label, fx], i) => ({ x: 508, y: 244 + i * 118, w: 396, h: 44, label: (i + 1) + ". " + label, fx, size: 9, off: (fx.bones || 0) < 0 && z.bones < -fx.bones,
+        act: () => { applyFx(z, fx, r.who); r.done = true; saveSeason(); sfx.firstdown(); G.state = "hub"; } }));
+    }
+    if (S === "squad") {
+      const p = (G.sqRows || [])[G.sqSel || 0]; if (!p) return [];
+      return [
+        { x: 520, y: 458, w: 192, h: 38, label: "PEP TALK · " + PEP_COST, size: 9, off: z.bones < PEP_COST || moodOf(z, p.name) >= 100, act: () => { z.bones -= PEP_COST; setMood(z, p.name, 15); openSquad(true); } },
+        { x: 728, y: 458, w: 192, h: 38, label: "SPA DAY · " + SPA_COST, size: 9, off: z.bones < SPA_COST || energyOf(z, p.name) >= 100, act: () => { z.bones -= SPA_COST; setEnergy(z, p.name, 25); openSquad(true); } }];
+    }
+    if (S === "office") {
+      const m = z.market || { men: [] }, out = [];
+      m.men.forEach((o, i) => out.push({ x: 366, y: 122 + i * 92, w: 100, h: 34, label: o.sold ? "SIGNED" : o.price + " BONES", size: 8, off: o.sold || z.bones < o.price, act: () => signMan(o) }));
+      Object.keys(FAC).forEach((k, i) => { const l = z.fac[k]; out.push({ x: 818, y: 118 + i * 74, w: 100, h: 34, label: l >= FAC_MAX ? "MAX" : FAC_COST[l - 1] + " BONES", size: 8, off: l >= FAC_MAX || z.bones < FAC_COST[l - 1],
+        act: () => { z.bones -= FAC_COST[l - 1]; z.fac[k]++; saveSeason(); sfx.firstdown(); } }); });
+      if (m.coach) out.push({ x: 818, y: 392, w: 100, h: 34, label: m.coach.sold ? "HIRED" : m.coach.price + " BONES", size: 8, off: m.coach.sold || z.bones < m.coach.price,
+        act: () => { z.bones -= m.coach.price; z.staff[m.coach.slot] = m.coach.c; m.coach.sold = true; saveSeason(); sfx.firstdown(); } });
+      return out;
+    }
+    if (S === "offseason" && G.off && G.off.step === -1) {
+      return G.off.deals.map((d, i) => ({ x: 110 + i * 270, y: 370, w: 210, h: 36, size: 9, label: d.keep ? "STAYING" : "KEEP · " + d.price + " BONES", hot: d.keep, off: !d.keep && z.bones < d.price,
+        act: () => { d.keep = !d.keep; z.bones += d.keep ? -d.price : d.price; sfx.juke(); } }))
+        .concat([{ x: W / 2 - 150, y: 446, w: 300, h: 40, label: "ON TO THE DRAFT", hot: true, key: "enter", act: () => { G.off.step = 0; } }]);
+    }
+    return [];
+  }
+  function depthPress(b) { if (!b) return; if (b.off) { sfx.tackle(); return; } b.act(); }
+  function depthTap() {
+    const b = depthBtns().find((c) => mouse.x >= c.x && mouse.x <= c.x + c.w && mouse.y >= c.y && mouse.y <= c.y + c.h + 4);
+    if (b) { depthPress(b); return true; }
+    if (G.state === "squad") { const i = squadAt(mouse.x, mouse.y); if (i >= 0) { G.sqSel = i; return true; } }
+    return false;
+  }
+  function depthKey(k) {
+    const n = parseInt(k, 10), bs = depthBtns();
+    if (n >= 1 && n <= bs.length) { depthPress(bs[n - 1]); return; }
+    if (k === "enter" || k === " ") { const b = bs.find((c) => c.key === "enter"); if (b) { depthPress(b); return; } }
+    if (G.state === "squad") {
+      const mv = { arrowup: -1, w: -1, arrowdown: 1, s: 1, arrowleft: -9, a: -9, arrowright: 9, d: 9 }[k], len = (G.sqRows || []).length;
+      if (mv && len) { G.sqSel = clamp((G.sqSel || 0) + mv, 0, len - 1); return; }
+    }
+    if ((G.state === "squad" || G.state === "office") && (k === "escape" || k === "enter")) G.state = "hub";
+  }
+  function drawDepthBtns() {
+    for (const b of depthBtns()) { cx.save(); if (b.off) cx.globalAlpha = 0.45; uiButton(b.x, b.y, b.w, b.h, b); cx.restore(); }
+  }
+  function drawPurse(z) {
+    chunk(W - 166, 11, 150, 38, UI.ink); chunk(W - 163, 14, 144, 32, UI.gold);
+    cx.textAlign = "center"; cx.fillStyle = "#2a1a02"; fitText(z.bones + " BONES", W - 91, 35, 130, 11, 8);
+  }
+
+  // ---------------------------------------------------------------- the week
+  function drawWeek() {
+    const z = depth(G.szn), r = z.report; if (!r) { G.state = "hub"; return; }
+    uiPage((r.won ? "WIN " : r.tied ? "TIE " : "LOSS ") + r.my + "-" + r.them + "  ·  " + TEAMS[r.opp][0].toUpperCase(), "PICK ONE  ·  1 OR 2, OR TAP", z.team);
+    drawPurse(z);
+    panel(40, 92, 430, 400, "THIS WEEK'S BONES");
+    let y = 132; cx.font = PF(9);
+    let tot = 0;
+    for (const [t, n] of r.pay) { cx.textAlign = "left"; cx.fillStyle = UI.chalk; cx.fillText(t, 60, y); cx.textAlign = "right"; cx.fillStyle = UI.gold; cx.fillText("+" + n, 448, y); y += 22; tot += n; }
+    cx.fillStyle = UI.edge; cx.fillRect(60, y - 12, 388, 2);
+    cx.textAlign = "left"; cx.fillStyle = UI.sage; cx.fillText("TOTAL", 60, y + 8); cx.textAlign = "right"; cx.fillStyle = UI.gold; cx.fillText("+" + tot, 448, y + 8);
+    y = 272; cx.textAlign = "left"; cx.font = PF(8); cx.fillStyle = r.met ? "#69be28" : "#ff7a6b";
+    fitText((r.met ? "GOAL MET: " : "GOAL MISSED: ") + r.goal, 60, y, 390, 8, 7);
+    cx.fillStyle = UI.sage; cx.fillText("FANS", 60, y + 32); uiBar(120, y + 23, 200, 10, r.f1 / 100, UI.gold);
+    cx.textAlign = "right"; cx.fillStyle = r.f1 >= r.f0 ? "#69be28" : "#ff7a6b"; cx.fillText((r.f1 >= r.f0 ? "+" : "") + (r.f1 - r.f0) + "   " + r.f1 + "%", 448, y + 32);
+    cx.textAlign = "left"; cx.fillStyle = UI.gold; if (r.moved.length) cx.fillText("LOCKER ROOM", 60, y + 70);
+    r.moved.forEach(([n, why, up], i) => {
+      cx.textAlign = "left"; cx.fillStyle = UI.chalk; fitText(n, 60, y + 94 + i * 22, 200, 8, 7);
+      cx.textAlign = "right"; cx.fillStyle = up ? "#69be28" : "#ff7a6b"; cx.fillText(why, 448, y + 94 + i * 22);
+    });
+    const ev = EVENTS.find((e) => e.id === r.ev);
+    panel(490, 92, 432, 400, "YOUR CALL");
+    if (ev) {
+      cx.textAlign = "left"; cx.font = PF(10); cx.fillStyle = UI.chalk;
+      wrapLines(ev.t.replace("{P}", r.who || "Someone"), 396, 4).forEach((l, i) => cx.fillText(l, 508, 142 + i * 20));
+    }
+    drawDepthBtns();
+    for (const b of depthBtns()) if (b.fx) {
+      const bits = fxText(b.fx, r.who); cx.font = PF(8); cx.textAlign = "left";
+      bits.forEach((f, i) => { cx.fillStyle = f.good ? "#8fe05a" : "#ff9a8b"; fitText(f.t, 516, b.y + 68 + i * 17, 380, 8, 7); });
+      if (b.off) { cx.textAlign = "right"; cx.fillStyle = UI.sage; cx.fillText("CAN'T AFFORD IT", 902, b.y + 68); }
+    }
+  }
+
+  // ---------------------------------------------------------------- the squad
+  function openSquad(keep) { depth(G.szn); G.sqRows = starters(); if (!keep) G.sqSel = 0; else { saveSeason(); sfx.firstdown(); } G.state = "squad"; }
+  const squadAt = (x, y) => { const c = x >= 40 && x <= 470 ? 0 : x >= 490 && x <= 920 ? 1 : -1, r = Math.floor((y - 84) / 38); const i = c * 9 + r; return c >= 0 && r >= 0 && r < 9 && i < (G.sqRows || []).length ? i : -1; };
+  function drawSquad() {
+    const z = depth(G.szn), rows = G.sqRows || [], sel = G.sqSel || 0;
+    uiPage("THE SQUAD", "FIRED UP = +2 TO SKILLS  ·  GRUMPY = -2  ·  LOW ENERGY = SLOWER LEGS", z.team);
+    drawPurse(z);
+    rows.forEach((p, i) => {
+      const x = i < 9 ? 40 : 490, y = 84 + (i % 9) * 38, on = i === sel, m = moodOf(z, p.name), e = energyOf(z, p.name);
+      chunk(x - 2, y - 2, 434, 36, on ? UI.gold : UI.ink); chunk(x, y, 430, 32, on ? UI.hi : UI.panel);
+      cx.textAlign = "left"; cx.font = PF(8); cx.fillStyle = "#69be28"; cx.fillText(slotOf(p), x + 10, y + 20);
+      cx.fillStyle = UI.chalk; fitText(lastName(p.name).toUpperCase(), x + 40, y + 20, 138, 8, 7);
+      cx.fillStyle = UI.gold; cx.font = PF(9); cx.fillText(String(ovrOf(p)), x + 188, y + 21);
+      cx.font = PF(7); cx.fillStyle = moodCol(m); cx.fillText(moodWord(m), x + 222, y + 20);
+      uiBar(x + 308, y + 12, 108, 9, (e - 40) / 60, e >= 85 ? "#69be28" : e >= 70 ? UI.gold : "#ff7a6b");
+    });
+    const p = rows[sel]; if (!p) return;
+    panel(40, 440, 880, 64);
+    cx.textAlign = "left"; cx.fillStyle = UI.gold; fitText(p.name.toUpperCase() + "  ·  " + ovrOf(p), 58, 464, 440, 10, 8);
+    cx.font = PF(8); cx.fillStyle = UI.sage; fitText("MOOD " + moodOf(z, p.name) + "  ·  ENERGY " + energyOf(z, p.name) + (p.fromTeam ? "  ·  FROM " + p.fromTeam : ""), 58, 488, 440, 8, 7);
+    drawDepthBtns();
+  }
+
+  // ---------------------------------------------------------------- front office
+  function genMarket(z) {
+    const f = loadFranchise(), taken = new Set((z.signed || []).concat((f && f.team === z.team && f.adds) || []).map((p) => p.name));
+    const mine = starters(), men = [];
+    const fits = (p) => { const w = weakestAt(mine, slotOf(p)); return w && ovrOf(p) >= ovrOf(w) + 2 ? w : null; };
+    const add = (p, price, from) => { taken.add(p.name); men.push({ p: Object.assign({}, p, from ? { fromTeam: from } : {}, { stats: {}, ovr: ovrOf(p) }), price, out: fits(p).name, outOvr: ovrOf(fits(p)) }); };
+    for (const [lo, hi] of [[5, 12], [12, 24], [24, 99], [5, 99]]) for (let t = 0; t < 400 && men.length < 3; t++) {
+      const ab = ABBRS[(Math.random() * 32) | 0]; if (ab === z.team) continue;
+      const r = rosterBase(ab), all = r.offense.concat(r.defense || []), p = all[(Math.random() * all.length) | 0], c = priceOf(p);
+      if (c < lo || c > hi || taken.has(p.name) || !fits(p) || (slotOf(p) === "QB" && Math.random() < 0.7)) continue;
+      add(p, c, ab); break;
+    }
+    for (let t = 0; t < 60; t++) { const p = genRookie(0); p.ovr = playerOvr(p); if (!fits(p) || taken.has(p.name)) continue; add(p, Math.max(4, Math.round(priceOf(p) * 0.7)), null); break; }
+    men.sort((a, b) => a.price - b.price);
+    let coach = null;
+    const slots = ["hc", "oc", "dc"].filter((s) => z.staff[s].stars < 5);
+    if (slots.length) {
+      const slot = slots[(Math.random() * slots.length) | 0], c = mkCoach(slot.toUpperCase());
+      c.stars = Math.min(5, z.staff[slot].stars + 1 + (Math.random() < 0.3 ? 1 : 0));
+      coach = { slot, c, price: COACH_COST[c.stars] };
+    }
+    return { men, coach };
+  }
+  function openOffice() { const z = depth(G.szn); if (!z.market) { z.market = genMarket(z); saveSeason(); } G.state = "office"; }
+  function signMan(o) {
+    const z = G.szn;
+    z.bones -= o.price; o.sold = true; z.signed.push(o.p);
+    z.mood[o.p.name] = 70; z.condition[o.p.name] = 100;
+    // his arrival changes who the next man would replace
+    const mine = starters();
+    for (const q of z.market.men) if (!q.sold) { const w = weakestAt(mine, slotOf(q.p)); if (w) { q.out = w.name; q.outOvr = ovrOf(w); } }
+    saveSeason(); sfx.td();
+  }
+  function drawOffice() {
+    const z = depth(G.szn), m = z.market || { men: [] };
+    uiPage("FRONT OFFICE", "A NEW MARKET EVERY WEEK  ·  TEAM OVERALL " + teamOvr(z.team), z.team);
+    drawPurse(z);
+    panel(40, 84, 440, 406, "ON THE MARKET");
+    m.men.forEach((o, i) => {
+      const y = 112 + i * 92, p = o.p;
+      cx.fillStyle = UI.lo; cx.fillRect(48, y, 424, 84);
+      const c = p.fromTeam ? TEAMS[p.fromTeam] : TEAMS[z.team];
+      cx.fillStyle = c[1]; cx.fillRect(52, y + 4, 74, 76); cx.fillStyle = c[2]; cx.fillRect(52, y + 76, 74, 4);
+      uiDino(POS_SPECIES[p.pos] || "deinony", p.fromTeam || z.team, 89, y + 74, 64, p.pos === "QB" ? { look: qbLook(p.fromTeam || "ROOK") } : {});
+      cx.textAlign = "left"; cx.fillStyle = UI.gold; fitText(lastName(p.name).toUpperCase(), 136, y + 22, 220, 10, 7);
+      cx.font = PF(8); cx.fillStyle = UI.chalk; cx.fillText(slotOf(p) + "  ·  " + ovrOf(p) + "  ·  " + (p.fromTeam || "ROOKIE"), 136, y + 42);
+      cx.fillStyle = UI.sage; fitText(o.sold ? "WELCOME TO THE HERD" : "OVER " + lastName(o.out).toUpperCase() + " (" + o.outOvr + ")", 136, y + 64, 330, 8, 7);
+    });
+    panel(496, 84, 430, 254, "FACILITIES");
+    Object.entries(FAC).forEach(([k, d], i) => {
+      const y = 112 + i * 74, l = z.fac[k];
+      cx.fillStyle = UI.lo; cx.fillRect(504, y, 414 + 2, 66);
+      cx.textAlign = "left"; cx.fillStyle = UI.chalk; fitText(d.name, 514, y + 20, 290, 9, 7);
+      for (let j = 0; j < FAC_MAX; j++) { cx.fillStyle = j < l ? UI.gold : UI.edge; cx.fillRect(514 + j * 22, y + 28, 18, 6); }
+      cx.font = PF(7); cx.fillStyle = UI.sage; fitText(l >= FAC_MAX ? "BEST IN THE LEAGUE" : "NEXT: " + d.desc[l - 1], 514, y + 53, 296, 7, 6);
+    });
+    panel(496, 356, 430, 134, "COACH LOOKING FOR WORK");
+    if (m.coach) {
+      const c = m.coach;
+      cx.textAlign = "left"; cx.fillStyle = UI.chalk; fitText(c.slot.toUpperCase() + "  " + c.c.name.toUpperCase(), 514, 408, 290, 9, 7);
+      for (let j = 0; j < c.c.stars; j++) uiIcon("star", 514 + j * 18, 418, 14);
+      cx.font = PF(7); cx.fillStyle = UI.sage;
+      fitText(c.sold ? "ON THE JOB" : "REPLACES " + z.staff[c.slot].name.toUpperCase() + " (" + z.staff[c.slot].stars + " STAR)", 514, 456, 396, 7, 6);
+      fitText({ hc: "HC: EVERYONE RUNS A LITTLE FASTER", oc: "OC: BETTER HANDS AND ACCURACY", dc: "DC: BETTER TACKLING AND PURSUIT" }[c.slot], 514, 474, 396, 7, 6);
+    } else { cx.textAlign = "left"; cx.font = PF(8); cx.fillStyle = UI.sage; cx.fillText("YOUR STAFF IS THE BEST THERE IS", 514, 420); }
+    drawDepthBtns();
+  }
+  const POS_SPECIES = { QB: "troodon", RB: "carno", WR: "veloci", TE: "deino", LB: "spino", CB: "deinony", DB: "deinony", S: "quetz", DL: "stego", DE: "allo" };
+
+  // the strip on the hub: what you have, and what you are playing for
+  function drawHubStrip(z, y) {
+    panel(40, y, 880, 28);
+    cx.textAlign = "left"; cx.font = PF(8);
+    cx.fillStyle = UI.gold; cx.fillText(z.bones + " BONES", 56, y + 18);
+    cx.fillStyle = UI.sage; cx.fillText("FANS " + z.fans + "%", 160, y + 18);
+    cx.fillStyle = UI.chalk; fitText("GOAL: " + weekGoal(z).t + " (+" + GOAL_PAY + ")", 262, y + 18, 320, 8, 7);
+    const o = OWNER[z.owner];
+    cx.textAlign = "right"; cx.fillStyle = UI.sage; fitText("OWNER WANTS: " + o.t + " (+" + o.pay + ")", 904, y + 18, 310, 8, 7);
+  }
+
+  // ---------------------------------------------------------------- contracts
+  function contractsUp() {
+    const f = loadFranchise(), yr = f && f.team === G.szn.team ? f.year || 1 : 1;
+    const men = starters().sort((a, b) => ovrOf(b) - ovrOf(a));
+    const due = men.filter((p) => seedHash(p.name + "deal") % 3 === yr % 3).slice(0, 3);
+    return due.map((p) => ({ p, price: Math.round(priceOf(p) * 0.5) + 1, keep: false }));
+  }
+  function drawContracts() {
+    const o = G.off, z = depth(G.szn);
+    uiPage("CONTRACTS", "KEEP THE ONES YOU CAN'T REPLACE. THE REST LEAVE.", z.team);
+    drawPurse(z);
+    cx.textAlign = "center"; cx.font = PF(12); uiShout("THESE DEALS ARE UP", W / 2, 116, UI.chalk, 2);
+    o.deals.forEach((d, i) => {
+      const x0 = 90 + i * 270, p = d.p, m = moodOf(z, p.name);
+      panel(x0, 150, 250, 270);
+      cx.fillStyle = TEAMS[z.team][1]; cx.fillRect(x0 + 4, 154, 242, 118); cx.fillStyle = TEAMS[z.team][2]; cx.fillRect(x0 + 4, 268, 242, 4);
+      uiDino(POS_SPECIES[p.pos] || "deinony", z.team, x0 + 125, 264, 104, slotOf(p) === "QB" ? { look: qbLook(qbHome(p, z.team)) } : {});
+      cx.textAlign = "center"; cx.fillStyle = UI.gold; fitText(lastName(p.name).toUpperCase(), x0 + 125, 298, 230, 11, 8);
+      cx.font = PF(9); cx.fillStyle = UI.chalk; cx.fillText(slotOf(p) + "  ·  " + ovrOf(p) + " OVERALL", x0 + 125, 322);
+      cx.font = PF(8); cx.fillStyle = moodCol(m); cx.fillText(moodWord(m), x0 + 125, 346);
+    });
+    drawDepthBtns();
+  }
+
   // ============================================== 2.0 · STANDINGS
   // WHAT WAS WEAK: eight columns of 7px monospace, no colour, and the only
   // hint of where YOU stood was a yellow row. Each division is a panel now:
@@ -15512,7 +15942,7 @@
     // rather than quietly un-fixing an overflow.
     textfit: { withFont, fitFont, fitText, ellipsize, wrapLines, wrapText },
     cardGeom: () => ({ cw: cardRects([{}, {}, {}, {}])[0].w, gap: 16 }),
-    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
+    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, depth, starters, roster, teamOvr, weekGoal, WEEK_GOALS, EVENTS, openSquad, openOffice, depthBtns, depthPress, goHub, moodOf, energyOf, genMarket, startOffseason, offseasonPick, playoffOpp, OWNER, divRank, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
     ptReplayGeom: ptReplayRect,
     kickTitleW: () => KICK_TITLE_W,
     selCardGeom: selCardRect,
