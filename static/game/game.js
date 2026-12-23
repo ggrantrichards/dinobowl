@@ -69,6 +69,9 @@
     dig: (s) => ({ pts: [[12, 0], [13, -100 * s]], end: "stop" }),
     out: (s) => ({ pts: [[6, 0], [7, -80 * s]], end: "stop" }),
     comeback: { pts: [[11, 0], [10, 12]], end: "stop" },
+    fade: (s) => ({ pts: [[2, 0], [9, 16 * s]], end: "go" }),
+    pop: { pts: [[1, 0], [7, -30]], end: "go" },
+    whip: (s) => ({ pts: [[3, -26 * s], [4, 70 * s]], end: "go" }),
     block: { pts: [], end: "block" },
   };
   // slots: WR1 (top wide), WR3 (top slot), TE (bottom tight), WR2 (bottom wide), RB
@@ -102,6 +105,11 @@
     { name: "HB COUNTER", type: "run", tags: ["run", "draw"], lane: 1, draw: true },
     { name: "HB OPTION ▼", type: "run", tags: ["trick", "medium"], lane: 1, hbPass: true, sweepPass: true },
     { name: "HB TOSS ▲", type: "run", tags: ["run", "medium"], lane: -1 },
+    // GOAL-LINE PASSES: every route breaks inside the 10-15 yards that are
+    // left. Only dealt in close (see relevantOffense).
+    { name: "PYLON FADE", type: "pass", tags: ["goalline"], inClose: true, primary: "WR1", routes: { WR1: R.fade(-1), WR3: R.flat(1), TE: R.drag(-1), WR2: R.fade(1), RB: R.block } },
+    { name: "TE POP", type: "pass", tags: ["goalline"], inClose: true, primary: "TE", routes: { WR1: R.fade(-1), WR3: R.flat(-1), TE: R.pop, WR2: R.go, RB: R.flat(1) } },
+    { name: "WHIP OUT", type: "pass", tags: ["goalline"], inClose: true, primary: "WR3", routes: { WR1: R.go, WR3: R.whip(-1), TE: R.corner(-1), WR2: R.whip(1), RB: R.block } },
   ];
   const PASS_PLAYS = OFF_PLAYS.filter((p) => p.type === "pass");
   const RUN_PLAYS = OFF_PLAYS.filter((p) => p.type === "run");
@@ -151,6 +159,19 @@
     const late = G.quarter >= 4 && (G.score.A - G.score.B) < 0; // trailing late → pass
     const scored = OFF_PLAYS.map((p) => {
       let s = Math.random() * 0.6;
+      if (goal && G.losYd >= 86) {
+        // IN CLOSE. This was one rule for every yard line, so 1st and goal from
+        // the 9 dealt the QB sneak on 56% of sheets and, because 8+ to go reads
+        // as "long", stacked the rest with deep calls that have no field to run in.
+        const near = deep <= 3;
+        if (p.inClose) s += 2.4;
+        else if (p.tags.includes("deep")) s -= 1.2;
+        if (p.qbKeep) s += near ? 3 : deep <= 5 ? 1 : -1.5;
+        if (p.tags.includes("run")) s += near ? 1.4 : 1;
+        if (p.type === "pass" && !p.inClose && !p.tags.includes("deep")) s += 0.9;
+        return { p, s };
+      }
+      if (p.inClose) return { p, s: -9 };
       if (goal || G.losYd >= 96) { if (p.tags.includes("goalline")) s += 3; if (p.tags.includes("run")) s += 1.2; if (p.tags.includes("quick")) s += 0.8; }
       if (toGain <= 3) { if (p.tags.includes("run") || p.tags.includes("short")) s += 1.6; if (p.tags.includes("quick")) s += 1; }
       else if (toGain >= 8) { if (p.tags.includes("deep")) s += 2; if (p.tags.includes("medium")) s += 1.2; if (p.tags.includes("run")) s -= 0.4; }
@@ -166,7 +187,7 @@
   function ensureMix(sheet) {
     if (sheet.length < 3 || new Set(sheet.map((p) => p.type)).size > 1) return;
     const want = sheet[0].type === "pass" ? "run" : "pass";
-    const alt = OFF_PLAYS.filter((p) => p.type === want && !sheet.includes(p))
+    const alt = OFF_PLAYS.filter((p) => p.type === want && !p.inClose && !sheet.includes(p))
       .sort((a, b) => (b.tags.includes(G.toGain <= 3 ? "short" : G.toGain >= 8 ? "deep" : "medium") ? 1 : 0) - (a.tags.includes(G.toGain <= 3 ? "short" : G.toGain >= 8 ? "deep" : "medium") ? 1 : 0))[0];
     if (alt) sheet[1] = alt;
   }
@@ -272,6 +293,47 @@
     TEN: ["Tony Pollard", "truck"], WAS: ["Jayden Daniels", "escape"],
   };
   const passiveOf = (abbr) => (RAMPAGERS[abbr] || [null, "truck"])[1];
+
+  // ---------------------------------------------------------- QB POWERS
+  // Every starter plays like his nickname. A power is a small edge with a
+  // condition you can see and cause; none of them is a dice roll. Both sides
+  // get them, and his nickname pops over his head when it fires.
+  const QB_POWERS = {
+    cannon: "Reaches 6 yards deeper, and throws of 18+ get there faster.",
+    onrun: "Throws on the move keep full range and arrive faster.",
+    quick: "Throws under 10 yards get out in a hurry.",
+    moon: "On bombs of 20+ yards, tight coverage bothers him far less.",
+    ice: "With a rusher in his face, tight coverage bothers him far less.",
+    clutch: "3rd down, 4th down or late and behind: coverage bothers him less.",
+    touch: "Hits receivers in stride: a burst of speed after the catch.",
+    hot: "3 completions in a row and his throws speed up until he misses.",
+    speed: "Takes off faster than anyone once he tucks it.",
+    slip: "Once a quarter, slips the first sack if he is moving.",
+    truck: "Bounces off the first tackler when he runs.",
+  };
+  const QB_POWER = {
+    ARI: "hot", ATL: "cannon", BAL: "speed", BUF: "cannon", CAR: "slip", CHI: "ice", CIN: "touch", CLE: "clutch",
+    DAL: "cannon", DEN: "clutch", DET: "ice", GB: "moon", HOU: "touch", IND: "truck", JAX: "moon", KC: "onrun",
+    LA: "moon", LAC: "cannon", LV: "slip", MIA: "speed", MIN: "clutch", NE: "onrun", NO: "truck", NYG: "quick",
+    NYJ: "hot", PHI: "truck", PIT: "quick", SEA: "ice", SF: "touch", TB: "hot", TEN: "cannon", WAS: "moon",
+  };
+  const qbMoving = (q) => Math.hypot(q.vx, q.vy) > q.spd * 0.35;
+  const qbStreak = (q) => (G.qbHot && G.qbHot.name === q.name ? G.qbHot.n : (G.qbHotO && G.qbHotO.name === q.name ? G.qbHotO.n : 0));
+  // flight-time multiplier: the aim ring, the CPU's leads and the throw share it
+  function qbFlight(q, d) {
+    if (!q || !q.qp) return 1;
+    return q.qp === "cannon" && d >= 18 * YPX ? 0.86 : q.qp === "onrun" && qbMoving(q) ? 0.86 :
+      q.qp === "quick" && d <= 10 * YPX ? 0.82 : q.qp === "hot" && qbStreak(q) >= 3 ? 0.88 : 1;
+  }
+  // does this throw shrug off tight coverage? decided at release
+  function qbCool(q, d) {
+    if (!q || !q.qp) return false;
+    if (q.qp === "moon") return d >= 20 * YPX;
+    if (q.qp === "ice") return G.players.some((e) => e.team === "def" && e.proneT <= 0 && dist(e, q) < 58);
+    const us = G.drive === "A" ? G.score.A : G.score.B, them = G.drive === "A" ? G.score.B : G.score.A;
+    return q.qp === "clutch" && (G.down >= 3 || (G.quarter >= 4 && us < them));
+  }
+  function qbShout(q) { if (q.qpName) G.gainTag = { x: q.x, y: q.y - 34, text: q.qpName + "!", t: 0.9 }; }
 
   // ------------------------------------------------------------------- audio
   // Master SFX trim (owner: match Retro Bowl's restraint — quiet accents)
@@ -2631,6 +2693,7 @@
     G.homeAbbr = opts.home === false ? G.opp : G.my;
     G.sheets.A = DinoSprites.buildTeamSprites(TEAMS[G.my][1], TEAMS[G.my][2]);
     G.sheets.B = DinoSprites.buildTeamSprites(TEAMS[G.opp][1], TEAMS[G.opp][2]);
+    G.qbHot = G.qbHotO = G.qbSlipped = G.qbSlippedO = null;
     G.score = { A: 0, B: 0 }; G.quarter = 1; G.clock = (G.qlen || QUARTER_LEN); G.ot = false;
     G.rampage = { A: 0, B: 0 }; G.ramp = null;
     G.rampUsed = { A: 0, B: 0 };   // holds the half-number it was spent in
@@ -2680,6 +2743,7 @@
     G.homeAbbr = G.my;
     G.sheets.A = DinoSprites.buildTeamSprites(TEAMS[G.my][1], TEAMS[G.my][2]);
     G.sheets.B = DinoSprites.buildTeamSprites(TEAMS[G.opp][1], TEAMS[G.opp][2]);
+    G.qbHot = G.qbHotO = G.qbSlipped = G.qbSlippedO = null;
     G.score = { A: 0, B: 0 }; G.quarter = 1; G.clock = 900; G.ot = false;
     G.rampage = { A: 100, B: 100 }; G.ramp = null;
     G.stadium = makeStadium(G.my); G.stadium.dome = false; G.stadium.time = "day";
@@ -3675,6 +3739,7 @@
     }
     // QB: troodon
     const eqb = mkEnt("off", "troodon", qb.name, "QB", qb.spd, { acc: qb.acc, arm: qb.arm, agi: qb.agi, hands: 70, str: qb.str || 72, jump: qb.jump || 65, stam: qb.stam, stiff: qb.stiff });
+    eqb.qp = QB_POWER[offAb]; eqb.qpName = (QB_ID[offAb] || [""])[0];
     eqb.x = losX - 46; eqb.y = MID; P.push(eqb);
     // RB: carnotaurus
     const erb = mkEnt("off", "carno", rb.name, "RB", rb.spd, { hands: rb.hands, agi: rb.agi, str: rb.str || 78, jump: rb.jump || 70, stam: rb.stam, stiff: rb.stiff });
@@ -3894,7 +3959,7 @@
       if ((mySide === "off") !== isDef) {
         const ent = P.find((e) => e.team === mySide && e.role === wantRole);
         if (ent) {
-          ent.name = G.career.name; ent.careerAcc = G.career.acc;
+          ent.name = G.career.name; ent.careerAcc = G.career.acc; ent.qp = null;   // your own dino, not the starter he replaced
           const r2 = G.career.ratings;
           ent.spd = spdPx(r2.spd); ent.hands = r2.hands; ent.agi = r2.agi;
           ent.acc = r2.acc; ent.arm = r2.arm; ent.tkl = r2.tkl;
@@ -4066,14 +4131,18 @@
       G.phase = "handoff";
     } else if (G.curPlay.qbKeep) {
       becomeCarrier(qb);
-      if (G.curPlay.shed) qb.shedCharges = 2; // tush push: the herd shoves
+      if (G.curPlay.shed) qb.shedCharges = qb.qp === "truck" ? 3 : 2; // tush push: the herd shoves
     }
   }
 
   function becomeCarrier(e) {
     e.fwdTapAt = null;
     e.carryT = 0;   // fresh legs through the hole (short burst)
-    if (e.role === "QB") e.qbRampT = 0;
+    if (e.role === "QB") {
+      e.qbRampT = 0;
+      if (e.qp === "truck" && !G.patMode && e.shedCharges == null) { e.shedCharges = 1; e.qpShed = true; }
+      if (e.qp === "speed") qbShout(e);
+    }
     G.carrier = e; G.ball.holder = e; G.ball.mode = "held";
     G.phase = "carry"; e.state = "carry";
     // teammates stop running routes and block for the man with the ball
@@ -4142,12 +4211,13 @@
     // player launch an unrealistic 40-yard bomb from a deep drop.
     const userQB = !!(qb && qb.controlled && qb.team === "off" && offenseIsUser());
     const cap = userQB ? 30 : 40;
-    let yds = clamp(12 + (arm - 60) * 0.8, 12, cap);
+    const big = qb && qb.qp === "cannon" ? 6 : 0;
+    let yds = clamp(12 + (arm - 60) * 0.8, 12, cap) + big;
     // ARM FATIGUE (RB source): every attempt saps a little range; a strong
     // stamina motor barely notices, a weak one fades late in games
     if (qb) yds -= Math.min(6, (qb.attCount || 0) * (99 - (qb.stam || 80)) * 0.012);
     // throwing on the run bleeds distance — set your feet for the deep ball
-    if (qb && Math.hypot(qb.vx, qb.vy) > qb.spd * 0.35) yds *= 0.72;
+    if (qb && qb.qp !== "onrun" && qbMoving(qb)) yds *= 0.72;
     return yds * YPX;
   }
   function clampThrowRange(qb, to) {
@@ -4233,7 +4303,8 @@
     // the CPU's lead math was computed for ITS chosen receiver — honor it
     const rec = forceRec || pickPassTarget(to);
     const d = dist(qb, to);
-    let T = 0.55 + d / 470;
+    const zip = qbFlight(qb, d);
+    let T = (0.55 + d / 470) * zip;
     // wind pushes the landing spot
     to.x += G.weather.wind.x * T * 1.6; to.y += G.weather.wind.y * T * 1.6;
     // accuracy scatter: throws land close to where they were aimed — a weak
@@ -4253,10 +4324,12 @@
     // ONE gesture controls everything: a short pull throws a flat, quick
     // dart; a long pull floats the deep rainbow (Retro Bowl model)
     const pull = G.slingPull == null ? 0.7 : G.slingPull;
-    T = (0.55 + dist(qb, to) / 470) * (0.8 + 0.28 * pull);
+    T = (0.55 + dist(qb, to) / 470) * (0.8 + 0.28 * pull) * zip;
+    const cool = qbCool(qb, dist(qb, to));
     const read = assessPassWindow(qb, rec, to, T);
     resetJumpFlags();
-    G.ball = { mode: "air", kind: "lob", from: { x: qb.x, y: qb.y }, to, t: 0, T, x: qb.x, y: qb.y, z: 12, holder: null, target: rec, read, pull };
+    G.ball = { mode: "air", kind: "lob", from: { x: qb.x, y: qb.y }, to, t: 0, T, x: qb.x, y: qb.y, z: 12, holder: null, target: rec, read, pull, cool };
+    if (cool || zip < 1) qbShout(qb);
     G.qbImprov = false;   // nobody is improvising once the ball is gone (see the man-coverage rally)
     qb.attCount = (qb.attCount || 0) + 1;
     G.phase = "air"; G.aim = null; G.slingAnchor = null; qb.state = "idle"; qb.throwT = 0.3; playPose(qb, "throw", 0.32);
@@ -4296,7 +4369,7 @@
     // That floor was a systematic 1.2-1.7 yard miss on exactly the short throws
     // the game leans on, and it is why a stationary or decelerating receiver
     // watched the ball sail past his upfield shoulder.
-    const leadT = rec ? Math.min(0.75, dist(qb, rec) / 430) * 0.9 : 0;
+    const leadT = rec ? Math.min(0.75, dist(qb, rec) / 430 * qbFlight(qb, dist(qb, rec))) * 0.9 : 0;
     const tgt = rec ? { x: rec.x + rec.vx * leadT, y: rec.y + rec.vy * leadT } : { x: G.aim.x, y: G.aim.y };
     const userThrow = qb.controlled && offenseIsUser();
     let err = userThrow
@@ -4306,10 +4379,11 @@
     if (Math.random() > 0.01) tgt.y = clamp(tgt.y, TOP + 10, BOT - 10);   // stays in play
     tgt.x = clamp(tgt.x, xAtYd(-8), xAtYd(108));
     clampThrowRange(qb, tgt);
-    const d = dist(qb, tgt), T = d / 430;
+    const d = dist(qb, tgt), zip = qbFlight(qb, d), T = d / 430 * zip, cool = qbCool(qb, d);
     const read = assessPassWindow(qb, rec, tgt, T);
     resetJumpFlags();
-    G.ball = { mode: "air", kind: "bullet", from: { x: qb.x, y: qb.y }, to: tgt, t: 0, T, x: qb.x, y: qb.y, z: 14, holder: null, target: rec, read };
+    G.ball = { mode: "air", kind: "bullet", from: { x: qb.x, y: qb.y }, to: tgt, t: 0, T, x: qb.x, y: qb.y, z: 14, holder: null, target: rec, read, cool };
+    if (cool || zip < 1) qbShout(qb);
     G.qbImprov = false;
     G.phase = "air"; G.aim = null; G.slingAnchor = null; qb.state = "idle"; qb.throwT = 0.3; playPose(qb, "throw", 0.32);
     controlIntendedReceiver(tgt, rec);
@@ -4472,7 +4546,7 @@
       ((e.jump || 70) - 75) * 0.003 - ((rec.e.hands || 75) - 75) * 0.003 +
       (e.controlled && e.jumpTimed ? 0.24 : e.jumpTimed ? 0.08 : e.jumpMistimed ? -0.10 : 0) -
       (rec.e.controlled && rec.e.jumpTimed ? 0.12 : rec.e.jumpTimed ? 0.05 : 0) +
-      (rec.e.jumpMistimed ? 0.12 : 0)) * (1 - dScale * 2);
+      (rec.e.jumpMistimed ? 0.12 : 0)) * (1 - dScale * 2) * (b.cool ? 0.55 : 1);
     if (Math.random() >= clamp(p, 0.03, HIP_MAX)) return null;
     const pick = noIntZone ? 0 : (HIP_PICK + 0.45 * hang * hang + ((e.hands || 70) - 70) * 0.003 +
       (e.controlled && e.jumpTimed ? 0.03 : 0)) * (shortThrow ? 0.5 : 1) *
@@ -4560,7 +4634,9 @@
       who.catchT = G.playT;   // fresh catches are vulnerable to a big hit
       who.catchX = who.x;
       becomeCarrier(who);
-      if (G.playPass) { G.playPass.receiver = who; addStat(G.playPass.passer, "cmp"); addStat(who, "rec"); }
+      if (G.playPass) { G.playPass.receiver = who; addStat(G.playPass.passer, "cmp"); addStat(who, "rec"); qbRhythm(G.playPass.passer, true);
+        if (G.playPass.passer.qp === "touch" && !G.patMode) { who.strideT = 1.3; qbShout(G.playPass.passer); G.gainTag.x = who.x; G.gainTag.y = who.y - 34; }
+      }
       // a deep strike or a contested high-point SOUNDS bigger than a checkdown
       const bigGrab = throwDepth > 14 * YPX || highPoint;
       sfx.catch(bigGrab);
@@ -4728,7 +4804,16 @@
     qaT("inc:none");
     incomplete(spot);
   }
+  // completions in a row, per passer (one slot a side)
+  function qbRhythm(q, ok) {
+    if (!q || q.role !== "QB") return;
+    const k = G.drive === "A" ? "qbHot" : "qbHotO";
+    if (!G[k] || G[k].name !== q.name) G[k] = { name: q.name, n: 0 };
+    G[k].n = ok ? G[k].n + 1 : 0;
+    if (ok && G[k].n === 3 && q.qp === "hot") qbShout(q);
+  }
   function incomplete(spot, reason) {
+    if (G.playPass) qbRhythm(G.playPass.passer, false);
     G.ball.mode = "dead"; G.ball.x = spot.x; G.ball.y = spot.y; G.ball.z = 0;
     playDead(reason || "INCOMPLETE", null, true);
   }
@@ -4747,7 +4832,7 @@
     defender.catchT = G.playT; defender.catchX = defender.x;
     G.carrier = defender;
     G.ball = { mode: "held", holder: defender, x: defender.x, y: defender.y, z: 12 };
-    if (G.playPass) addStat(G.playPass.passer, "passInt");
+    if (G.playPass) { addStat(G.playPass.passer, "passInt"); qbRhythm(G.playPass.passer, false); }
     addStat(defender, "defInt");
     playDead("INTERCEPTED!", { turnover: true, spotYd: clamp(ydAtX(spot.x), 1, 99), by: defender.name });
   }
@@ -7028,7 +7113,7 @@
       return;
     }
     if (S === "menu" || S === "allmodes") { menuTapAt(mouse.x, mouse.y); return; }
-    if (S === "qbs") { G.state = "menu"; return; }
+    if (S === "qbs") { const q = qbCardAt(mouse.x, mouse.y); if (q >= 0) G.qbSel = q; return; }
     if (S === "settings") { settingsClick(); return; }
     if (S === "dead") { // timeout chip first; any other tap advances the beat
       // the hotspot only exists when the chip is actually DRAWN — an
@@ -7369,7 +7454,10 @@
     if (S === "online_wait") { if (k === "escape") cancelMatch(); return; }
     if (S === "title" && (k === "enter" || k === " ")) { leaveTitle(); return; }
     if (S === "menu" || S === "allmodes") { menuKey(k); return; }
-    if (S === "qbs") { if (k === "escape" || k === "enter" || k === " ") { G.state = "menu"; } return; }
+    if (S === "qbs") {
+      const mv = { arrowleft: -1, a: -1, arrowright: 1, d: 1, arrowup: -8, w: -8, arrowdown: 8, s: 8 }[k];
+      if (mv) { G.qbSel = ((G.qbSel || 0) + mv + 32) % 32; return; }
+      if (k === "escape" || k === "enter" || k === " ") { G.state = "menu"; } return; }
     if (S === "tutorial") {
       if ((k === "enter" || k === " ") && (G.tut || 0) >= TUT_PAGES.length - 1) { leaveTutorial(); return; }
       if (k === "arrowright" || k === "d" || k === "enter" || k === " ") G.tut = Math.min(TUT_PAGES.length - 1, (G.tut || 0) + 1);
@@ -7730,7 +7818,7 @@
       clearCareer(); clearSeason(); G.szn = null;
       startCareerFlow();
     } else if (pick === "MEET THE QBS") {
-      G.qbCards = null;   // re-read the starters on every visit (season dev, franchise adds)
+      G.qbSel = Math.max(0, ABBRS.indexOf(G.my)); G.qbCards = null;   // re-read the starters on every visit (season dev, franchise adds)
       G.state = "qbs";
     } else if (pick === "TUTORIAL") {
       G.tut = 0; G.state = "tutorial";
@@ -8727,6 +8815,8 @@
     }
 
     let passMod = 1;
+    if (e.qp === "speed" && e === G.carrier) passMod = 1.08;
+    if (e.strideT > 0) { e.strideT -= dt; if (e === G.carrier) passMod = 1.08; }
     if (e.apex) {
       if (e.passive === "escape" && e === G.carrier) passMod = 1.08;         // scrambling QB
       if ((e.passive === "sack" || e.passive === "wall") && e.state === "rush") passMod = 1.12;
@@ -10295,7 +10385,7 @@
       // the old shorter guess + 0.94 haircut aimed every ball ~0.7yd BEHIND
       // the receiver, forcing comebacks through the trail DB
       const d0 = dist(qb, rec);
-      const flight = (0.55 + d0 / 470) * 0.996;
+      const flight = (0.55 + d0 / 470) * 0.996 * qbFlight(qb, d0);
       const lead = {
         x: rec.x + rec.vx * flight,
         y: clamp(rec.y + rec.vy * flight, TOP + 10, BOT - 10),
@@ -10371,7 +10461,7 @@
       // RELEASE RE-GATE: the world moved since the board was built — if the
       // window degraded past playable, pump and re-read next tick
       const finalRead = assessPassWindow(qb, choice.rec, choice.lead,
-        (0.55 + dist(qb, choice.lead) / 470) * 0.996);
+        (0.55 + dist(qb, choice.lead) / 470) * 0.996 * qbFlight(qb, dist(qb, choice.lead)));
       if (finalRead.risk > playableLimit + 0.06 && !mustThrow) return;
       const savedAcc = qb.acc;
       if (elite) qb.acc = Math.max(qb.acc, 92);
@@ -10590,6 +10680,7 @@
           }
           if (c.shedCharges > 0) { // power backs bounce off the first hits
             c.shedCharges--; e.staggerT = 0.9; G.shake = 0.15; sfx.tackle();
+            if (c.qpShed) { c.qpShed = false; qbShout(c); }
             continue;
           }
           // YAC MONSTER: one agility-based chance to make the first tackler miss
@@ -10972,6 +11063,12 @@
           const qbMoving = Math.hypot(qb.vx, qb.vy) > qb.spd * 0.42;
           if (qb.apex && qb.passive === "escape" && qbMoving && Math.random() < 0.18) {
             e.staggerT = 0.7; e.tackleCd = 0.6; sfx.juke(); continue;
+          }
+          // slips the first one each quarter, if his feet are moving
+          const slipKey = G.drive + (G.ot ? "ot" : G.quarter);
+          if (qb.qp === "slip" && qbMoving && G.qbSlipped !== slipKey && G.qbSlippedO !== slipKey) {
+            if (G.drive === "A") G.qbSlipped = slipKey; else G.qbSlippedO = slipKey;
+            e.staggerT = 0.8; e.tackleCd = 0.7; sfx.juke(); qbShout(qb); continue;
           }
           sfx.tackle();
           announce("sack", e.name);
@@ -13548,13 +13645,14 @@
     uiDino("troodon", ab, runX, 350, 112, { left: flip, ms: 130, look: qbLook(ab) });
     uiDino(spec, ab, runX + (flip ? 140 : -140), 350, 112, { left: flip, ms: 130, look: legendLook(ab) });
     // names + nicknames
-    chunk(W / 2 - 380, 366, 760, 84, UI.ink); chunk(W / 2 - 376, 370, 752, 76, UI.panel);
+    chunk(W / 2 - 380, 366, 760, 100, UI.ink); chunk(W / 2 - 376, 370, 752, 92, UI.panel);
     const a2 = clamp((t - 0.5) * 2, 0, 1);
     cx.save(); cx.globalAlpha = a2;
     cx.font = PF(13); cx.fillStyle = "#f4f6f1";
-    cx.fillText(lastName(qb.name).toUpperCase() + "  ·  \u201C" + ((QB_ID[ab] || ["THE STARTER"])[0]) + "\u201D", W / 2, 396);
+    cx.fillText(lastName(qb.name).toUpperCase() + "  ·  \u201C" + ((QB_ID[ab] || ["THE STARTER"])[0]) + "\u201D", W / 2, 394);
+    cx.fillStyle = UI.gold; fitText(QB_POWERS[QB_POWER[ab]] || "", W / 2, 414, 720, 8, 7);
     cx.font = PF(11); cx.fillStyle = "#ff5533";
-    cx.fillText("\u2605 " + rampInfo[0].toUpperCase() + "  ·  " + (PASSIVES[rampInfo[1]] || PASSIVES.truck).label, W / 2, 428);
+    cx.fillText("\u2605 " + rampInfo[0].toUpperCase() + "  ·  " + (PASSIVES[rampInfo[1]] || PASSIVES.truck).label, W / 2, 444);
     cx.restore();
   }
 
@@ -13661,8 +13759,13 @@
     }
     return G.qbSheets[abbr];
   }
+  const qbCardAt = (x, y) => {
+    const c = Math.floor((x - 20) / 116), w = Math.floor((y - 74) / 98);
+    return c >= 0 && c < 8 && w >= 0 && w < 4 && x - 20 - c * 116 < 110 ? w * 8 + c : -1;
+  };
   function drawQBs() {
-    uiPage("MEET THE QBS", "A = ARM   C = ACCURACY   S = SPEED");
+    uiPage("MEET THE QBS", "PICK A QB TO SEE HIS POWER   ·   A = ARM   C = ACCURACY   S = SPEED");
+    const sel = G.qbSel || 0;
     const t = performance.now() / 220 | 0;
     G.qbSheetBudget = QB_SHEETS_PER_FRAME;
     // the 32 starters are resolved ONCE per visit, not 32 roster() calls (each
@@ -13672,8 +13775,9 @@
       const ab = ABBRS[i];
       const qb = G.qbCards[i];
       const [tag] = QB_ID[ab] || ["THE STARTER"];
-      const gx = 20 + (i % 8) * 116, gy = 76 + ((i / 8) | 0) * 109;
-      chunk(gx - 2, gy - 2, 112, 104, UI.ink); chunk(gx, gy, 108, 100, UI.panel);
+      const gx = 20 + (i % 8) * 116, gy = 76 + ((i / 8) | 0) * 98;
+      const on = i === sel;
+      chunk(gx - (on ? 4 : 2), gy - (on ? 4 : 2), on ? 116 : 112, on ? 102 : 98, on ? UI.gold : UI.ink); chunk(gx, gy, 108, 94, UI.panel);
       cx.fillStyle = TEAMS[ab][1]; cx.fillRect(gx + 4, gy + 2, 100, 52); cx.fillStyle = TEAMS[ab][2]; cx.fillRect(gx + 4, gy + 52, 100, 3);
       const sheet = qbSheet(ab);
       const spr = sheet && sheet.troodon;
@@ -13685,12 +13789,17 @@
       // at PF(7) and hung 2px past the card on both sides; the 9-character cut
       // on the name was tuned to 105px, i.e. 1.5px of margin. Both are fitted
       // now, which also lets the name keep the rest of its letters.
-      fitText(ab + " · " + lastName(qb.name).toUpperCase(), gx + 54, gy + 68, 100, 7, 6);
+      fitText(ab + " · " + lastName(qb.name).toUpperCase(), gx + 54, gy + 66, 100, 7, 6);
       cx.fillStyle = "#ffd23f";
-      fitText(tag, gx + 54, gy + 80, 100, 7, 6);
+      fitText(tag, gx + 54, gy + 77, 100, 7, 6);
       cx.fillStyle = "#9db0a4";
-      cx.fillText("A" + Math.round(qb.arm) + " C" + Math.round(qb.acc) + " S" + Math.round(qb.spd), gx + 54, gy + 93);
+      cx.fillText("A" + Math.round(qb.arm) + " C" + Math.round(qb.acc) + " S" + Math.round(qb.spd), gx + 54, gy + 89);
     }
+    const ab = ABBRS[sel];
+    cx.textAlign = "center";
+    chunk(20, 472, W - 40, 38, UI.ink); chunk(23, 475, W - 46, 32, UI.panel);
+    cx.fillStyle = UI.gold; fitText(lastName(G.qbCards[sel].name).toUpperCase() + "  ·  " + (QB_ID[ab] || ["THE STARTER"])[0], W / 2, 488, W - 80, 9, 7);
+    cx.fillStyle = UI.chalk; fitText(QB_POWERS[QB_POWER[ab]] || "", W / 2, 502, W - 80, 8, 7);
   }
 
   // ------------------------------------------------------------- tutorial
@@ -13792,7 +13901,9 @@
       "V throws a snowball in snow games: hits make dinos COLD and blue.",
       "Caleb Williams, the ICEMAN, is immune. C throws the CHALLENGE",
       "FLAG once a game on a close call. Halftime = mascot minigame!",
-      "RAMPAGE (R) is once per half per team — spend it well."]],
+      "RAMPAGE (R) is once per half per team — spend it well.",
+      "Every QB has his own POWER. MEET THE QBS shows what each does;",
+      "his nickname pops up when it kicks in."]],
   ];
   // ------------------------------------------------------------- scouting
   const SCOUT_COLS = [["spd", "SPD"], ["str", "STR"], ["stam", "STA"], ["jump", "JMP"], ["hands", "HND"], ["tkl", "TKL"], ["agi", "AGI"]];
@@ -14747,7 +14858,8 @@
       // the SPACE bullet is a different flight and gets its own cue below.
       const pull = G.slingPull == null ? 0.7 : G.slingPull;    // throwLob's own default
       const d = dist(qb, a);
-      const T = (0.55 + d / 470) * (0.8 + 0.28 * pull);        // == throwLob
+      const zip = qbFlight(qb, d);
+      const T = (0.55 + d / 470) * (0.8 + 0.28 * pull) * zip;  // == throwLob
       const h = clamp(d * 0.17, 20, 74) * (0.6 + 0.65 * pull); // == drawBall's lob apex
       // the windup: a taut "rubber band" from the QB back toward the pull
       const bx = qb.x - (a.x - qb.x) * 0.22, by = qb.y - (a.y - qb.y) * 0.22;
@@ -14782,7 +14894,7 @@
       // receiver actually is, which cuts the placement penalty). Ring = what
       // RELEASE will throw, pip = what SPACE will throw. No new words on screen.
       // If this reads as clutter, one line reverts it: pass aimTint(win.risk).
-      cx.fillStyle = aimTint(assessPassWindow(qb, tgt, a, d / 430).risk);
+      cx.fillStyle = aimTint(assessPassWindow(qb, tgt, a, d / 430 * zip).risk);
       cx.fillRect(Math.round(a.x - G.camX) - 1, Math.round(a.y) - 1, 3, 3);
     }
 
@@ -15400,7 +15512,7 @@
     // rather than quietly un-fixing an overflow.
     textfit: { withFont, fitFont, fitText, ellipsize, wrapLines, wrapText },
     cardGeom: () => ({ cw: cardRects([{}, {}, {}, {}])[0].w, gap: 16 }),
-    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate,
+    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
     ptReplayGeom: ptReplayRect,
     kickTitleW: () => KICK_TITLE_W,
     selCardGeom: selCardRect,

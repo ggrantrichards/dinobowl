@@ -225,3 +225,14 @@ before touching physics, animation, clock, or audio code.
     different seeds both builds failed 4. Before blaming or clearing a change,
     vary the seed on BOTH builds. (The bug was real and old: a pursuer standing
     on his intercept point froze until the back arrived. Fixed in `pursue`.)
+35. **Check the pilot before you believe a red zone problem.** qa_botgame calls
+    card 1 every snap and never steers, so its touchdown count (8 to 2 over 12
+    games) looked like broken scoring. A pilot that picks passes and runs and
+    steers scores on about 4 of 5 trips from inside the 18. What was wrong was
+    the SHEET: the sneak on 56% of deals from the 9, and deep calls with no
+    field left. In close, `relevantOffense` scores by yards to the goal line
+    and deals `inClose` passes; no odds were changed.
+36. **A QB power is a condition, not a die roll.** `QB_POWERS`: 11 small edges
+    shared by 32 starters, both sides, nickname pops up when it fires. Anything
+    that changes flight time must go through `qbFlight`, because the aim ring,
+    the CPU's lead and the throw all have to agree. `tests/test_qb_powers.js`.
