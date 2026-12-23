@@ -2531,13 +2531,7 @@
       });
       cx.textAlign = "center";
       // preview sprite + selected bling
-      const sheet = G.sheets.A;
-      if (sheet) {
-        const spr = sheet[CAREER_POS[c.posIdx][1]];
-        const t = performance.now() / 200 | 0;
-        cx.drawImage(spr.R[t % 2], 665, 200, 180, 180);
-        if (ACCESSORIES[c.accIdx] !== "NONE") drawBlingAt(ACCESSORIES[c.accIdx], 665, 200, 180, 180, 1);
-      }
+      uiDino(CAREER_POS[c.posIdx][1], "KC", 755, 392, 224, { ms: 200, look: Object.assign({}, blingLook(ACCESSORIES[c.accIdx]), { skin: null }) });
       return;
     }
     if (G.state === "career_quiz") {
@@ -2591,8 +2585,7 @@
       cx.fillText(p.name.toUpperCase() + " · " + p.pos, W / 2, 190);
       const sheet = G.sheets.A;
       if (sheet) {
-        uiDino(p.species, p.team, W / 2, 332, 112, { still: true });
-        if (p.acc && p.acc !== "NONE") drawBlingAt(p.acc, W / 2 - 56, 220, 112, 112, 1);
+        uiDino(p.species, p.team, W / 2, 334, 112, { still: true, look: Object.assign({}, blingLook(p.acc), { skin: null }) });
       }
       cx.font = PF(9); cx.fillStyle = "#9db0a4";
       fitText("SPD " + p.ratings.spd + " · HANDS " + p.ratings.hands + " · STR " + p.ratings.tkl +
@@ -6487,7 +6480,7 @@
       camX: G.camX,
       ball: { x: G.ball.x, y: G.ball.y, z: G.ball.z || 0, held: G.ball.mode === "held" },
       ents: G.players.map((e) => ({
-        x: e.x, y: e.y, dir: e.dir, sp: e.species, side: sideOf(e),
+        x: e.x, y: e.y, dir: e.dir, sp: e.species, look: lookFor(e), side: sideOf(e),
         ramp: !!(G.ramp && G.ramp.ent === e), prone: e.proneT > 0, anim: e.animT,
         // action states so the replay shows the TACKLE, the FLIGHT, the DIVE,
         // the throw and the spin — not just dinos gliding around
@@ -6846,7 +6839,7 @@
     for (const e of list) {
       const sheet = G.sheets[e.side];
       if (!sheet) continue;
-      const spr = e.ramp ? sheet.rampage : sheet[e.sp];
+      const spr = artSheet(sheet, e.ramp ? "rampage" : e.sp, e.look);
       if (!spr) continue;
       const spriteFrame = selectReplayActionFrame(spr, e);
       const pose = spriteFrame.pose;
@@ -9622,7 +9615,7 @@
     const sheet = G.sheets && G.sheets[teamOf(e)];
     if (!sheet) return null;
     const ramping = G.ramp && G.ramp.ent === e;
-    const spr = ramping ? sheet.rampage : sheet[e.species];
+    const spr = artSheet(sheet, ramping ? "rampage" : e.species, lookFor(e));
     if (!spr || !spr.mask) return null;
     const wingsOpen = e.species === "quetz" &&
       (e.soarT > 0 || (G.soarAim && e === G.controlled));
@@ -12016,7 +12009,7 @@
       const sheet = G.sheets[teamOf(e)];
       if (!sheet) continue;
       const ramping = G.ramp && G.ramp.ent === e;
-      const spr = ramping ? sheet.rampage : sheet[e.species];
+      const spr = artSheet(sheet, ramping ? "rampage" : e.species, lookFor(e));
       // Wings-open art is reserved for an active or explicitly aimed safety
       // soar. Quetz ground frames stay in the normal walk cycle.
       const wingsOpen = e.species === "quetz" &&
@@ -12076,26 +12069,6 @@
         cx.drawImage(img, -spr.w / 2, -spr.h / 2); cx.restore();
       } else {
         cx.drawImage(img, x, y);
-        // accessories ride the current FRAME's pixels (see frameBobDy)
-        // baseline against the species' STANDING pack (`spr`) — the same body
-        // whose head fraction drawBling/drawQBFeature position against
-        const bobDy = frameBobDy(artPack, e.dir >= 0 ? "R" : "L", spriteFrame.fi, spr);
-        // career bling overlay — positioned dynamically off the sprite bounds so
-        // it lands on the head / chest of ANY dino species and faces the right way
-        if (e.careerAcc && e.careerAcc !== "NONE") drawBling(e, spr, x, y + bobDy);
-        // personalized dinos: QBs wear their gallery identity in-game, and
-        // apex rampagers carry their star's signature feature
-        if (!ramping) {
-          let featKind = null;
-          if (e.role === "QB") { const qf = QB_ID[teamAbbrOf(sideOf(e))]; if (qf && qf[1] !== "small") featKind = qf[1]; }
-          else if (e.apex) featKind = RAMP_FEAT[teamAbbrOf(sideOf(e))];
-          if (featKind) {
-            const mid0 = e.x - G.camX;
-            if (e.dir < 0) { cx.save(); cx.translate(2 * mid0, 0); cx.scale(-1, 1); }
-            drawQBFeature(featKind, x, y + bobDy, spr.w);
-            if (e.dir < 0) cx.restore();
-          }
-        }
         // Compact species action cels own throws, catches, and contact.  The
         // old canvas stroke overlays drew humanoid white/orange arms over the
         // dinosaur sprites, so they are deliberately not used as a fallback.
@@ -12192,23 +12165,6 @@
     }
   }
 
-  // Accessories must ride the PIXELS, not the sprite rectangle: the 4-frame
-  // walk cycle bobs the whole body ±1 row, so anything drawn at a fixed
-  // fraction of the box visibly detaches (owner play-test 2026-08-07:
-  // "Lamar's headband stays in the same place"). frameBobDy reads the
-  // current frame's mask and returns how far the body sits from frame 0.
-  const bobCache = new WeakMap();
-  function maskTopRow(pack, dirKey, fi) {
-    if (!pack || !pack.mask) return null;
-    const frames = pack.mask[dirKey] || pack.mask.R;
-    const mask = frames && frames[fi % frames.length];
-    if (!mask) return null;
-    for (let sy = 0; sy < mask.h; sy++) {
-      const spans = mask.rows[sy];
-      if (spans && spans.length) return sy;
-    }
-    return null;
-  }
   // How far below the STANDING silhouette's top edge this cel's body starts.
   // `basePack` is the species' walk pack and is the baseline that matters: the
   // accessory draw positions off a head fraction of the upright body, so the
@@ -12217,57 +12173,7 @@
   // pack — every prone cel starts low — so bling and QB visors floated at the
   // upright head position, 9-11px above a laid-out body. Now far more visible,
   // because the prone cel plays on every tackle since the A-1 rise chain.
-  function frameBobDy(pack, dirKey, fi, basePack) {
-    if (!pack) return 0;
-    const base = basePack && basePack.mask ? basePack : pack;
-    let byPack = bobCache.get(pack);
-    if (!byPack || byPack.__base !== base) { byPack = { __base: base }; bobCache.set(pack, byPack); }
-    const key = dirKey + ":" + fi;
-    if (byPack[key] !== undefined) return byPack[key];
-    const t0 = maskTopRow(base, dirKey, 0), tf = maskTopRow(pack, dirKey, fi);
-    const dy = t0 == null || tf == null ? 0 : tf - t0;
-    byPack[key] = dy;
-    return dy;
-  }
 
-  // a filled pixel block with a dark outline, so bling pops on any body color
-  function pxBlock(bx, by, bw, bh, color) {
-    cx.fillStyle = "rgba(0,0,0,.85)"; cx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
-    cx.fillStyle = color; cx.fillRect(bx, by, bw, bh);
-  }
-  function drawBling(e, spr, x, y) {
-    drawBlingAt(e.careerAcc, x, y, spr.w, spr.h, e.dir >= 0 ? 1 : -1);
-  }
-  // draw accessory scaled to a sprite rectangle (works in-game and on menus)
-  function drawBlingAt(acc, x, y, w, h, dir) {
-    const k = w / 32;                                  // 32px = on-field sprite size
-    const P = (bx, by, bw, bh, c) => pxBlock(x + bx * k, y + by * k, Math.max(2, bw * k), Math.max(2, bh * k), c);
-    const headCX = w / 2 + dir * w * 0.20, headTop = h * 0.08;
-    const chestCX = w / 2 + dir * w * 0.10, chestY = h * 0.42;
-    const hcx = headCX / k, htp = headTop / k, ccx = chestCX / k, cty = chestY / k;
-    switch (acc) {
-      case "HEADBAND":
-        P(hcx - 9, htp, 18, 4, "#ff2d2d");
-        P(hcx - 9, htp + 1, 18, 1.5, "#ff7a6b");
-        P(hcx - dir * 10, htp + 1, 3, 3, "#ff2d2d");   // knot
-        P(hcx - dir * 14, htp + 3, 4, 2, "#d11");      // tail
-        break;
-      case "CHAIN":
-        P(ccx - 8, cty, 3, 2, "#ffd23f");
-        P(ccx - 4, cty + 2, 3, 2, "#ffe98a");
-        P(ccx + 1, cty + 2, 3, 2, "#ffe98a");
-        P(ccx + 5, cty, 3, 2, "#ffd23f");
-        P(ccx - 2, cty + 4, 4, 4, "#fff2b0");          // pendant
-        break;
-      case "SPIKES":
-        for (let s2 = 0; s2 < 4; s2++) P(hcx - 10 + s2 * 6, htp - 4 + (s2 % 2), 3, 6, "#ff3b2f");
-        break;
-      case "SHADES":
-        P(hcx - 8, htp + 3, 16, 4, "#0a0a0a");
-        P(hcx + dir * 2, htp + 4, 3, 1.5, "#8ec7ff");  // glint
-        break;
-    }
-  }
 
   function drawFootballAt(x, y) {
     const spr = G.ballSpr;
@@ -13157,11 +13063,18 @@
     cx.fillStyle = UI.gold; cx.fillText("DINO BOWL", x, y);
   }
   // a big dinosaur standing on (x, footY); one cached sheet per team + species
+  function uiSheet(species, ab, hd, look) {
+    G.uiSheets = G.uiSheets || {};
+    const key = [species, ab, hd, look ? JSON.stringify(look) : ""].join(":"), t = TEAMS[ab];
+    return G.uiSheets[key] = G.uiSheets[key] || DinoSprites.buildSpeciesSprites(species, t[1], t[2], 2, look, hd);
+  }
   function uiDino(species, ab, x, footY, size, o) {
     o = o || {};
-    G.uiSheets = G.uiSheets || {};
-    const t = TEAMS[ab], key = species + ":" + ab;
-    const spr = G.uiSheets[key] = G.uiSheets[key] || DinoSprites.buildSpeciesSprites(species, t[1], t[2]);
+    // art is painted at the size it is shown, so its pixels are always square
+    const px = size >= 176 ? 3 : size >= 80 ? 2 : 1;
+    size = Math.round(size / px) * px;
+    const look = o.look !== undefined ? o.look : species === starSpecies(ab) ? legendLook(ab) : null;
+    const spr = uiSheet(species, ab, size / px / 16, look);
     if (!spr) return;
     const n = species === "quetz" ? 2 : spr.R.length, u = size / 16;
     const f = o.still ? 0 : Math.floor(performance.now() / (o.ms || 190)) % n;
@@ -13244,14 +13157,6 @@
       cx.fillStyle = t[2]; cx.fillRect(x, 210, W / 2, 6);
       const dx = left ? 100 : W - 100;
       uiDino(starSpecies(ab), ab, dx, 200, 144, { left: !left });
-      if (RAMP_FEAT[ab]) {
-        const spr = G.uiSheets[starSpecies(ab) + ":" + ab], n = starSpecies(ab) === "quetz" ? 2 : spr.R.length;
-        const f = Math.floor(performance.now() / 190) % n;
-        cx.save();
-        if (!left) { cx.translate(2 * dx, 0); cx.scale(-1, 1); }
-        drawQBFeature(RAMP_FEAT[ab], dx - 72, 56 + 144 * (1 - spr.foot / spr.h) + frameBobDy(spr, "R", f) * (144 / spr.h), 144);
-        cx.restore();
-      }
       const tx = left ? 304 : W - 304;
       cx.textAlign = "center"; cx.fillStyle = onTeam(ab);
       fitText(t[0].toUpperCase(), tx, 92, 230, 24, 13);
@@ -13565,32 +13470,8 @@
     const rampInfo = RAMPAGERS[ab] || ["Apex Dino", "truck"];
     const spec = APEX_SPECIES[APEX_ROLE[ab] || "QB"] || "trex";
     const runX = flip ? W + 80 - t * 300 : -80 + t * 300;
-    // Raw cel tick — each species moduloes by ITS OWN frame count at the draw
-    // sites below. This used to be `% 2`, which threw away half of every 4-frame
-    // walk cycle (the mirrored contact and pass-down cels added in the 08-07
-    // animation pass), so both showcase headliners strode on one leg.
-    const fi = ((performance.now() / 130) | 0);
-    const feat = (kind, fx, dy) => {
-      if (!kind) return;
-      if (flip) { cx.save(); cx.translate(2 * (fx + 44), 0); cx.scale(-1, 1); }
-      drawQBFeature(kind, fx, 262 + (dy || 0), 88);
-      if (flip) cx.restore();
-    };
-    const dk = flip ? "L" : "R";
-    if (sheet && sheet.troodon) {
-      const dirSet = flip ? sheet.troodon.L : sheet.troodon.R;
-      cx.drawImage(dirSet[fi % dirSet.length], runX - 44, 262, 88, 88);
-      const qf = QB_ID[ab];
-      // the showcase animates — the headband rides the frame's pixels
-      if (qf && qf[1] !== "small") feat(qf[1], runX - 44,
-        frameBobDy(sheet.troodon, dk, fi % dirSet.length) * (88 / sheet.troodon.h));
-    }
-    if (sheet && sheet[spec]) {
-      const dirSet = flip ? sheet[spec].L : sheet[spec].R;
-      cx.drawImage(dirSet[fi % dirSet.length], runX - 44 + (flip ? 130 : -130), 262, 88, 88);
-      feat(RAMP_FEAT[ab], runX - 44 + (flip ? 130 : -130),
-        frameBobDy(sheet[spec], dk, fi % dirSet.length) * (88 / sheet[spec].h));
-    }
+    uiDino("troodon", ab, runX, 350, 112, { left: flip, ms: 130, look: qbLook(ab) });
+    uiDino(spec, ab, runX + (flip ? 140 : -140), 350, 112, { left: flip, ms: 130, look: legendLook(ab) });
     // names + nicknames
     chunk(W / 2 - 380, 366, 760, 84, UI.ink); chunk(W / 2 - 376, 370, 752, 76, UI.panel);
     const a2 = clamp((t - 0.5) * 2, 0, 1);
@@ -13624,56 +13505,61 @@
     TEN: ["ROCKET WARD", "bolt"], WAS: ["ISLAND CALM", "lei"],
   };
   // small bespoke pixel decorations drawn around a 44px gallery sprite
-  function drawQBFeature(kind, x, y, s) { // s = sprite size
-    const k = s / 44;
-    // WHAT WAS BROKEN: this whole feature vocabulary IS pixel art, but on the
-    // field it is scaled by spr.w/44 — a fraction — so every rect landed at a
-    // fractional coordinate with a fractional size and the canvas anti-aliased
-    // its edges into a smear on the head of every QB and every apex rampager.
-    // Same law as the aim overlay (AA_TRANSFORMATION §1: "fillRect at integer
-    // coords, one palette"). Measured on a live QB: every feature rect was
-    // fractional in BOTH position and size (e.g. 510.09, 101.91, 8.727x1.455).
-    // The gallery (s = 44) and the pregame card (s = 88) have an integer k, so
-    // their art is byte-identical — this only snaps the in-game scaling.
-    const P = (bx, by, bw, bh, c) => {
-      cx.fillStyle = c;
-      cx.fillRect(Math.round(x + bx * k), Math.round(y + by * k),
-        Math.max(1, Math.round(bw * k)), Math.max(1, Math.round(bh * k)));
-    };
-    switch (kind) {
-      case "beard": P(30, 18, 8, 5, "#cfd2d6"); P(31, 23, 6, 3, "#aeb3b9"); break;          // grey chin beard
-      case "cheese": P(22, -6, 18, 8, "#ffd23f"); P(24, -2, 4, 4, "#e8b820"); P(32, -4, 4, 4, "#e8b820"); break; // cheesehead wedge
-      case "hair": P(24, -2, 14, 4, "#ffe08a"); P(34, 2, 6, 10, "#ffe08a"); P(36, 12, 4, 6, "#f4cc66"); break;   // flowing blond mane
-      case "mohawk": P(26, -5, 4, 7, "#2b1c10"); P(30, -7, 4, 9, "#2b1c10"); P(34, -5, 4, 7, "#2b1c10"); break;  // hair tuft
-      case "shades": P(28, 8, 12, 3, "#0a0a0a"); P(29, 11, 4, 1, "#8ec7ff"); break;
-      case "visor": P(26, 5, 14, 4, "#3a4c66"); P(27, 6, 12, 2, "#8ec7ff"); break;           // mirrored visor
-      case "chain": P(18, 26, 12, 2, "#ffd23f"); P(22, 28, 4, 4, "#fff2b0"); break;
-      case "headband": P(26, 4, 14, 3, "#ff2d2d"); break;
-      case "dreads": P(30, 2, 3, 10, "#1c1410"); P(34, 0, 3, 12, "#241a12"); P(26, 3, 3, 8, "#1c1410"); break;
-      case "spikes": for (let s2 = 0; s2 < 4; s2++) P(24 + s2 * 5, -4 + (s2 % 2) * 2, 3, 6, "#ff3b2f"); break;
-      case "nails": P(6, 40, 3, 3, "#ff7ac2"); P(12, 42, 3, 3, "#ff7ac2"); P(30, 40, 3, 3, "#ff7ac2"); break;    // painted claws
-      case "speed": P(-8, 16, 8, 2, "#8ecafc"); P(-12, 22, 10, 2, "#8ecafc"); P(-7, 28, 7, 2, "#8ecafc"); break; // motion lines
-      case "bolt": P(44, 2, 4, 6, "#ffd23f"); P(41, 8, 4, 6, "#ffd23f"); P(45, 14, 3, 5, "#ffd23f"); break;      // lightning
-      case "flame": P(44, 10, 4, 8, "#ff7a2d"); P(45, 6, 3, 5, "#ffd23f"); break;
-      case "ghost": P(44, -4, 10, 10, "#f4f6f1"); P(46, -1, 2, 2, "#0a0a0a"); P(50, -1, 2, 2, "#0a0a0a"); P(44, 6, 3, 3, "#f4f6f1"); P(49, 6, 3, 3, "#f4f6f1"); break;
-      case "star": P(46, 2, 4, 4, "#8ecafc"); P(47, 0, 2, 8, "#8ecafc"); P(44, 4, 8, 2, "#8ecafc"); break;
-      case "clipboard": P(-4, 22, 8, 11, "#c9b48a"); P(-3, 24, 6, 1, "#5a4a30"); P(-3, 27, 6, 1, "#5a4a30"); break;
-      case "lefty": P(2, 20, 6, 4, "#8a4a1f"); P(3, 21, 4, 2, "#f4f6f1"); break;             // ball in the LEFT hand
-      case "bigarm": P(38, 16, 7, 7, "#3aa06b"); P(39, 14, 5, 3, "#256b47"); break;          // flexed throwing arm
-      case "lei": P(24, 16, 16, 3, "#ff7ac2"); P(26, 19, 3, 2, "#ffd23f"); P(33, 19, 3, 2, "#ffd23f"); break;    // flower lei
-      // "small" handled at draw time (smaller sprite)
-    }
-  }
   // each franchise's rampager wears a feature modeled on the real star
-  const RAMP_FEAT = {
-    ARI: "headband", ATL: "dreads", BAL: "visor", BUF: "bigarm", CAR: "spikes",
-    CHI: "chain", CIN: "shades", CLE: "spikes", DAL: "bolt", DEN: "shades",
-    DET: "speed", GB: "cheese", HOU: "chain", IND: "headband", JAX: "spikes",
-    KC: "flame", LA: "beard", LAC: "beard", LV: "mohawk", MIA: "speed",
-    MIN: "chain", NE: "shades", NO: "dreads", NYG: "flame", NYJ: "chain",
-    PHI: "bigarm", PIT: "headband", SEA: "chain", SF: "visor", TB: "headband",
-    TEN: "speed", WAS: "visor",
+  // ---- NOBODY LOOKS LIKE ANYBODY ELSE. Every starting QB and every team's
+  // legend has his own hide and his own gear, painted onto the animal itself
+  // (sprites.js gear()) so it bends, falls and turns with him in every pose.
+  const SKINS = {   // body, shadow side, belly, accent
+    moss: ["#3aa06b", "#256b47", "#a8d9b0", "#e8d44d"], teal: ["#2f97a3", "#1c5f6e", "#a5dedd", "#ff9d4d"],
+    sand: ["#cfa45c", "#91692f", "#f0dcae", "#7a3f1f"], rust: ["#b8552e", "#7a2f18", "#eebb92", "#2b1c1c"],
+    slate: ["#6f8096", "#46546a", "#c3cfdb", "#ffd23f"], plum: ["#8a5aa8", "#573473", "#d8bde6", "#ffd23f"],
+    olive: ["#8a9440", "#5a6124", "#d7dc9c", "#c9481f"], gold: ["#d9a521", "#96680d", "#f7e29a", "#5a2a12"],
+    ash: ["#9aa0a6", "#62686f", "#dfe3e6", "#e23b2e"], coral: ["#e07a5f", "#9c4635", "#f8cdb8", "#2a6f7f"],
+    sky: ["#5aa9dc", "#33709f", "#c5e5f5", "#f4f6f1"], mint: ["#6cc9a1", "#3c8a6c", "#d3f3e0", "#e8622c"],
+    cocoa: ["#7d5238", "#4c2f1f", "#c79f80", "#ffd23f"], bone: ["#d8cdb4", "#978a6c", "#f6f0e0", "#8a2f1d"],
+    ink: ["#4a4f63", "#292c3b", "#959cb3", "#b48cff"], lime: ["#8fc53a", "#567f1a", "#dcf0a0", "#7a2f9c"],
   };
+  const QB_LOOK = {
+    ARI: "sand clipboard beard", ATL: "teal lefty sleeve", BAL: "ink speed visor", BUF: "moss bigarm eyeblack",
+    CAR: "sand small eyeblack", CHI: "slate ice visor", CIN: "bone beard shades", CLE: "coral chain goldvisor",
+    DAL: "gold star wristband", DEN: "olive visor clipboard", DET: "slate shades towel", GB: "mint cheese",
+    HOU: "coral chain sleeve", IND: "bone halo headband", JAX: "moss hair headband", KC: "teal mohawk towel",
+    LA: "ash beard bandana", LAC: "lime bolt hair", LV: "cocoa headband chain", MIA: "coral speed shades",
+    MIN: "olive visor wristband", NE: "sky star eyeblack", NO: "plum bigarm chain", NYG: "gold bolt sleeve",
+    NYJ: "sand speed headband", PHI: "ash bigarm towel", PIT: "plum beard goldvisor", SEA: "lime ghost",
+    SF: "slate clipboard eyeblack", TB: "teal flame beard", TEN: "mint bolt visor", WAS: "sky lei visor",
+  };
+  const LEGEND_LOOK = {
+    ARI: "sand headband wristband", ATL: "ink dreads goldvisor", BAL: "ink speed visor sleeve chain", BUF: "moss bigarm eyeblack cape",
+    CAR: "plum spikes eyeblack", CHI: "slate chain sleeve", CIN: "ink shades goldtooth chain", CLE: "ash spikes warpaint",
+    DAL: "mint bolt eyeblack", DEN: "slate shades ice", DET: "bone speed goldvisor", GB: "gold cheese sleeve",
+    HOU: "coral chain visor", IND: "sand headband towel", JAX: "coral spikes scar", KC: "ink flame goldtooth",
+    LA: "olive beard headband", LAC: "gold beard spikes", LV: "bone mohawk eyeblack", MIA: "plum speed shades",
+    MIN: "gold shades chain cape", NE: "sky shades towel", NO: "moss dreads goldtooth", NYG: "rust flame crown",
+    NYJ: "ink chain ice shades", PHI: "ash bigarm visor", PIT: "ash headband scar", SEA: "sand chain eyeblack",
+    SF: "slate visor warpaint", TB: "bone headband crown", TEN: "coral speed sleeve", WAS: "sky lei visor cape",
+  };
+  const lookCache = {};
+  function lookOf(txt, legend) {
+    const id = txt + (legend ? "*" : "");
+    if (!lookCache[id]) {
+      const [skin, ...feats] = txt.split(" ");
+      lookCache[id] = { skin: SKINS[skin], feats: feats.filter((f) => f !== "small"), small: feats.includes("small"), legend: !!legend };
+    }
+    return lookCache[id];
+  }
+  const qbLook = (ab) => lookOf(QB_LOOK[ab] || "moss headband");
+  const legendLook = (ab) => lookOf(LEGEND_LOOK[ab] || "moss headband", true);
+  const BLING_FEAT = { HEADBAND: "headband", CHAIN: "chain", SPIKES: "spikes", SHADES: "shades" };
+  const blingLook = (acc) => BLING_FEAT[acc] ? lookOf("moss " + BLING_FEAT[acc]) : lookOf("moss");
+  // what this man on the field is wearing; null for the rank and file
+  function lookFor(e) {
+    const ab = teamAbbrOf(sideOf(e));
+    if (e.careerAcc) return Object.assign({}, blingLook(e.careerAcc), { skin: null });
+    if (e.apex) return legendLook(ab);
+    return e.role === "QB" ? qbLook(ab) : null;
+  }
+  const artSheet = (sheet, species, look) => look && sheet.dressed ? sheet.dressed(species, look) : sheet[species];
   // WHAT WAS BROKEN: this built a FULL team sheet (every species, every action
   // pack, the rampager) for each of the 32 teams, all inside the gallery's
   // first render. Measured in Chrome: ~820ms and 1,590 canvases per team, a
@@ -13690,7 +13576,7 @@
       G.qbSheetBudget--;
       const t = TEAMS[abbr];
       G.qbSheets[abbr] = DinoSprites.buildSpeciesSprites
-        ? { troodon: DinoSprites.buildSpeciesSprites("troodon", t[1], t[2]) }
+        ? { troodon: DinoSprites.buildSpeciesSprites("troodon", t[1], t[2], 2, qbLook(abbr), 2.75) }
         : DinoSprites.buildTeamSprites(t[1], t[2]);
     }
     return G.qbSheets[abbr];
@@ -13705,17 +13591,14 @@
     for (let i = 0; i < 32; i++) {
       const ab = ABBRS[i];
       const qb = G.qbCards[i];
-      const [tag, feat] = QB_ID[ab] || ["THE STARTER", "headband"];
+      const [tag] = QB_ID[ab] || ["THE STARTER"];
       const gx = 20 + (i % 8) * 116, gy = 76 + ((i / 8) | 0) * 109;
       chunk(gx - 2, gy - 2, 112, 104, UI.ink); chunk(gx, gy, 108, 100, UI.panel);
       cx.fillStyle = TEAMS[ab][1]; cx.fillRect(gx + 4, gy + 2, 100, 52); cx.fillStyle = TEAMS[ab][2]; cx.fillRect(gx + 4, gy + 52, 100, 3);
       const sheet = qbSheet(ab);
       const spr = sheet && sheet.troodon;
-      const size = feat === "small" ? 36 : 44;                    // Bryce-sized
-      const sx2 = gx + 32 + (44 - size) / 2, sy2 = gy + 8 + (44 - size);
       if (spr) {
-        cx.drawImage(spr.R[t % 2], sx2, sy2, size, size);
-        if (feat !== "small") drawQBFeature(feat, gx + 32, gy + 8, 44);
+        cx.drawImage(spr.R[t % spr.R.length], gx + 32, gy + 6, 44, 44);
       }
       cx.font = PF(7); cx.fillStyle = UI.chalk; cx.textAlign = "center";
       // TEXT BOX: a 108px card with 4px of pad. "FASTEST QB ALIVE" is 112px
@@ -14082,22 +13965,8 @@
   // season data it reads is exactly what it read before — nothing about the
   // season itself moved.
   //
-  // one lean mascot sheet per team (the troodon standing pack — see qbSheet)
-  function mascotSheet(ab) {
-    G.qbSheets = G.qbSheets || {};
-    if (!G.qbSheets[ab]) {
-      const t = TEAMS[ab];
-      G.qbSheets[ab] = DinoSprites.buildSpeciesSprites
-        ? { troodon: DinoSprites.buildSpeciesSprites("troodon", t[1], t[2]) }
-        : DinoSprites.buildTeamSprites(t[1], t[2]);
-    }
-    return G.qbSheets[ab].troodon;
-  }
   function drawMascot(ab, x, y, size, animate, faceLeft) {
-    const spr = mascotSheet(ab);
-    if (!spr) return;
-    const f = animate ? (performance.now() / 220 | 0) % 2 : 0;
-    cx.drawImage((faceLeft ? spr.L : spr.R)[f], Math.round(x), Math.round(y), size, size);
+    uiDino("troodon", ab, x + size / 2, y + size, size, { left: faceLeft, still: !animate, ms: 220, look: qbLook(ab) });
   }
   const ORD = (n) => n + (n === 1 ? "ST" : n === 2 ? "ND" : n === 3 ? "RD" : "TH");
   const recStr = (r) => r.w + "-" + r.l + (r.t ? "-" + r.t : "");
@@ -14851,7 +14720,7 @@
     // floating contextual key prompt over the controlled dino
     const cc = G.controlled;
     const prompt = (txt, tint) => {
-      const px = cc.x - G.camX, py = cc.y - 40;
+      const px = cc.x - G.camX, py = cc.y - 40 - (G.ramp && G.ramp.ent === cc ? 32 : 0);
       cx.font = PF(9); cx.textAlign = "center";
       const w2 = cx.measureText(txt).width + 12;
       cx.fillStyle = "rgba(5,12,8,.8)"; cx.fillRect(px - w2 / 2, py - 13, w2, 18);
@@ -15360,11 +15229,10 @@
     const t = performance.now() / 220 | 0;
     for (let i = 0; i < GALLERY.length; i++) {
       const [key, label] = GALLERY[i];
-      const spr = sheet[key];
       const gx = 132 + (i % 4) * 210, gy = 76 + ((i / 4) | 0) * 146;
       panel(gx - 62, gy, 190, 134); cx.fillStyle = "#2f8f45"; cx.fillRect(gx - 56, gy + 6, 178, 98); cx.textAlign = "center";
-      const frameCount = key === "quetz" ? Math.min(2, spr.n) : spr.n;
-      cx.drawImage(spr.R[t % frameCount], gx - 15, gy + 6, 96, 96);
+      uiDino(key, "KC", gx + 33, gy + 100, 96, { ms: 220, look: null });
+      cx.textAlign = "center";
       cx.font = PF(8); cx.fillStyle = "#f4f6f1";
       cx.fillText(label, gx + 33, gy + 122);
     }

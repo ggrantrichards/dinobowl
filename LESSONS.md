@@ -191,3 +191,10 @@ before touching physics, animation, clock, or audio code.
     render tiny or blank in the pixel font. Every screen needs a dinosaur or a
     team colour, one obvious gold button, and a BACK a finger can hit
     (`uiHeaderBtns`). `tests/test_menus.js` checks the taps.
+30. **The maps are the pose; the painter is the picture.** Walk cycles, action
+    packs, masks and ball anchors come from the 16x16 maps in `sprites.js`.
+    `paintDino()` reads a rig from each map and paints the animal over it, so
+    restyle in `DNA` / `paintDino` and leave the maps alone. Everybody's personal
+    look is data: `QB_LOOK` and `LEGEND_LOOK` in `game.js`, a hide plus gear, no
+    two alike. Gear is painted in `gear()` on the head of THAT cel. Never lay it
+    over the sprite on the field, where it drifts off in dives and falls.

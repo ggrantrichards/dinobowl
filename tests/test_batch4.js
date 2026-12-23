@@ -213,11 +213,15 @@ const SRC = fs.readFileSync(path.join(__dirname, "..", "static", "game", "game.j
   check("#14 FG frenzy + dash have real update loops", SRC.includes("function updateHalfFG") && SRC.includes("function updateHalfDash"));
 
   // ================= #12 personalized models =================
-  check("#12 QBs wear their gallery identity in-game", SRC.includes('if (e.role === "QB") { const qf = QB_ID[teamAbbrOf(sideOf(e))];'));
-  {
-    const m = SRC.match(/const RAMP_FEAT = \{([\s\S]*?)\};/);
-    const count = m ? (m[1].match(/[A-Z]{2,3}:/g) || []).length : 0;
-    check("#12 all 32 rampagers have a signature feature", count === 32, count);
+  // Redefined with the redraw: a look is now a hide plus gear, painted into the
+  // sprite. Same promise, held tighter: 32 QBs and 32 legends, no two alike.
+  check("#12 QBs and legends wear their identity in-game",
+    /if \(e\.apex\) return legendLook\(ab\);\s*return e\.role === "QB" \? qbLook\(ab\) : null;/.test(SRC));
+  for (const table of ["QB_LOOK", "LEGEND_LOOK"]) {
+    const m = SRC.match(new RegExp("const " + table + " = \\{([\\s\\S]*?)\\};"));
+    const looks = m ? [...m[1].matchAll(/[A-Z]{2,3}: "([^"]+)"/g)].map((x) => x[1]) : [];
+    check("#12 " + table + " gives all 32 teams a look of their own",
+      looks.length === 32 && new Set(looks).size === 32 && looks.every((l) => l.split(" ").length >= 2), looks.length + "/" + new Set(looks).size);
   }
 
   // ================= #15 offense pursues laterals + loose balls =================

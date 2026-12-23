@@ -384,7 +384,10 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
     for (const [label, fr] of settled) {
       if (bodyMass(fr) < standMass * 0.80) massLoss.push(k + " " + label + " " +
         Math.round(100 * bodyMass(fr) / standMass) + "% (" + bodyMass(fr) + "/" + standMass + ")");
-      if (headMass(fr) < standHead) headLoss.push(k + " " + label + " " + headMass(fr) + "/" + standHead);
+      // Near-white is no longer ONLY the helmet: the redraw added claws, teeth
+      // and a face mask, which a fold may tuck under. 10% covers those pixels;
+      // the defect this guards lost HALF the head.
+      if (headMass(fr) < standHead * 0.9) headLoss.push(k + " " + label + " " + headMass(fr) + "/" + standHead);
     }
   }
   // THRESHOLD, NOT EQUALITY. The fold helpers have always shed a few pixels
@@ -453,7 +456,7 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
   //   E4     grounded pose-chain links keep proneT so replays stay truthful
   //   E5     a dive that misses does not stack a second rotation on a flat cel
   //   E6     the catch cue cannot overwrite a contact/grounded cel (LESSON #2)
-  //   E7     accessories baseline against the STANDING pack, not a grounded one
+  //   E7     personal gear is painted into the cel, not laid over it
   //   E8     no frame index is clamped to `% 2` while 4-cel walks exist
   // ---------------------------------------------------------------------------
   check("E1 a tackled carrier is handed a prone->getup rise chain (LESSON #3)",
@@ -465,10 +468,12 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
     /if \(e\.pose === "dive"\) \{ e\.pose = ""; e\.poseT = 0; playPose\(e, "prone", e\.proneT\); \}/.test(SRC));
   check("E6 the catch cue skips a downed or mid-contact dino",
     /const cueOk = \(e\) =>/.test(SRC) && /cueOk\(recCue\.e\)/.test(SRC) && /cueOk\(defCue\.e\)/.test(SRC));
-  check("E7 frameBobDy baselines against a supplied standing pack",
-    /function frameBobDy\(pack, dirKey, fi, basePack\)/.test(SRC) &&
-    /const t0 = maskTopRow\(base, dirKey, 0\)/.test(SRC) &&
-    /frameBobDy\(artPack, e\.dir >= 0 \? "R" : "L", spriteFrame\.fi, spr\)/.test(SRC));
+  // Redefined with the redraw: QB, legend and career gear used to be rectangles
+  // laid over the sprite and nudged by frameBobDy. It is painted into every cel
+  // now, so there is no overlay left that could drift off the body.
+  check("E7 personal gear is part of the cel, never an overlay",
+    !/drawQBFeature|drawBlingAt|frameBobDy/.test(SRC) && /artSheet\(sheet, ramping \? "rampage" : e\.species, lookFor\(e\)\)/.test(SRC) &&
+    /artSheet\(sheet, e\.ramp \? "rampage" : e\.sp, e\.look\)/.test(SRC));
   check("E8 no walk-cel index is hard-clamped to `% 2`",
     !/\(\(performance\.now\(\) \/ 1[034]0\) \| 0\) % 2/.test(SRC), "a % 2 cel clamp survives");
 
