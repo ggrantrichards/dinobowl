@@ -13434,7 +13434,7 @@
       chunk(x, y, SEL.w, SEL.h, c[1]);
       cx.fillStyle = c[2]; cx.fillRect(x + 4, y + SEL.h - 6, SEL.w - 8, 6);
       const sh = qbSheet(a);
-      if (sh && sh.troodon) cx.drawImage(sh.troodon.R[on ? Math.floor(performance.now() / 160) % sh.troodon.R.length : 0], x + 1, y + SEL.h - 53);
+      if (sh && sh.troodon) cx.drawImage(sh.troodon.R[on ? Math.floor(performance.now() / 160) % sh.troodon.R.length : 0], x + 1, y + SEL.h - 56);
       cx.textAlign = "center"; cx.fillStyle = onTeam(a); cx.font = PF(13); cx.fillText(a, x + 74, y + (i === other ? 24 : 30));
       if (i === other) { cx.font = PF(7); cx.fillText("YOU", x + 74, y + 38); }
     }
@@ -13490,12 +13490,12 @@
     JAX: ["SUNSHINE", "hair"], KC: ["NO-LOOK MAGIC", "mohawk"],
     LA: ["NO-BLINK BOMBS", "beard"], LAC: ["BOLT FROM ZEUS", "bolt"],
     LV: ["COMEBACK KING", "headband"], MIA: ["QUICKEST RELEASE", "speed"],
-    MIN: ["THE HEIR", "visor"], NE: ["THE NEW HOPE", "star"],
-    NO: ["BAYOU CANNON", "bigarm"], NYG: ["DART BY NAME", "bolt"],
-    NYJ: ["TRACK STAR", "speed"], PHI: ["TUSH PUSHER", "bigarm"],
+    MIN: ["THE JOYSTICK", "gamepad"], NE: ["THE NEW HOPE", "star"],
+    NO: ["SNAKE BITE", "rattle"], NYG: ["DART BY NAME", "bolt"],
+    NYJ: ["NEVER WROTE BACK", "letter"], PHI: ["TUSH PUSHER", "bigarm"],
     PIT: ["THE MYSTIC", "beard"], SEA: ["SEEING GHOSTS", "ghost"],
     SF: ["GAME MANAGER", "clipboard"], TB: ["FIRED UP", "flame"],
-    TEN: ["ROCKET WARD", "bolt"], WAS: ["ISLAND CALM", "lei"],
+    TEN: ["ROCKET WARD", "bolt"], WAS: ["HAIL MARYLAND", "vr"],
   };
   // small bespoke pixel decorations drawn around a 44px gallery sprite
   // each franchise's rampager wears a feature modeled on the real star
@@ -13511,16 +13511,19 @@
     sky: ["#5aa9dc", "#33709f", "#c5e5f5", "#f4f6f1"], mint: ["#6cc9a1", "#3c8a6c", "#d3f3e0", "#e8622c"],
     cocoa: ["#7d5238", "#4c2f1f", "#c79f80", "#ffd23f"], bone: ["#d8cdb4", "#978a6c", "#f6f0e0", "#8a2f1d"],
     ink: ["#4a4f63", "#292c3b", "#959cb3", "#b48cff"], lime: ["#8fc53a", "#567f1a", "#dcf0a0", "#7a2f9c"],
+    frost: ["#a9dcf2", "#6aa5c4", "#eafaff", "#ffffff"], tiger: ["#f08a2e", "#b0561a", "#ffe6c4", "#1a1a20"],
+    storm: ["#6470cc", "#3d4690", "#cdd2f7", "#fff04d"],
   };
+  // one signature a stranger could match to the nickname in QB_ID, then a detail
   const QB_LOOK = {
-    ARI: "sand clipboard beard", ATL: "teal lefty sleeve", BAL: "ink speed visor", BUF: "moss bigarm eyeblack",
-    CAR: "sand small eyeblack", CHI: "slate ice visor", CIN: "bone beard shades", CLE: "coral chain goldvisor",
-    DAL: "gold star wristband", DEN: "olive visor clipboard", DET: "slate shades towel", GB: "mint cheese",
-    HOU: "coral chain sleeve", IND: "bone halo headband", JAX: "moss hair headband", KC: "teal mohawk towel",
-    LA: "ash beard bandana", LAC: "lime bolt hair", LV: "cocoa headband chain", MIA: "coral speed shades",
-    MIN: "olive visor wristband", NE: "sky star eyeblack", NO: "plum bigarm chain", NYG: "gold bolt sleeve",
-    NYJ: "sand speed headband", PHI: "ash bigarm towel", PIT: "plum beard goldvisor", SEA: "lime ghost",
-    SF: "slate clipboard eyeblack", TB: "teal flame beard", TEN: "mint bolt visor", WAS: "sky lei visor",
+    ARI: "sand beard clipboard", ATL: "teal laser lefty", BAL: "ink speed zoom", BUF: "moss cannon eyeblack",
+    CAR: "sand small cape", CHI: "frost ice visor frost", CIN: "tiger shades tigerstripes chain", CLE: "coral goldvisor chain watch",
+    DAL: "gold cowboy usa", DEN: "olive gradcap glasses book", DET: "slate beanie shades", GB: "mint cheese",
+    HOU: "coral fedora chain", IND: "bone halo wings", JAX: "moss hair sun", KC: "teal mohawk blindfold",
+    LA: "ash wideeye beard bomb", LAC: "storm hair beard zap", LV: "cocoa crown chain", MIA: "coral mullet quick",
+    MIN: "olive small headset gamepad", NE: "sky star saber", NO: "olive rattle beads", NYG: "gold bullseye dart",
+    NYJ: "sand headband letter", PHI: "ash pusher bigarm", PIT: "plum wizard beard", SEA: "lime ghost wideeye",
+    SF: "slate headset clipboard", TB: "rust flame angry beard", TEN: "mint rocket visor", WAS: "sky dreads vr",
   };
   const LEGEND_LOOK = {
     ARI: "sand headband wristband", ATL: "ink dreads goldvisor", BAL: "ink speed visor sleeve chain", BUF: "moss bigarm eyeblack cape",
@@ -13530,7 +13533,7 @@
     LA: "olive beard headband", LAC: "gold beard spikes", LV: "bone mohawk eyeblack", MIA: "plum speed shades",
     MIN: "gold shades chain cape", NE: "sky shades towel", NO: "moss dreads goldtooth", NYG: "rust flame crown",
     NYJ: "ink chain ice shades", PHI: "ash bigarm visor", PIT: "ash headband scar", SEA: "sand chain eyeblack",
-    SF: "slate visor warpaint", TB: "bone headband crown", TEN: "coral speed sleeve", WAS: "sky lei visor cape",
+    SF: "slate visor warpaint", TB: "bone headband crown", TEN: "coral speed sleeve", WAS: "sky dreads vr cape",
   };
   const lookCache = {};
   function lookOf(txt, legend) {
@@ -13591,7 +13594,7 @@
       const sheet = qbSheet(ab);
       const spr = sheet && sheet.troodon;
       if (spr) {
-        cx.drawImage(spr.R[t % spr.R.length], gx + 32, gy + 10);
+        cx.drawImage(spr.R[t % spr.R.length], gx + 26, gy + 3);
       }
       cx.font = PF(7); cx.fillStyle = UI.chalk; cx.textAlign = "center";
       // TEXT BOX: a 108px card with 4px of pad. "FASTEST QB ALIVE" is 112px

@@ -191,13 +191,13 @@ before touching physics, animation, clock, or audio code.
     render tiny or blank in the pixel font. Every screen needs a dinosaur or a
     team colour, one obvious gold button, and a BACK a finger can hit
     (`uiHeaderBtns`). `tests/test_menus.js` checks the taps.
-30. **Dinosaurs are BIG HEADS** (owner's pick of four concepts; detailed, 16-bit
-    and long low 8-bit looks were all turned down). Upright, huge head, tiny body,
-    pink cheek, two-cell eye, flat colour, one ink ring. Never the same body with
-    a different hat: each species has its own head AND body in `BUDS`
-    (`sprites.js`), nameable from the outline alone. Trike and stego stay on four
-    legs. The first cut read as DUCKS: keep blocky toothy jaws, brow, thick tail,
-    thighs, claws; no round helmets, orange bills, head feathers or bird legs.
+30. **Dinosaurs are BIG HEADS** (owner's pick of four concepts). Upright, huge
+    round helmet, tiny body, pink cheek, two-cell eye, flat colour, one ink ring.
+    Each species has its own head AND body in `BUDS` (`sprites.js`). A full
+    "make them fiercer" redraw was rejected outright: when the owner flags three
+    dinos, change those three. What reads as a DUCK: orange bills, orange feet,
+    a thin pointed snout, a stubby white tail. Every QB wears one signature you
+    can match to his nickname in `QB_ID`; keep the two in step.
 31. **The maps are the physics; `BUDS` and `poseOf` are the picture.** Masks,
     timing and ball anchors come from the 16x16 maps. The painted canvas is bigger
     than the `w`/`h` physics box, so every draw adds `pack.ox`/`pack.oy`. Personal

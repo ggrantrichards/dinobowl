@@ -790,42 +790,42 @@
   // b hide, d shadow, l belly, p accent, P dark accent, c horn, o beak,
   // w tooth, k eye, r cheek. legs: [back hip, front hip, thickness]
   const BUDS = {
-    troodon: { hide: ["#3aa06b", "#256b47", "#a8d9b0", "#e8d44d"], legs: [7, 11, 2], arm: [14, 14], reach: 3,
-      head: [6, 1, ["...hhhhhh......", "..hhhhhhhhb....", ".phhhhhdddbbbb.", "..hHhhbbkbbbbbb", ".phhhbbbkbbbbdb", "..bbbbbbbbbbbbb", ".pbbbbbbwbwbwb.", "..bbbbb........", "...bbbbbbbbbb.."]],
-      body: [-2, 10, ["b.........jjjjj.", "bb.......jjjjjj.", "dbb..p..jjjjjjj.", ".dbbbbbbjjjjjj..", "..dbbbbbbjjjj...", "...ddbbbbbll...."]] },
-    carno: { hide: ["#b8452e", "#77281a", "#eebb92", "#3b2020"], legs: [6, 11, 3], arm: [15, 13], reach: 1,
-      head: [6, -1, ["..c......c...", "..cc....cc...", "..ccchhccc...", "..hhhhhhhhb..", ".phhhhdddbbb.", "..hHhbbkbbbbb", ".phhhbbkbbbdb", "..bbbbbbbbbbb", ".pbbbbbwbwbw.", "..bbbbb......", "...bbbbbbbb.."]],
-      body: [-2, 10, ["b........jjjjjj..", "bb......jjjjjjjj.", "dbb.p.p.jjjjjjjj.", "dbbbbbbjjjjjjjj..", ".dbbbbbbjjjjjj...", "..ddbbbbbblll...."]] },
-    pachy: { hide: ["#9a9440", "#625d24", "#dcd7a0", "#f0e2bd"], legs: [7, 11, 3], arm: [14, 14], reach: 3,
-      head: [6, 0, ["....ccccc....", "...ccccccc...", "..ccccccccc..", ".pccccccccc..", "p.hhhpdpdpdp.", ".phhhbbkbbbbb", "..hHhbbkbbbdb", ".pbbbbbbbbbbb", "..bbbbbbdddd.", "...bbbbbbbb.."]],
-      body: [-2, 10, ["b.........jjjjj.", "bb.......jjjjjj.", "dbb.....jjjjjjj.", "dbbbbbbbjjjjjj..", ".dbbbbbbbjjjj...", "...ddbbbbbll...."]] },
-    veloci: { hide: ["#d99a3d", "#7d4517", "#f6dcaa", "#e2542b"], legs: [6, 10, 2], arm: [13, 14], reach: 4, sickle: 1,
-      head: [5, 3, ["...hhhhh........", "..hhhhhhhb......", ".phhhhdddbbbb...", "..hHhbbkbbbbbbb.", ".pbbbbbkbbbbbbdb", "..bbbbbbbbbbbbbb", "..bbbbbbwbwbwbw.", "..bbbbb.........", "...bbbbbbbbbbb.."]],
-      body: [-3, 11, ["b..........jjjj..", "bd........jjjjj..", ".bdb..p..jjjjjj..", "..bdbbdbbjjjjj...", "...bbdbbdjjjj....", ".....bbbbbll....."]] },
+    troodon: { hide: ["#3aa06b", "#256b47", "#a8d9b0", "#e8d44d"], legs: [8, 12, 2], arm: [14, 14], reach: 3,
+      head: [6, 1, ["...hhhhhh....", "..hhhhhhhh...", ".hhhhhhhhhh..", ".hhhhhbbkbb..", ".hhHhbbbkbbb.", ".hhhbbbbkbbbb", ".hhhbrbbbbbbb", "..hhbbbbdddd.", "...bbbbbbbb.."]],
+      body: [1, 10, ["........jjjjj..", ".......jjjjjj..", "p......jjjjjj..", "pb.....jjjjjj..", "dbb...jjjjjjj..", ".bbbbbbjjjjl...", "..dbbbbblll...."]] },
+    carno: { hide: ["#b8452e", "#77281a", "#eebb92", "#3b2020"], legs: [7, 12, 3], arm: [15, 13], reach: 2,
+      head: [6, 0, [".cc.....cc...", ".ccc...ccc...", "..cchhhcc....", "..hhhhhhhh...", ".hhhhhhhhbb..", ".hhhhbbbkbb..", ".hhHhbbbkbbb.", ".hhhbrbbbbbb.", "..hhbbbdddd..", "...bbbbbbbb.."]],
+      body: [1, 10, [".......jjjjjj..", "b.....jjjjjjj..", "bb....jjjjjjjj.", "dbb..jjjjjjjjj.", "dbbbbjjjjjjjj..", ".bbdbbjjjjll...", "..dbbbbbllll..."]] },
+    pachy: { hide: ["#9a9440", "#625d24", "#dcd7a0", "#f0e2bd"], legs: [8, 12, 2], arm: [14, 14], reach: 3,
+      head: [6, 0, ["....cccccc...", "...cccccccc..", "..cccccccccc.", "..cccccccccc.", ".pdpdpdpdpdp.", ".hhhbbbkbbb..", ".hHhbbbkbbbb.", ".hhbrbbbbbbb.", "..hbbbbdddd..", "...bbbbbbb..."]],
+      body: [1, 10, ["........jjjjj..", ".......jjjjjj..", "b......jjjjjjj.", "bb....jjjjjjj..", "dbb...jjjjjjj..", ".bbbbbbjjjll...", "..dbbbbblll...."]] },
+    veloci: { hide: ["#d99a3d", "#8a5320", "#f6dcaa", "#e2542b"], legs: [7, 11, 2], arm: [13, 14], reach: 4, quill: 1, sickle: 1,
+      head: [5, 2, ["..hhhhhh.......", ".hhhhhhhh......", "phhhhhhhbb.....", ".hhhhbbkbbbbb..", "phHhbbbkbbbbbb.", ".hhhbrbbbbbbdb.", "..hhbbbwdwdwdw.", "..bbbbbddddddd.", "...bbbbbbbbbb.."]],
+      body: [-1, 11, ["b.......jjjjjj..", "bd......jjjjjj..", "bbdb...jjjjjjj..", ".bbdbbdjjjjjj...", "..dbbdbbjjjl....", "....ddbbblll...."]] },
     deino: { hide: ["#8d6aa8", "#573f70", "#d9c6e4", "#c9a5e8"], legs: [6, 11, 3], arm: [15, 13], reach: 5, claws: 1,
-      head: [8, 0, ["...hhhhh.....", "..hhhhhhhb...", "..hhhhdddbbb.", "..hHhbbkbbbbb", "..hhhbbkbbbdb", "..bbbbbbbbbbb", "..bbbbbbbbbbb", "...bbbddddd..", "...bbbbbbb..."]],
+      head: [7, 0, ["...hhhhhh.....", "..hhhhhhhh....", ".hhhhhhhhbb...", ".hhhhbbkbbbb..", ".hHhbbbkbbbbb.", ".hhhbrbbbbbdb.", ".hhbbbbbbbbbb.", "..hbbbddddddd.", "...bbbbbbbbb.."]],
       body: [-2, 6, ["......p.p........", ".....pppppp......", "....pPpPpPpp.....", "...pPpPpPpPbbb...", "...bbbbbbbjjjjj..", "b.bbbbbbbjjjjjj..", "bbbbbbbbjjjjjjjj.", "dbbbbbbbjjjjjjjj.", ".dbbbbbbjjjjjj...", "..ddbbbbbblll...."]] },
-    trike: { hide: ["#8290a6", "#56627a", "#c9d3de", "#f0a23d"], legs: [3, 10, 3], quad: 1,
-      head: [7, 2, ["..p.p.p.........", ".phhhhhp...cc...", "phhhhhhhp.ccc...", ".hhhhhhhhccc..c.", "phhhhhdddbc..cc.", ".hhhhbbkbbb.cc..", "phhHhbbkbbbbcb..", ".hhhbbbbbbbbbbb.", "p.hhbbbbbbbbbdb.", "...bbbbdddddbb..", "....bbbbbbbbd..."]],
-      body: [-2, 9, ["....jjjjjj......", "..bjjjjjjjj.....", ".bbjjjjjjjjj....", "bbbjjjjjjjjj....", "bbbjjjjjjjjj....", "b.bjjjjjjjjj....", "b.dbllllllbb....", "..dbbbbbbbbb...."]] },
-    stego: { hide: ["#6f9a3f", "#456526", "#c9dd9a", "#f08a2e"], legs: [3, 10, 3], quad: 1,
-      head: [13, 8, ["..hhhh...", ".hhhhhh..", ".hhhdddb.", ".hHbkbbbb", ".hbbkbbdb", "..bbbbbbb", "..bbdddd.", "...bbbb.."]],
-      body: [-2, 3, [".........p...p......", "........ppp.ppp.....", ".....p..pPp.pPp..p..", "....ppp.pPp.pPp.ppp.", "....pPp.pPp.pPp.pPp.", ".p..pPpppPpppPp.pPp.", "cppp.Pbbbbbbbbbb.P..", ".cbbbjjjjjjjjjbbb...", "ccbbbjjjjjjjjjjbb...", ".cbbbjjjjjjjjjjbb...", "...bbjjjjjjjjjjb....", "...bbjjjjjjjjjbb....", "....bbllllllllb.....", "....bbbbbbbbbbb....."]] },
-    allo: { hide: ["#c96f32", "#85411a", "#f0c698", "#d1262b"], legs: [6, 11, 3], arm: [15, 13], reach: 2,
-      head: [5, 0, ["......pp........", "...hhhppp.p.....", "..hhhhhpppp.....", ".phhhhhdddbbbbb.", "..hHhhbbkbbbbbbb", ".phhhbbbkbbbbbdb", "..bbbbbbbbbbbbbb", ".pbbbbbbbwbwbwb.", "..bbbbb.........", "..bbbbbbw.w.w...", "...bbbbbbbbbb..."]],
-      body: [-2, 11, ["d.......jjjjjjj..", "bb..p..jjjjjjjjj.", "dbd.bdbjjjjjjjjj.", ".dbbdbbdjjjjjj...", "..ddbbdbbblll...."]] },
-    spino: { hide: ["#2f8292", "#1b5563", "#a5d9df", "#e2542b"], legs: [7, 12, 3], arm: [16, 14], reach: 3,
-      head: [8, 3, ["..hhhh.........", ".hhhhhhb.......", ".hhhhdddb......", ".hHhbbkbbbbbbb.", ".hhbbbkbbbbbbdb", "..bbbbbbbbbbbbb", "..bbbbbbwbwbwbw", "..bbbb.........", "..bbbbbbbwbwbw.", "...bbbbbbbbbb.."]],
-      body: [-2, 1, ["......pPp.........", ".....pPpPp........", "....PpPpPpP.......", "....PpPpPpP.......", "...pPpPpPpPp......", "...pPpPpPpPp......", "...pPpPpPpPp......", "...pPpPpPpPp......", "...pPpPpPpPp......", "....PpPpPpPp......", "b...PpPpPpjjjjjj..", "bb...pPpPjjjjjjjj.", "dbb..bbbbjjjjjjjj.", ".dbbbbbbbjjjjjj...", "...ddbbbbbblll...."]] },
-    deinony: { hide: ["#4a628c", "#25324d", "#a9b8d0", "#ffd23f"], legs: [7, 11, 2], arm: [14, 14], reach: 4, sickle: 1,
-      head: [6, 1, ["...hhhhh.......", ".phhhhhhhb.....", "..hhhhhdddbbbb.", ".phHhhbbkbbbbbb", "..hhhpppkpppbdb", ".pbbbbbbbbbbbbb", "..bbbbbbwbwbwb.", "..bbbbb........", "...bbbbbbbbbb.."]],
-      body: [-3, 10, ["b..........jjjjj.", "bp........jjjjjj.", ".bpb..p..jjjjjjj.", "..bpbbpbbjjjjjj..", "...bbpbbpbjjjj...", ".....ddbbbbll...."]] },
+    trike: { hide: ["#8290a6", "#56627a", "#c9d3de", "#f0a23d"], legs: [4, 10, 3], quad: 1,
+      head: [7, 3, ["..p.p.p........", ".phhhhhp...cc..", "phhhhhhhp.cc...", ".hhhhhhhhcc..cc", "phhhhhbbbbccc..", ".hhhhbbkbbb..c.", "phhHhbbkbbbbcc.", ".hhhbrbbbbbbcb.", "..hhbbbbbbbbbo.", "...bbbbdddddoo.", "....bbbbbbbbo.."]],
+      body: [1, 9, ["...jjjjjj.....", ".jjjjjjjjj....", "bjjjjjjjjjj...", "bjjjjjjjjjj...", "bjjjjjjjjjj...", "bbjjjjjjjjj...", "dbbllllllbb...", "d.bbbbbbbbb..."]] },
+    stego: { hide: ["#6f9a3f", "#456526", "#c9dd9a", "#f08a2e"], legs: [4, 11, 3], quad: 1,
+      head: [14, 8, ["..hhhh..", ".hhhhhh.", ".hhhbkb.", ".hHbbkbb", ".hbrbbbb", "..bbbbbb", "..bbddd."]],
+      body: [0, 3, [".......p...p......", "......ppp.ppp.....", "...p..pPp.pPp..p..", "..ppp.pPp.pPp.ppp.", "..pPp.pPp.pPp.pPp.", "..pPpppPpppPp.pPp.", "c..Pbbbbbbbbbb.P..", "cc.bjjjjjjjjjbb...", ".cbbjjjjjjjjjjb...", ".bbbjjjjjjjjjjb...", "..bbjjjjjjjjjjb...", "..bbbjjjjjjjjbb...", "...bbllllllllb....", "...bbbbbbbbbbb...."]] },
+    allo: { hide: ["#c96f32", "#85411a", "#f0c698", "#d1262b"], legs: [7, 12, 3], arm: [15, 13], reach: 3,
+      head: [5, 0, [".......p..p...", "......ppppp...", "..hhhhhhppp...", ".hhhhhhhhbb...", ".hhhhhbbkbbb..", ".hhHhbbbkbbbb.", ".hhhbrbbbbbbb.", "..hhbbbwdwdwd.", "...bbbbbdddd..", "...bbbbbbbbb..", "....bbbbbbbb.."]],
+      body: [0, 10, ["........jjjjj...", "b......jjjjjjj..", "bb.....jjjjjjjj.", "dbb...jjjjjjjjj.", "dbbdbbjjjjjjjj..", ".bbbdbbjjjjll...", "..dbbbbbllll...."]] },
+    spino: { hide: ["#2f8292", "#1b5563", "#a5d9df", "#e2542b"], legs: [8, 13, 3], arm: [16, 14], reach: 3,
+      head: [8, 4, ["..hhhhh.......", ".hhhhhhh......", ".hhhhbkbb.....", ".hHhbbkbbb....", ".hhhbrbbbbbbbb", "..hhbbbbbbbbbb", "...bbwdwdwdwdw", "...bbbbbbbbbb."]],
+      body: [0, 1, ["....pPp.........", "...pPpPp........", "..PpPpPpP.......", "..PpPpPpP.......", ".pPpPpPpPp......", ".pPpPpPpPp......", ".pPpPpPpPp......", ".pPpPpPpPp......", ".pPpPpPpPp......", "..PpPpPpPjjjjj..", "...pPpPpjjjjjjj.", "b...pPpjjjjjjjj.", "bb...bbjjjjjjjj.", "dbbbbbbbjjjjjj..", ".dbbbbbbbjjll...", "...dbbbbbllll..."]] },
+    deinony: { hide: ["#3d4f6e", "#232f47", "#a9b8d0", "#ffd23f"], legs: [8, 12, 2], arm: [14, 14], reach: 4, sickle: 1, quill: 1,
+      head: [6, 1, [".p.p.........", ".pppphhhh....", "..phhhhhhh...", ".hhhhhhhhbb..", ".hhhhbbbkbbb.", ".hhHhpppkppbb", ".hhhbbbbbbbbb", "..hhbbbbddddd", "...bbbbbbbb.."]],
+      body: [0, 10, ["........jjjjj...", "p.......jjjjj...", "pp.....jjjjjj...", "pbb....jjjjjj...", ".bbb..jjjjjjj...", "..bbbbbjjjjl....", "...dbbbblll....."]] },
     quetz: { hide: ["#c98a52", "#8a4a30", "#f3d9b0", "#d8433a"], legs: [8, 12, 2], arm: null, wing: 1,
-      head: [5, 1, ["ppp...............", ".pppp.............", "..ppppphhh........", "....pphhhhh.......", "......hhhdddb.....", "......hHbkbbbbb...", "......bbbkbbbbbbbb", "......bbbbbbbbbbb.", "......bbbb........", ".......bbbbbbbbb.."]],
+      head: [5, 1, ["ppp...............", ".pppp.............", "..ppppphhhh.......", "....pphhhhhh......", "......hhhhbbb.....", "......hHbkbbbbb...", "......hbbkbbbbbbbb", "......brbbddddddd.", "......bbbbbbbbb..."]],
       body: [-3, 3, ["..c.................", ".bbb................", ".bdbb...............", "bbddbb..............", "bdddbbb.............", "bdddddbb............", "bddddddbb....bbb....", "bdddddddbb..bbbb....", "b.ddd.dddbbjjjjjj...", "b..d...dddjjjjjjj...", ".......d.djjjjjjj...", "..........bjjjjj....", "..........bbllll...."]] },
-    trex: { hide: ["#94703c", "#5f4522", "#dcc290", "#5f4522"], legs: [5, 11, 4], arm: [15, 14], reach: 1,
-      head: [4, -1, ["....hhhhhh.......", "...hhhhhhhhb.....", "..hhhhhhhhbbbbbb.", ".phhhhhhdddbbbbbb", "..hhHhhbbkbbbbbdb", ".phhhhbbbkbbbbbbb", "..hhbbbbbbbbbbbbb", ".pbbbbbbbbbbbbbbb", "..bbbbbbbwbwbwbw.", "..bbbbbb.........", "..bbbbbbbw.w.w...", "...bbbbbbbbbbbb..", "....bbbbbbbbbb..."]],
-      body: [-3, 11, ["b........jjjjjjjj.", "bb..p...jjjjjjjjjj", "dbb.b.pjjjjjjjjjjj", "dbbbbbbbjjjjjjjj..", ".dbbbbbbbjjjjll...", "..dddbbbbbllll...."]] },
+    trex: { hide: ["#94703c", "#5f4522", "#dcc290", "#5f4522"], legs: [6, 11, 4], arm: [15, 14], reach: 1,
+      head: [4, 0, ["...hhhhhhh.......", "..hhhhhhhhh......", ".hhhhhhhhhhhh....", ".hhhhhhbbddbbb...", ".hhhhhbbbbkbbbbb.", ".hhHhhbbbbkbbbbb.", ".hhhhbbbbbbbbbbb.", ".hhhbrbbbbbbbbbb.", "..hhbbbwdwdwdwdw.", "...bbbbbdddddd...", "...bbbbbbbbbbbb..", "....bbbbbbbbbb..."]],
+      body: [0, 11, ["b.....jjjjjjjj..", "bb....jjjjjjjjj.", "bbb..jjjjjjjjjj.", "dbbbbbjjjjjjjj..", ".dbbbbbjjjjll...", "..ddbbbblllll..."]] },
   };
   const FLAP = [["dd..............dd", ".ddd..........ddd.", "..dddd..jj..dddd..", "...ddddjjjjdddd...", "......bjjjjb......", ".......llll......."],
     ["..................", "......bjjjjb......", "..dddddjjjjddddd..", ".ddddddllll.ddddd.", "ddd............ddd", "d................d"]];
@@ -898,7 +898,6 @@
       const leg = (x, [off, lift], c) => {
         const foot = 20 - lift; if (P.sit) { box(x + 1, 19, 4, 2, c); box(x + 5, 18, 1, 3, boot || d); return; }
         for (let y = hip; y <= foot; y++) box(x + bx + off * (y - hip) / Math.max(1, foot - hip), y, t, 1, c);
-        if (!B.wing) for (let y = hip - 1; y < hip + 2 && y < foot; y++) box(x + bx - 1 + (y > hip ? off * .4 : 0), y, t + 2 - (y > hip ? 1 : 0), 1, c);
         const fx = Math.round(x + bx + off);
         box(fx, foot, t + (B.quad ? 0 : 1), 1, boot || c);
         if (B.quad) for (let i = 0; i < t; i += 2) set(fx + i, foot, boot || pal.c); else if (!boot) set(fx + t, foot, has("nails") ? "#ff5fb0" : pal.c);
@@ -918,7 +917,7 @@
         return;
       }
       hx = Math.min(HX + 2, 22 - Math.max(...HR.map((r) => r.replace(/\.+$/, "").length))); hy = y - HR.length + 1;
-      const top = y - (B.legs[2] > 2 ? 8 : B.sickle || B.wing ? 7 : 6), tip = B.quill || o.key === "troodon" || o.key === "deino" ? p : b;
+      const top = y - (B.quill || o.key === "deino" || B.legs[2] > 2 ? 7 : 6) - (B.wing || B.claws ? 1 : 0), tip = B.quill || o.key === "troodon" || o.key === "deino" ? p : b;
       if (o.key === "spino") stamp(0, top - 6, ["....pPpP", "..PpPpPpP", ".pPpPpPpPp", ".pPpPpPpPp", ".pPpPpPpPp", ".pPpPpPpPp"]);
       if (B.wing) stamp(-3, top - 4, ["..bbb......", ".bdddbbb...", "bddddddbbb.", "bd.ddddddbb"]);
       if (o.key === "deino") { stamp(1, top - 4, ["..p.p.p...", ".pPpPpPp..", "pPpPpPpPp.", "bbbbbbbbbb"]); }
@@ -942,13 +941,42 @@
       for (let i = 0; i <= n; i++) box(ax + (tx - ax) * i / n, ay + (ty - ay) * i / n, 1, i < n ? fat : 1, i === n ? claw : sleeve || (has("wristband") && i === n - 1 ? "#ffd23f" : tone));
       if (B.claws) { set(tx + 1, ty, pal.c); set(tx + 1, ty + 1, pal.c); }
       if (B.quill) { set(ax, ay + 1, p); if (n > 1) set(ax + (tx - ax) / 2, ay + (ty - ay) / 2 + 1, p); }
+      const free = !o.hand && !P.up;   // props go away while his hands are busy
+      if (has("cannon")) { // the arm IS the gun
+        const cx = ax, cy = Math.min(ay, Math.round(ty)) - 1;
+        if (free) { box(cx, cy, 7, 3, "#5d6675"); box(cx, cy, 7, 1, "#8f9aab"); box(cx + 1, cy, 1, 3, "#ffd23f"); box(cx + 6, cy - 1, 2, 5, "#39404c"); set(cx + 7, cy + 1, "#ff7a1f"); }
+        else for (let i = 0; i <= n; i++) box(ax + (tx - ax) * i / n, ay + (ty - ay) * i / n - 1, 2, 3, i === 1 ? "#ffd23f" : i >= n - 1 ? "#39404c" : "#5d6675");
+      }
+      if (has("usa")) for (let i = 1; i <= n; i++) box(ax + (tx - ax) * i / n, ay + (ty - ay) * i / n, 1, 2, i === n ? tone : ["#2456b8", "#e8262b", "#f4f6f1"][i % 3]);
+      if (has("watch")) { box(tx - 1, ty - 1, 2, 3, "#ffd23f"); set(tx - 1, ty, "#bff1ff"); set(tx, ty - 2, "#ffffff"); }
+      if (free) {
+        const hold = (rows, x, y, q) => rows.forEach((r2, j) => { for (let i = 0; i < r2.length; i++) if (r2[i] !== ".") set(tx + x + i, ty + y + j, q[r2[i]]); });
+        if (has("saber")) hold(["......gg", ".....gg.", "....gg..", "...gg...", "..gg....", ".ss.....", "ss......"], 0, -6, { g: "#7dffb0", s: "#aeb6c2" });
+        if (has("zap")) hold(["..yy", ".yy.", "yyyy", "..y.", ".y..", "y..."], 0, -4, { y: "#fff04d" });
+        if (has("bomb")) hold(["...f", "..s.", ".kk.", "kwkk", "kkkk", ".kk."], 0, -4, { f: "#ff7a1f", s: "#e6c88c", k: "#23262f", w: "#8f9aab" });
+        if (has("dart")) hold(["r....", "rggww", "r...."], 0, -1, { r: "#e8262b", g: "#ffd23f", w: "#f4f6f1" });
+        if (has("gamepad")) hold(["wwwww", "wkwrw", "w...w"], -1, -1, { w: "#e8ecf2", k: "#14141c", r: "#e8262b" });
+        if (has("letter")) hold(["kwwwwk", "wkwwkw", "wwkkww", "wwrrww", "wwwwww"], 0, -3, { w: "#f7f3e6", k: "#a39a80", r: "#e8262b" });
+        if (has("book")) hold(["rrrr", "rwwr", "rrrr", "wwww"], 0, -2, { r: "#8f2430", w: "#f7f3e6" });
+        if (has("quick")) { box(tx - 3, ty - 2, 3, 1, "#ffffff"); box(tx - 2, ty + 2, 4, 1, "#ffffff"); box(tx + 2, ty, 2, 1, "#ffffff"); }
+      }
       if (has("clipboard")) { box(tx, ty - 2, 3, 4, "#e6c88c"); box(tx + 1, ty - 2, 1, 1, "#8892a0"); box(tx + 1, ty, 2, 1, "#7a6236"); }
       if (has("lefty") && !o.hand && !P.up) { box(tx, ty - 1, 3, 2, "#8f4c20"); set(tx + 1, ty - 1, "#f4f6f1"); }
     }
     function wearBehind() {
+      const x = jx0 + bx, y = jy0 + by;
+      if (has("rocket")) stamp2(x - 5, y - 4, ["...r..", "..rrr.", "..www.", "..wrw.", "..www.", ".kkkk.", o.fi % 2 ? "yff..." : ".ff...", o.fi % 2 ? "yy...." : "fy...."], { r: "#e8262b", w: "#e4e9f0", k: "#39404c", f: "#ff7a1f", y: "#ffd23f" });
+      if (has("wings")) stamp2(x - 6, y - 4, ["ww.....", "www....", "wwww...", ".wwwww.", ".swwwww", "..swwww", "...ssww"], { w: "#ffffff", s: "#c9d8ea" });
+      if (has("zoom")) { box(-4, 8, 6, 1, "#ffffff"); box(-3, 11, 5, 1, "#bfe3ff"); box(-4, 18, 7, 1, "#ffffff"); }
+      if (has("pusher")) stamp2(-4, 12, ["..ww....", "bwwwww..", "bwwkkkw.", "bwwwwwww", "bwwkkkk.", "bwwwwww."], { w: "#ffffff", k: "#9aa6b4", b: "#0a6b57" });
+      if (has("sun")) stamp2(-3, 2 + P.hy, ["..y..", ".yoy.", "yoooy", ".yoy.", "..y.."], { y: "#ffd23f", o: "#ff9d2e" });
       if (has("cape")) { const x = jx0 + bx - 3, y = jy0 + by; box(x + 1, y, 4, 2, "#d6283a"); box(x, y + 2, 4, 3, "#d6283a"); box(x - 1, y + 4, 2, 2, "#a81c2c"); }
     }
+    function stamp2(x, y, rows, q) { rows.forEach((r2, j) => { for (let i = 0; i < r2.length; i++) if (r2[i] !== ".") set(x + i, y + j, q[r2[i]]); }); }
     function wearOnBody(x0, x1, y0, y1) {
+      if (has("tigerstripes")) for (const [i, j, h] of [[-6, 1, 2], [-4, 2, 3], [-2, 3, 3]]) box(x0 + i, y0 + j, 1, h, "#1a1a20");
+      if (has("rattle")) { stamp2(BX + bx - 1, BY + by - 2, ["yy", "dd", "yy", "dd"], { y: "#f0dc9a", d: "#a8803a" }); for (const [i, j] of [[-4, 3], [-2, 4], [-5, 2]]) set(x0 + i, y0 + j, p); }
+      if (has("beads")) for (let i = 0; i < 6; i++) set(x1 - 5 + i, y0 + 1 + (i === 0 || i === 5 ? 0 : i === 1 || i === 4 ? 1 : 2), ["#8b3fd1", "#ffd23f", "#2fae4a"][i % 3]);
       if (has("cape")) box(x0 - 1, y0 + 1, 3, y1 - y0, "#d6283a");
       if (has("towel")) box(x0 + 2, y1, 2, 4, "#f4f6f1");
       if (has("chain") || has("lei")) for (let i = 0; i < 6; i++) set(x1 - 5 + i, y0 + 1 + (i === 0 || i === 5 ? 0 : i === 1 || i === 4 ? 1 : 2) - (B.quad ? 0 : 0), has("lei") ? ["#ff5fb0", "#ffd23f"][i % 2] : "#ffd23f");
@@ -983,6 +1011,21 @@
       if (has("scar")) for (const [x, y] of [[-2, -1], [-1, 0], [-1, 1], [-2, 2]]) set(ex + x, ey + y, "#ffd9d0");
       if (has("goldtooth")) set(ex + 1, jaw - 1, GOLD);
       if (has("bandana")) { box(ex - 5, jaw + 1, 7, 1, RED); box(ex - 3, jaw + 2, 3, 1, RED); }
+      if (has("laser")) { box(ex - 3, ey, 5, 2, "#e8262b"); box(ex, ey, 2, 1, "#ffd0c8"); if (!lie) for (let x = ex + 5; x < ex + 9; x += 1) set(x, ey, x % 2 ? "#ff5a4a" : "#ffb0a4"); }
+      if (has("cowboy")) { box(tl - 3, top + 1, tw + 6, 1, "#f1e6cf"); box(tl, top - 2, tw, 3, "#f1e6cf"); box(tl + 1, top - 3, 2, 1, "#f1e6cf"); box(tr - 2, top - 3, 2, 1, "#f1e6cf"); box(tl, top, tw, 1, "#2456b8"); set(tl + (tw >> 1), top - 1, "#2456b8"); set(tl - 3, top, "#f1e6cf"); set(tr + 3, top, "#f1e6cf"); }
+      if (has("fedora")) { box(tl - 2, top + 1, tw + 5, 1, "#2b2f3b"); box(tl, top - 2, tw - 1, 3, "#2b2f3b"); box(tl, top, tw - 1, 1, "#ffd23f"); }
+      if (has("gradcap")) { box(tl - 2, top - 1, tw + 4, 1, "#23262f"); box(tl, top, tw, 1, "#23262f"); box(tl + 1, top - 2, tw - 2, 1, "#23262f"); box(tl - 2, top, 1, 3, GOLD); }
+      if (has("wizard")) { stamp2(tl - 3, top - 5, ["...pp......", "....pp.....", "...ppyp....", "...pppp....", "..pypppp...", "..ppppyp...", "ppppppppppp"], { p: "#4a2f8f", y: GOLD }); }
+      if (has("beanie")) { box(tl - 1, top - 1, tw + 2, 2, "#2f7fd6"); box(tl - 2, top + 1, tw + 4, 1, WHITE); box(tl + (tw >> 1) - 1, top - 3, 2, 2, WHITE); }
+      if (has("glasses")) { box(ex - 2, ey - 1, 5, 4, GOLD); box(ex - 1, ey, 3, 2, "#ffffff"); box(ex, ey, 1, 2, pal.k); box(hl + 2, ey, ex - hl - 4, 1, GOLD); }
+      if (has("blindfold")) { box(hl, ey, ex - hl + 3, 2, RED); box(hl - 2, ey + 1, 2, 1, RED); box(hl - 3, ey + 2, 2, 2, RED); if (!lie) { set(ex + 7, ey - 4, "#fff8b0"); box(ex + 6, ey - 3, 3, 1, GOLD); set(ex + 7, ey - 2, "#fff8b0"); } }
+      if (has("wideeye")) { box(ex - 1, ey - 1, 3, 4, "#ffffff"); box(ex, ey, 1, 2, "#14141c"); }
+      if (has("headset")) { box(hl + 2, top, 1, 4, "#23262f"); box(hl + 1, ey, 3, 3, "#23262f"); set(hl + 2, ey + 1, "#6de07a"); set(hl + 3, ey + 3, "#23262f"); box(hl + 4, ey + 4, 4, 1, "#23262f"); set(hl + 8, ey + 4, "#e8262b"); }
+      if (has("vr")) { box(hl, ey, ex - hl, 2, "#eef2f7"); box(ex - 2, ey - 2, 6, 5, "#23262f"); box(ex - 1, ey, 5, 1, "#55e0ff"); set(ex + 3, ey - 1, "#55e0ff"); box(ex - 2, ey - 2, 6, 1, "#59606e"); }
+      if (has("mullet")) { box(hl - 1, ey - 1, 3, 4, "#d9a94a"); box(hl - 2, ey + 2, 3, 5, "#d9a94a"); box(hl - 3, ey + 5, 2, 3, "#b9822d"); }
+      if (has("bullseye")) stamp2(hl + 1, top + 1, [".www.", "wrrrw", "wrwrw", "wrrrw", ".www."], { w: WHITE, r: RED });
+      if (has("frost")) { for (const [x, h] of [[-3, 2], [-1, 3], [1, 2], [3, 1]]) box(ex + x, jaw + 1, 1, h, "#c9f1ff"); }
+      if (has("angry")) { set(ex - 2, ey - 2, "#14141c"); set(ex - 1, ey - 2, "#14141c"); set(ex, ey - 1, "#14141c"); set(ex + 1, ey - 1, "#14141c"); }
       if (has("ghost") && !lie) ["..www..", ".wwwww.", ".wkwkw.", ".wwwww.", ".w.w.w."].forEach((r, y) => { for (let x = 1; x < 6; x++) if (r[x] !== ".") set(x - 1, 5 + y + P.hy, r[x] === "k" ? "#14141c" : "#f0f4ff"); });
     }
   }
