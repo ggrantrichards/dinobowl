@@ -13070,11 +13070,12 @@
   }
   function uiDino(species, ab, x, footY, size, o) {
     o = o || {};
-    // art is painted at the size it is shown, so its pixels are always square
-    const px = size >= 176 ? 3 : size >= 80 ? 2 : 1;
-    size = Math.round(size / px) * px;
+    // the menus show the FIELD sprite, enlarged in whole steps: big square
+    // pixels, never a finer drawing. Under 64px it is painted at its own size.
+    const hd = size < 64 ? size / 16 : 2;
+    if (size >= 64) size = Math.round(size / 32) * 32;
     const look = o.look !== undefined ? o.look : species === starSpecies(ab) ? legendLook(ab) : null;
-    const spr = uiSheet(species, ab, size / px / 16, look);
+    const spr = uiSheet(species, ab, hd, look);
     if (!spr) return;
     const n = species === "quetz" ? 2 : spr.R.length, u = size / 16;
     const f = o.still ? 0 : Math.floor(performance.now() / (o.ms || 190)) % n;
@@ -13510,14 +13511,14 @@
   // legend has his own hide and his own gear, painted onto the animal itself
   // (sprites.js gear()) so it bends, falls and turns with him in every pose.
   const SKINS = {   // body, shadow side, belly, accent
-    moss: ["#3aa06b", "#256b47", "#a8d9b0", "#e8d44d"], teal: ["#2f97a3", "#1c5f6e", "#a5dedd", "#ff9d4d"],
-    sand: ["#cfa45c", "#91692f", "#f0dcae", "#7a3f1f"], rust: ["#b8552e", "#7a2f18", "#eebb92", "#2b1c1c"],
-    slate: ["#6f8096", "#46546a", "#c3cfdb", "#ffd23f"], plum: ["#8a5aa8", "#573473", "#d8bde6", "#ffd23f"],
-    olive: ["#8a9440", "#5a6124", "#d7dc9c", "#c9481f"], gold: ["#d9a521", "#96680d", "#f7e29a", "#5a2a12"],
-    ash: ["#9aa0a6", "#62686f", "#dfe3e6", "#e23b2e"], coral: ["#e07a5f", "#9c4635", "#f8cdb8", "#2a6f7f"],
-    sky: ["#5aa9dc", "#33709f", "#c5e5f5", "#f4f6f1"], mint: ["#6cc9a1", "#3c8a6c", "#d3f3e0", "#e8622c"],
-    cocoa: ["#7d5238", "#4c2f1f", "#c79f80", "#ffd23f"], bone: ["#d8cdb4", "#978a6c", "#f6f0e0", "#8a2f1d"],
-    ink: ["#4a4f63", "#292c3b", "#959cb3", "#b48cff"], lime: ["#8fc53a", "#567f1a", "#dcf0a0", "#7a2f9c"],
+    moss: ["#4f7d4a", "#345432", "#9db483", "#b89b3c"], teal: ["#3f757a", "#28494f", "#94b3ab", "#b8713f"],
+    sand: ["#b08d55", "#785d35", "#d6c394", "#6b3a20"], rust: ["#99502f", "#63301c", "#cf9b74", "#2b1c1c"],
+    slate: ["#65717f", "#414a55", "#a7afb6", "#c0983a"], plum: ["#6f5078", "#47324e", "#ac94ae", "#c0983a"],
+    olive: ["#777a3c", "#4c4f26", "#b3b17c", "#a3482a"], gold: ["#b88a2c", "#7a5819", "#dbc07c", "#5a2a12"],
+    ash: ["#888a86", "#575a57", "#c0c1b8", "#a63a2c"], coral: ["#b56a50", "#784434", "#d9ab90", "#2f5c66"],
+    sky: ["#5b86a3", "#3a586d", "#a9c0c9", "#d8d8cc"], mint: ["#6a9c80", "#446654", "#b0cbb4", "#b55c34"],
+    cocoa: ["#6d4b35", "#452e20", "#a98667", "#c0983a"], bone: ["#c2b697", "#867b5f", "#e2dac0", "#7d3322"],
+    ink: ["#484c58", "#2d3039", "#858a96", "#7d6a9c"], lime: ["#7f9a42", "#53672a", "#bcc887", "#6a3b78"],
   };
   const QB_LOOK = {
     ARI: "sand clipboard beard", ATL: "teal lefty sleeve", BAL: "ink speed visor", BUF: "moss bigarm eyeblack",

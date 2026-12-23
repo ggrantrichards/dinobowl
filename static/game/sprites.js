@@ -782,21 +782,22 @@
   // anchors still come from them untouched. What is painted is a real animal
   // posed over that map: rigOf() reads where the head, torso, feet and tail
   // tip sit in a cel, and paintDino() builds a body with muscle, jaws, claws
-  // and a uniform through those points. `u` is pixels per map cell: 2 on the
-  // field (32px), 4 or more for the big menu art.
+  // and a uniform through those points. `u` is pixels per map cell: 2
+  // (32px) nearly everywhere; menus enlarge that same sprite in whole steps.
   const mix = (a, b, t) => {
     const n = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), p = n(a), q = n(b);
     return "#" + p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, "0")).join("");
   };
   const RAMPS = {};
-  // shadow leans blue, light leans warm: flat black/white mixes look muddy
-  const rampOf = (c) => RAMPS[c] || (RAMPS[c] = [mix(c, "#0c0a22", .55), mix(c, "#141032", .26), c, mix(c, "#fff6d8", .32)]);
+  // THE LOOK IS 16-BIT: a base, one shadow, a thin light edge. No gloss, no
+  // white cartoon eyes, no fine detail that only exists on the menus.
+  const rampOf = (c) => RAMPS[c] || (RAMPS[c] = [mix(c, "#0c0c14", .48), mix(c, "#0c0c14", .3), c, mix(c, "#f4ecd0", .16)]);
   // hs head size, sl/sd snout length and depth, neck radii, body half-length and
   // radii, leg and tail thickness, arm reach, eye size
   const DNA = {
     troodon: { hs: .95, sl: 2.6, sd: .85, neck: 1.05, len: 1.9, r: 1.75, leg: 1.0, tail: 1.05, arm: 2.1, eye: 1.25, bands: 1, quill: 1 },
-    carno: { hs: 1.05, sl: 2.3, sd: 1.35, neck: 1.5, len: 2.1, r: 2.15, leg: 1.25, tail: 1.45, arm: 1.0, eye: .9, spots: 1 },
-    pachy: { hs: 1.05, sl: 1.9, sd: 1.0, neck: 1.25, len: 2.0, r: 2.0, leg: 1.1, tail: 1.2, arm: 1.6, eye: 1, spots: 1 },
+    carno: { hs: 1.05, sl: 2.3, sd: 1.35, neck: 1.5, len: 2.1, r: 2.15, leg: 1.25, tail: 1.45, arm: 1.0, eye: .9 },
+    pachy: { hs: 1.05, sl: 1.9, sd: 1.0, neck: 1.25, len: 2.0, r: 2.0, leg: 1.1, tail: 1.2, arm: 1.6, eye: 1 },
     veloci: { hs: .92, sl: 3.0, sd: .75, neck: 1.0, len: 2.0, r: 1.65, leg: 1.0, tail: .95, arm: 2.2, eye: 1, bands: 1, quill: 1 },
     deino: { hs: .98, sl: 3.0, sd: .8, neck: 1.2, len: 2.1, r: 2.05, leg: 1.15, tail: 1.2, arm: 3.4, eye: 1, bands: 1 },
     trike: { hs: 1.15, sl: 2.3, sd: 1.2, neck: 1.7, len: 2.6, r: 2.45, leg: 1.2, tail: 1.2, arm: 0, eye: .9, quad: 1 },
@@ -847,7 +848,7 @@
         if (v) { col[py * w + px] = v; grp[py * w + px] = gid; }
       }
     };
-    const tone = (r, s) => typeof r === "string" ? r : r[s > .42 ? 3 : s > -.3 ? 2 : s > -.74 ? 1 : 0];
+    const tone = (r, s) => typeof r === "string" ? r : r[s > .8 ? 3 : s > -.42 ? 2 : 1];
     const E = {
       u,
       part() { gid++; },
@@ -891,7 +892,7 @@
         for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
           const i = y * w + x;
           if (!col[i]) {
-            if ((x && col[i - 1]) || (x < w - 1 && col[i + 1]) || (y && col[i - w]) || (y < h - 1 && col[i + w])) out[i] = INK2;
+            if ((x && col[i - 1]) || (x < w - 1 && col[i + 1]) || (y && col[i - w]) || (y < h - 1 && col[i + w])) { const q = (y && col[i - w]) || (x && col[i - 1]) || (x < w - 1 && col[i + 1]) || col[i + w]; out[i] = mix(q, INK2, .78); }
           } else if (u >= 3) {   // a limb laid over the body casts a crisp edge on it
             const g = grp[i];
             if ((y && col[i - w] && grp[i - w] > g) || (x && col[i - 1] && grp[i - 1] > g)) out[i] = mix(col[i], INK2, .5);
@@ -911,7 +912,7 @@
   // o: {key, jersey, helmet, skin:[b,d,l,accent], feats:[], small, legend, rampage, fi, blink, hand, action}
   function paintDino(ctx, map, w, h, u, o) {
     const D = DNA[o.key], R = o.rig || rigOf(map, o.key), R0 = restRig(o.key);
-    const E = easel(w, h, u, o.small ? .78 : .93), big = u >= 4;
+    const E = easel(w, h, u, o.small ? .78 : .93);
     const [sb, sd, sl, sp] = o.skin, B = rampOf(sb), DK = rampOf(sd), L = rampOf(sl), A = rampOf(sp), J = rampOf(o.jersey), HM = rampOf(o.helmet);
     const claw = o.legend ? rampOf("#ffd23f") : rampOf("#efe6cf"), far = B.map((c) => mix(c, "#0c0a22", .34));
     const has = (f) => o.feats && o.feats.includes(f);
@@ -929,6 +930,8 @@
     if (swing > Math.PI) swing -= 2 * Math.PI; if (swing < -Math.PI) swing += 2 * Math.PI;
     swing = Math.max(-1.1, Math.min(1.1, swing));
     const flying = o.flying;
+    // heavy animals, not cranes: the head sits low on a thick neck
+    if (!D.quad && !flying) { const k = o.key === "quetz" ? .1 : .2; H.x += (T.x - H.x) * k * .5; H.y += (T.y - H.y) * k; }
     const ha = swing * .8 + (D.quad ? .18 : 0), ta = (D.quad ? 0 : -.2) + swing * .5;
     const ax = Math.cos(ta), ay = Math.sin(ta);
     const hip = { x: T.x - ax * D.len * .6, y: T.y - ay * D.len * .6 + .35 }, chest = { x: T.x + ax * D.len * .8, y: T.y + ay * D.len * .8 - .1 };
@@ -943,7 +946,6 @@
         E.part();
         E.poly([[T.x + s * .4, T.y - .6], [T.x + s * 4.2, my], [T.x + s * 7.4, wy], [T.x + s * 5.2, my + 2.4], [T.x + s * 3, T.y + 1.2], [T.x + s * .6, T.y + 1.6]], DK, s < 0 ? .2 : -.1);
         E.cap(T.x + s * .4, T.y - .5, .55, T.x + s * 4.2, my, .4, B); E.cap(T.x + s * 4.2, my, .4, T.x + s * 7.3, wy, .2, B);
-        if (big) for (const q of [.35, .65]) E.line(T.x + s * (1 + 3 * q), T.y - (T.y - my) * q, T.x + s * (2 + 3.4 * q), T.y + 1 - 1 * q, DK[0]);
       }
       E.part(); E.cap(T.x - 2.6, T.y + 1.6, .5, T.x + .4, T.y, 1.35, B); E.cap(T.x - 1, T.y + .6, 1.2, T.x + 1, T.y - .1, 1.3, J);
       E.part(); E.cap(T.x + 1, T.y, .8, H.x, H.y, .7, B);
@@ -965,7 +967,7 @@
       E.part();
       const r = D.leg * (near ? 1 : .9);
       if (!f && laid) {   // face down: legs kicked out behind
-        const slim = D.quill ? 1.3 : 1, back = near ? 0 : 1, kx = Math.max(2.4, hp.x - 2.2 + back * .5), ky = hp.y + .5 - back * 1.5, fx = Math.max(1.9, hp.x - 4.6 + back * .4), fy = hp.y + .7 - back * 2.3;
+        const slim = D.quill ? 1.3 : 1.12, back = near ? 0 : 1, kx = Math.max(2.4, hp.x - 2.2 + back * .5), ky = hp.y + .5 - back * 1.5, fx = Math.max(1.9, hp.x - 4.6 + back * .4), fy = hp.y + .7 - back * 2.3;
         E.cap(hp.x, hp.y - back * .5, slim * r * 1.75, kx, ky, slim * r * 1.15, ramp); E.cap(kx, ky, slim * r * 1.0, fx, fy, slim * r * .75, ramp); E.cap(fx, fy, r * .6, fx - .5, fy - .9, r * .45, ramp);
         for (const [cx2, cy2] of [[-.9, -1.4], [-.2, -1.5], [-1.1, -.7]]) E.dot(fx + cx2, fy + cy2, .24, claw[2]);
         if (o.key === "veloci" || o.key === "deinony") E.cap(fx, fy - .7, .34, fx + .9, fy - 1.9, .2, claw); return;
@@ -981,16 +983,16 @@
       }
       // digitigrade: thigh forward, shank back, up on the toes
       const kn = { x: hp.x + lean * .42 + 1.0, y: hp.y + span * .42 }, an = { x: f.x - .75, y: f.y - Math.max(.5, Math.min(1.5, span * .28)) };
-      E.cap(hp.x, hp.y, r * 1.5, kn.x, kn.y, r * .82, ramp, near && D.bands && big ? { bands: 2, ink: DK, off: .55 } : null);
-      E.cap(kn.x, kn.y, r * .78, an.x, an.y, r * .46, ramp);
-      E.cap(an.x, an.y, r * .44, f.x, f.y - .1, r * .42, ramp);
+      E.cap(hp.x, hp.y, r * 1.5, kn.x, kn.y, r * .95, ramp);
+      E.cap(kn.x, kn.y, r * .9, an.x, an.y, r * .58, ramp);
+      E.cap(an.x, an.y, r * .55, f.x, f.y - .1, r * .5, ramp);
       E.cap(f.x - .1, f.y, .4, f.x + 1.15, f.y + .05, .34, ramp);
       const cc = has("nails") ? "#ff5fb0" : claw[2];
-      E.dot(f.x + 1.5, f.y + .15, .2, cc); if (big) E.dot(f.x + .7, f.y + .25, .16, cc);
+      E.dot(f.x + 1.5, f.y + .15, .2, cc);
       if (o.key === "deinony" || o.key === "veloci") E.cap(f.x + .2, f.y - .3, .26, f.x + .85, f.y - 1.0, .12, o.key === "deinony" ? A : claw);
     };
     // the maps splay their feet to read at 16px; a real stride is tighter
-    const ground = (f) => f && f.y > T.y + 2.2 ? { x: D.quad ? f.x : hip.x + .5 + (f.x - hip.x - .5) * .74, y: f.y } : null;
+    const ground = (f) => f && f.y > T.y + 2.2 ? { x: D.quad ? f.x : hip.x + .5 + (f.x - hip.x - .5) * .62, y: f.y } : null;
     const feet = R.feet.map(ground);
     if (D.quad) {
       const rear = { x: hip.x - .3, y: hip.y + .7 }, front = { x: chest.x + .2, y: chest.y + 1 }, d = (f, q) => f && { x: f.x + q, y: f.y };
@@ -1022,14 +1024,12 @@
       E.part();
       E.cap(hip.x - .2, hip.y, D.r * .92, chest.x, chest.y + .3, D.r * .98, B);
       E.cap(hip.x + .4, hip.y + .75, D.r * .62, chest.x + .1, chest.y + 1.0, D.r * .66, L, { lift: .1 });
-      if (D.spots && big) for (const [q, y] of [[-.9, -.9], [-1.5, -.1], [-.6, .3]]) E.ell(hip.x + q + .3, hip.y + y, .36, .3, DK);
       // cape hangs behind the jersey line
       if (has("cape")) E.poly([[chest.x - .2, chest.y - 1.6], [hip.x - 2.4, hip.y - .9], [hip.x - 2.9, hip.y + 1.8], [hip.x - .4, hip.y + .8]], rampOf("#c22032"), .1);
       // ---- neck: thick at the shoulder, up into the helmet
       E.part();
       const nb = { x: chest.x + .5, y: chest.y - .35 }, nm = { x: (nb.x + H.x) / 2 + .35, y: (nb.y + H.y) / 2 + .35 };
-      E.cap(nb.x, nb.y, D.neck * 1.45, nm.x, nm.y, D.neck * 1.12, B); E.cap(nm.x, nm.y, D.neck * 1.12, H.x - .1, H.y + .5, D.neck, B);
-      if (D.quad ? false : big) E.cap(nb.x + .8, nb.y + .35, D.neck * .7, nm.x + .7, nm.y + .2, D.neck * .5, L);
+      E.cap(nb.x, nb.y, D.neck * 1.6, nm.x, nm.y, D.neck * 1.4, B); E.cap(nm.x, nm.y, D.neck * 1.4, H.x - .1, H.y + .5, D.neck * 1.25, B);
       if (has("bandana")) E.cap(nm.x - .9, nm.y + .3, .55, nm.x + 1, nm.y + .5, .5, rampOf("#e23b2e"));
       // ---- jersey over shoulder pads, with a trimmed hem and sleeve
       E.part();
@@ -1038,11 +1038,6 @@
       E.cap(j0.x - D.r * .28, j0.y - D.r * .86, .26, j0.x - D.r * .3, j0.y + D.r * .8, .26, HM);
       E.ell(chest.x + .25, chest.y - .55, D.r * .82, D.r * .72, J, { lift: .22 });
       E.cap(chest.x - .5, chest.y + D.r * .05, .2, chest.x + 1.15, chest.y + D.r * .02, .2, HM);
-      if (big) {   // number 8: the one digit that survives being mirrored
-        const nx = (j0.x + chest.x) / 2 - .2, ny = T.y - .6, c = lumOf(o.jersey) > 150 ? "#141a26" : "#f4f6f1";
-        for (const y of [0, .8, 1.6]) E.line(nx, ny + y, nx + .75, ny + y, c, .13);
-        for (const x of [0, .75]) E.line(nx + x, ny, nx + x, ny + 1.6, c, .13);
-      }
       if (has("chain") || has("lei")) {
         const c = has("lei") ? ["#ff5fb0", "#ffd23f", "#ff9ad0"] : ["#ffd23f", "#fff2b0", "#e0a91c"];
         for (let i = 0; i <= 6; i++) { const q = i / 6; E.dot(nb.x - 1.3 + q * 2.9, nb.y + .1 + Math.sin(q * Math.PI) * 1.7, has("lei") ? .34 : .22, c[i % 3]); }
@@ -1069,9 +1064,8 @@
       E.cap(s.x, s.y, r * 1.2 * bulk, el.x, el.y, r * .95 * bulk, ramp); E.cap(el.x, el.y, r * .9 * bulk, hnd.x, hnd.y, r * .8, ramp);
       if (near && has("sleeve")) E.cap(el.x, el.y, r * 1.02, hnd.x - .2, hnd.y, r * .9, rampOf("#f4f6f1"));
       if (near && has("wristband")) E.cap((el.x + hnd.x * 2) / 3 - .2, (el.y + hnd.y * 2) / 3 - .3, .34, (el.x + hnd.x * 2) / 3 + .1, (el.y + hnd.y * 2) / 3 + .3, .34, rampOf("#ffd23f"));
-      if (D.quill) for (const q of [0, .5, 1]) E.cap(el.x - .1 + q * .7, el.y + .3, .3, el.x - .9 + q * .7, el.y + 1.2, .1, A);
       const cc = has("nails") ? "#ff5fb0" : claw[2], cl = o.key === "deino" ? .95 : .5;
-      for (const q of [-.35, .05, .45]) E.line(hnd.x + .2, hnd.y + q * .8, hnd.x + .2 + cl, hnd.y + q + .15, cc, .11);
+      for (const q of [-.3, .45]) E.dot(hnd.x + .3 + cl * .6, hnd.y + q, .12, cc);
       if (near && has("clipboard")) { E.poly([[hnd.x - .7, hnd.y - .5], [hnd.x + 1.3, hnd.y - .7], [hnd.x + 1.5, hnd.y + 1.7], [hnd.x - .5, hnd.y + 1.9]], rampOf("#d9b77a"), 0); for (const q of [.1, .7, 1.2]) E.line(hnd.x - .2, hnd.y + q, hnd.x + 1, hnd.y + q - .1, "#5a4a30", .1); E.dot(hnd.x + .3, hnd.y - .6, .3, "#8892a0"); }
       if (near && has("lefty") && !o.hand) { E.ell(hnd.x + .5, hnd.y - .5, 1.05, .68, rampOf("#8f4c20"), { a: -.4 }); E.line(hnd.x + .1, hnd.y - .5, hnd.x + .9, hnd.y - .8, "#f4f6f1", .1); }
     }
@@ -1082,9 +1076,8 @@
     function eyeAt(x, y) {
       const [ex, ey] = hd(x, y), r = .5 * D.eye * D.hs;
       if (o.blink) { E.line(ex - r, ey, ex + r, ey, sd, .13); return; }
-      const iris = o.rampage ? "#ff2222" : o.legend ? "#ffb020" : "#fdfdf4";
-      E.dot(ex, ey, r + (big ? .06 : 0), iris); E.dot(ex + r * .42, ey + .04, Math.max(.2, r * .56), "#0b0f1a");
-      if (big) { E.dot(ex + r * .2, ey - r * .4, .1, "#ffffff"); E.line(ex - r * 1.1, ey - r * 1.15, ex + r * 1.2, ey - r * .75, sd, .13); }
+      for (const q of [-.25, .25]) E.dot(ex, ey + q, .2, "#0b0f1a");   // narrow: any wider reads as sunglasses
+      if (o.rampage || o.legend) E.dot(ex, ey + .25, .2, o.rampage ? "#ff2222" : "#ffb020");
     }
     function head() {
       const s = D.hs, len = D.sl, dep = D.sd;
@@ -1118,20 +1111,18 @@
         for (const q of [-1.7, -1.1, 1.2]) E.dot(...hd(q, -.45), .24, A[3]);
       } else {
         const r = o.key === "trike" ? 1.5 : 2.12;
-        E.ell(...hd(-.35, -.2), r * s, r * .95 * s, HM, { a: ha, clip: (x, y) => x < .28 || y < -.32 });
+        E.ell(...hd(-.35, -.2), r * s, r * .95 * s, HM, { a: ha, clip: (x, y) => x < .2 || y < -.4 });
         const st = lumOf(o.helmet) > 150 ? rampOf(o.jersey === o.helmet ? "#26303c" : o.jersey) : rampOf("#f4f6f1");
         E.cap(...hd(-2.0, -.75), .2, ...hd(-.7, -1.95), .24, st); E.cap(...hd(-.7, -1.95), .24, ...hd(.75, -1.75), .2, st);
-        if (big) { E.dot(...hd(-.9, .55), .3, HM[0]); }
       }
       // face mask
-      if (o.key !== "trike" && !has("beard")) { const m = big ? "#c9d2dc" : "#dfe5ea"; E.line(...hd(.35, .95), ...hd(1.75, 1.45), m, .12); if (big) { E.line(...hd(.2, 1.55), ...hd(1.6, 2.05), m, .12); E.line(...hd(1.75, 1.45), ...hd(1.6, 2.05), m, .12); } }
-      eyeAt(.95, .1);
+      if (o.key !== "trike" && !has("beard")) { E.line(...hd(.35, 1.1), ...hd(1.75, 1.5), "#b9bfc4", .12); }
+      eyeAt(1.2, .05);
       // what makes each species itself
       if (o.key === "carno") for (const [a, b] of [[-.1, -.35], [1.15, 1.75]]) E.cap(...hd(a, -1.55), .48, ...hd(b, -3.1), .16, A.map((c) => mix(c, "#efe0c0", .55)));
       if (o.key === "allo") { E.cap(...hd(.6, -.75), .36, ...hd(1.9, -.45), .22, A); E.poly([hd(.2, -1.5), hd(.7, -2.7), hd(1.3, -1.2)], A, .2); }
       if (o.key === "trex") E.cap(...hd(.55, -.7), .32, ...hd(1.7, -.45), .22, DK);
-      if (o.key === "trike") for (const [a, b, c, d, r] of big ? [[.1, -1, 1.7, -3.2, .4], [.9, -.7, 2.9, -2.7, .4], [2.2, -.1, 2.9, -1.3, .3]] : [[.6, -.9, 2.4, -3, .34], [2.2, 0, 2.9, -1.1, .3]]) E.cap(...hd(a, b), r, ...hd(c, d), .12, A);
-      if (D.quill && !has("mohawk") && !has("dreads") && !has("hair") && !has("cheese")) for (const [x, y] of [[-2, -.7], [-2.3, .1], [-2.1, .9]]) E.cap(...hd(x, y), .34, ...hd(x - 1.0, y - .25), .1, A);
+      if (o.key === "trike") for (const [a, b, c, d, r] of [[.6, -.9, 2.4, -3, .34], [2.2, 0, 2.9, -1.1, .3]]) E.cap(...hd(a, b), r, ...hd(c, d), .12, A);
       gear();
     }
     function beakHead() {
@@ -1207,7 +1198,7 @@
       if (art) {
         const k = art.look || {};
         paintDino(rctx, map, cw, ch, u, {
-          key: art.key, jersey, helmet, rampage, skin: k.skin || (rampage ? [pal.b, pal.d, pal.l, pal.p] : [b, d, l, spec.accent]),
+          key: art.key, jersey, helmet, rampage, skin: k.skin || (rampage ? [pal.b, pal.d, pal.l, pal.p] : [b, d, l, spec.accent].map((c) => mix(c, "#6b6450", .24))),
           feats: k.feats, small: k.small, fi, legend: k.legend, action: art.action, hand: art.hands && art.hands[fi],
           near: art.idle || art.action ? 1 : fi % 4 < 2 ? 1 : 0,
           flying: art.key === "quetz" && !art.idle && !art.action && fi > 1, blink: art.idle && fi === 2, rig: art.idle && fi === 2 ? rigOf(spec.frames[0], art.key) : null,

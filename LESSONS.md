@@ -198,3 +198,7 @@ before touching physics, animation, clock, or audio code.
     look is data: `QB_LOOK` and `LEGEND_LOOK` in `game.js`, a hide plus gear, no
     two alike. Gear is painted in `gear()` on the head of THAT cel. Never lay it
     over the sprite on the field, where it drifts off in dives and falls.
+31. **Dinosaurs are 16-bit, not anime** (owner call). Base tone, one shadow, thin
+    light edge; outline in a dark version of the hide; a narrow dark eye with no
+    white; thick low necks; earthy hides. Menus enlarge the 32px field sprite in
+    whole steps (`uiDino`) and never draw a finer one.
