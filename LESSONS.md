@@ -186,3 +186,8 @@ before touching physics, animation, clock, or audio code.
 28. **Long plays are sped up, not shortened.** `openFieldRate()` runs the whole sim
     faster only while nobody can reach the carrier. Never raise player speed to
     fix pace (LESSON #5).
+29. **Out-of-game screens are built from one kit** (`uiPage`, `panel`, `uiButton`,
+    `uiDino`, `uiIcon`, `uiFoot`). No flat dark boxes, no emoji in labels: emoji
+    render tiny or blank in the pixel font. Every screen needs a dinosaur or a
+    team colour, one obvious gold button, and a BACK a finger can hit
+    (`uiHeaderBtns`). `tests/test_menus.js` checks the taps.

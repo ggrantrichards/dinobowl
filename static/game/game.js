@@ -2388,6 +2388,7 @@
         if (c.row === 2) c.posIdx = (c.posIdx + dirn + CAREER_POS.length) % CAREER_POS.length;
         if (c.row === 3) c.accIdx = (c.accIdx + dirn + ACCESSORIES.length) % ACCESSORIES.length;
       }
+      if (k === "escape") { G.state = "menu"; G.menuIdx = 0; return; }
       if (k === "enter") { G.state = "career_quiz"; c.quiz = { i: 0, t: 14, score: 0 }; }
       return;
     }
@@ -2506,12 +2507,13 @@
   }
 
   function drawCareer() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
+    ensureSheets();
+    uiPage(G.state === "career_create" ? "CREATE YOUR DINO" : G.state === "career_draft" ? "THE DINO DRAFT" : "THE DINO COMBINE", G.state === "career_create" ? "ARROWS TO EDIT  ·  ENTER = TAKE THE DINOLICK" : null);
     cx.textAlign = "center";
     const c = G.cflow;
     if (G.state === "career_create") {
-      cx.font = PF(18); cx.fillStyle = "#ffd23f";
-      cx.fillText("CREATE YOUR DINO", W / 2, 60);
+      panel(40, 110, 520, 320, "WHO ARE YOU?");
+      panel(590, 110, 330, 320); cx.fillStyle = "#2f8f45"; cx.fillRect(596, 116, 318, 308); cx.fillStyle = "#277d3b"; cx.fillRect(596, 340, 318, 84);
       const rows = [
         ["FIRST NAME", NAME_FIRST[c.first]],
         ["LAST NAME", NAME_LAST[c.last]],
@@ -2520,32 +2522,34 @@
       ];
       rows.forEach(([label, val], i) => {
         const sel = c.row === i;
-        cx.font = PF(10); cx.fillStyle = sel ? "#ffd23f" : "#9db0a4";
-        cx.fillText(label, W / 2 - 160, 150 + i * 50);
-        cx.fillStyle = sel ? "#f4f6f1" : "#9db0a4";
-        cx.fillText((sel ? "◀ " : "") + val + (sel ? " ▶" : ""), W / 2 + 120, 150 + i * 50);
+        const y = 146 + i * 68;
+        chunk(56, y, 488, 56, sel ? UI.hi : UI.lo);
+        if (sel) { cx.strokeStyle = UI.gold; cx.lineWidth = 3; cx.strokeRect(58, y + 2, 484, 52); }
+        cx.textAlign = "left"; cx.font = PF(8); cx.fillStyle = UI.sage; cx.fillText(label, 74, y + 22);
+        cx.fillStyle = sel ? UI.gold : UI.chalk; fitText(val, 74, y + 43, 400, 13, 8);
+        if (sel) { cx.textAlign = "right"; cx.font = PF(10); cx.fillText("< >", 528, y + 34); }
       });
+      cx.textAlign = "center";
       // preview sprite + selected bling
       const sheet = G.sheets.A;
       if (sheet) {
         const spr = sheet[CAREER_POS[c.posIdx][1]];
         const t = performance.now() / 200 | 0;
-        cx.drawImage(spr.R[t % 2], W / 2 - 48, 360, 96, 96);
-        if (ACCESSORIES[c.accIdx] !== "NONE") drawBlingAt(ACCESSORIES[c.accIdx], W / 2 - 48, 360, 96, 96, 1);
+        cx.drawImage(spr.R[t % 2], 665, 200, 180, 180);
+        if (ACCESSORIES[c.accIdx] !== "NONE") drawBlingAt(ACCESSORIES[c.accIdx], 665, 200, 180, 180, 1);
       }
-      cx.font = PF(9); cx.fillStyle = "#9db0a4";
-      cx.fillText("ARROWS TO EDIT · ENTER = TAKE THE DINOLICK", W / 2, 500);
       return;
     }
     if (G.state === "career_quiz") {
       const qz = c.quiz, item = DINOLICK[Math.min(qz.i, DINOLICK.length - 1)];
       cx.font = PF(14); cx.fillStyle = "#ffd23f";
-      cx.fillText("THE DINOLICK — Q" + (qz.i + 1) + "/6", W / 2, 60);
+      panel(60, 84, 840, 420); cx.fillStyle = UI.gold;
+      cx.fillText("THE DINOLICK — Q" + (qz.i + 1) + "/6", W / 2, 120);
       cx.font = PF(10); cx.fillStyle = "#f4f6f1";
-      wrapText(item.q, W / 2, 130, 700, 22);
+      wrapText(item.q, W / 2, 160, 760, 22);
       item.a.forEach((ans, i) => {
-        cx.font = PF(10); cx.fillStyle = "#9db0a4";
-        cx.fillText("[" + (i + 1) + "]  " + ans, W / 2, 250 + i * 40);
+        chunk(W / 2 - 360, 224 + i * 48, 720, 40, UI.hi);
+        cx.fillStyle = UI.chalk; fitText((i + 1) + ".  " + ans, W / 2, 249 + i * 48, 690, 10, 8);
       });
       // timer bar
       cx.fillStyle = "#0d2519"; cx.fillRect(W / 2 - 200, 430, 400, 14);
@@ -2558,45 +2562,42 @@
     if (G.state === "career_drill") {
       const d = c.drill;
       if (d.idx === 0) {
-        cx.font = PF(14); cx.fillStyle = "#ffd23f"; cx.fillText("40-YARD DASH", W / 2, 80);
-        cx.font = PF(10); cx.fillStyle = "#f4f6f1"; cx.fillText("MASH SPACE!!", W / 2, 130);
+        cx.font = PF(14); cx.fillStyle = "#ffd23f"; panel(W / 2 - 300, 90, 600, 330); cx.font = PF(14); cx.fillStyle = UI.gold; cx.fillText("40-YARD DASH", W / 2, 130);
+        cx.font = PF(10); cx.fillStyle = "#f4f6f1"; cx.fillText(G.touch ? "TAP AS FAST AS YOU CAN!!" : "MASH SPACE!!", W / 2, 166);
         cx.font = PF(26); cx.fillStyle = "#69be28"; cx.fillText(String(d.presses), W / 2, 240);
         cx.fillStyle = "#0d2519"; cx.fillRect(W / 2 - 200, 300, 400, 16);
         cx.fillStyle = "#e8622c"; cx.fillRect(W / 2 - 200, 300, 400 * Math.max(0, d.t / 3.5), 16);
       } else if (d.idx === 1) {
-        cx.font = PF(14); cx.fillStyle = "#ffd23f"; cx.fillText("CATCH DRILL — CLICK THE BALLS", W / 2, 60);
+        cx.font = PF(14); cx.fillStyle = "#ffd23f"; cx.fillText("CATCH DRILL — CLICK THE BALLS", W / 2, 104);
         for (const b of d.balls) cx.drawImage(G.ballSpr, b.x - 8, b.y - 5);
         cx.font = PF(11); cx.fillStyle = "#69be28"; cx.fillText("CAUGHT " + d.caught + "/6", W / 2, H - 60);
       } else {
-        cx.font = PF(14); cx.fillStyle = "#ffd23f"; cx.fillText("STRENGTH — STOP AT THE TOP (" + d.strTries + "/3)", W / 2, 80);
+        cx.font = PF(14); cx.fillStyle = "#ffd23f"; cx.fillText("STRENGTH — STOP AT THE TOP (" + d.strTries + "/3)", W / 2, 110);
         const v = 50 + 50 * Math.sin(d.barT * 5);
         cx.fillStyle = "#0d2519"; cx.fillRect(W / 2 - 40, 140, 80, 280);
         cx.fillStyle = v > 84 ? "#69be28" : "#e8622c";
         cx.fillRect(W / 2 - 40, 140 + 280 * (1 - v / 100), 80, 280 * (v / 100));
         cx.strokeStyle = "#f4f6f1"; cx.strokeRect(W / 2 - 40, 140, 80, 280);
-        cx.font = PF(9); cx.fillStyle = "#9db0a4"; cx.fillText("SPACE TO SLAM", W / 2, 460);
+        cx.font = PF(9); cx.fillStyle = "#9db0a4"; cx.fillText(G.touch ? "TAP TO SLAM" : "SPACE TO SLAM", W / 2, 460);
       }
       return;
     }
     if (G.state === "career_draft") {
       const p = G.career;
-      cx.font = PF(16); cx.fillStyle = "#ffd23f";
-      cx.fillText("THE DINO DRAFT", W / 2, 70);
-      cx.font = PF(12); cx.fillStyle = TEAMS[p.team][2];
+      panel(80, 92, 800, 380); cx.fillStyle = TEAMS[p.team][1]; cx.fillRect(86, 210, 788, 132); cx.fillStyle = TEAMS[p.team][2]; cx.fillRect(86, 336, 788, 6); cx.textAlign = "center";
+      cx.font = PF(12); cx.fillStyle = UI.gold;
       cx.fillText("ROUND " + p.round + " — THE " + TEAMS[p.team][0].toUpperCase() + " SELECT…", W / 2, 140);
       cx.font = PF(15); cx.fillStyle = "#f4f6f1";
       cx.fillText(p.name.toUpperCase() + " · " + p.pos, W / 2, 190);
       const sheet = G.sheets.A;
       if (sheet) {
-        const spr = sheet[p.species];
-        cx.drawImage(spr.R[0], W / 2 - 56, 220, 112, 112);
+        uiDino(p.species, p.team, W / 2, 332, 112, { still: true });
         if (p.acc && p.acc !== "NONE") drawBlingAt(p.acc, W / 2 - 56, 220, 112, 112, 1);
       }
       cx.font = PF(9); cx.fillStyle = "#9db0a4";
-      cx.fillText("SPD " + p.ratings.spd + " · HANDS " + p.ratings.hands + " · STR " + p.ratings.tkl +
-        " · ACC " + p.ratings.acc + " · DINOLICK " + p.iq + "/6 · OVR " + p.ovr, W / 2, 370);
-      cx.font = PF(11); cx.fillStyle = Math.sin(performance.now() / 300) > 0 ? "#ffd23f" : "#8a6";
-      cx.fillText("ENTER = SIGN THE CONTRACT", W / 2, 430);
+      fitText("SPD " + p.ratings.spd + " · HANDS " + p.ratings.hands + " · STR " + p.ratings.tkl +
+        " · ACC " + p.ratings.acc + " · DINOLICK " + p.iq + "/6 · OVR " + p.ovr, W / 2, 376, 760, 9, 7);
+      uiButton(W / 2 - 180, 402, 360, 46, { label: "ENTER = SIGN THE CONTRACT", hot: true, size: 11 });
       return;
     }
   }
@@ -6954,6 +6955,7 @@
     if (G.paused) { G.paused = false; return; }   // tap = resume
     const S = G.state;
     if (S === "title") { leaveTitle(); return; }
+    if (uiHeaderTap()) return;
     if (S === "online_wait") { if (!G.online || G.online.phase !== "found") cancelMatch(); return; }
     if (S === "replay") { endReplay(); return; }   // tap anywhere skips the replay
     if (S === "kickfly") { flySkip(); return; }    // tap anywhere lands the kick
@@ -6998,7 +7000,18 @@
     if (S === "standings" || S === "sznstats") { G.state = "hub"; return; }
     if (S === "select") { selectClick(); return; }
     if (S === "playcall" || S === "defcall") { playcallClick(); return; }
-    if (S === "career_drill") { careerDrillClick(); return; }
+    if (S === "career_drill") { if (G.cflow.drill.idx === 1) careerDrillClick(); else careerKey(" "); return; }
+    if (S === "career_create") {   // tap a row to pick it; its left or right half steps the value
+      const row = Math.floor((mouse.y - 146) / 68);
+      if (mouse.x >= 56 && mouse.x <= 544 && row >= 0 && row < 4) { G.cflow.row = row; careerKey(mouse.x < 300 ? "arrowleft" : "arrowright"); }
+      return;
+    }
+    if (S === "career_quiz") {
+      const a = Math.floor((mouse.y - 224) / 48);
+      if (a >= 0 && a < 4 && Math.abs(mouse.x - W / 2) <= 360) careerKey(String(a + 1));
+      return;
+    }
+    if (S === "career_draft") { careerKey("enter"); return; }
     if (S === "presnap") {
       // CHANGE PLAY chip (top-right): cycle the callsheet at the line
       if (!G.patMode && mouse.x > W - 200 && mouse.y > 40 && mouse.y < 86 &&
@@ -7581,44 +7594,41 @@
   }
   const menuIsGrid = () => G.state === "allmodes";
   const activeMenuOptions = () => (menuIsGrid() ? menuOptions() : homeOptions());
-  // the front door gets fewer, bigger cards; the grid keeps its three columns
-  const menuGrid = () => (menuIsGrid()
-    // chh was 88 and gapy 14. With the online modes present the grid is 13 or
-    // 14 cards, which is FIVE rows: 5 * (88 + 14) = 510px of card in the 444px
-    // between the title and the bottom edge. The last row's card ran to y=592
-    // on a 540px canvas, so the SETTINGS description was drawn 18px and 30px
-    // BELOW the screen -- invisible, and invisible to a checker that only ever
-    // measured width. 5 * (76 + 12) = 440 fits, with the mascot (44px), the
-    // title (y+32) and both description lines (y+52, y+64) all still inside.
-    ? { cols: 3, cw: 284, chh: 76, gapx: 18, gapy: 12 }
-    : { cols: 2, cw: 372, chh: 118, gapx: 22, gapy: 18 });
   function menuOptions() {
     const opts = [["EXHIBITION", "one game, any matchup"]];
     opts.push(["2-PLAYER VERSUS", "you vs a friend on one screen"]);
     if (window.DINO_BOWL_FIREBASE_CONFIG) {
-      opts.push(["QUICK MATCH", "auto-queue — get paired with a random player online"]);
-      opts.push(["ONLINE (LINK)", "host a private game, share the link with a friend"]);
+      opts.push(["QUICK MATCH", "get paired with a random player online"]);
+      opts.push(["ONLINE (LINK)", "send a friend a private link"]);
     }
-    opts.push(["PRACTICE", "free reps: passing, running, punch, flight, RAMPAGE"]);
+    opts.push(["PRACTICE", "free reps, no scoreboard"]);
     const sz = loadSeason(), cr = loadCareer();
     if (sz && cr) opts.push(["CONTINUE CAREER", cr.name + " · " + cr.pos + " · " + TEAMS[cr.team][0]]);
     else if (sz) opts.push(["CONTINUE SEASON", "pick up where the herd left off"]);
-    opts.push(["NEW SEASON", "17 games + playoffs + the DINO BOWL"]);
-    opts.push(["NEW CAREER", "create a dino, take the DINOLICK, get drafted"]);
-    opts.push(["MEET THE QBS", "all 32 starting quarterbacks, dino-fied"]);
-    opts.push(["TUTORIAL", "everything explained — even Cover 4 and Tampa 2"]);
-    opts.push(["SCOUTING", "every player ranked: speed, strength, jump…"]);
+    opts.push(["NEW SEASON", "17 weeks, playoffs, the DINO BOWL"]);
+    opts.push(["NEW CAREER", "create a dino and get drafted"]);
+    opts.push(["MEET THE QBS", "all 32 starters, dino-fied"]);
+    opts.push(["TUTORIAL", "the whole game, explained"]);
+    opts.push(["SCOUTING", "every player, ranked"]);
     opts.push(["PLAYBOOK LAB", "draw your own play, run it in games"]);
-    opts.push(["SETTINGS", "defense snaps · halftime shows · quarter length · flow"]);
+    opts.push(["SETTINGS", "difficulty, sound, flow"]);
     return opts;
   }
   function menuKey(k) {
     const opts = activeMenuOptions();
-    const cols = menuGrid().cols;   // was hard-coded 3, which stranded the cursor
-    if (k === "arrowright" || k === "d") G.menuIdx = (G.menuIdx + 1) % opts.length;
-    if (k === "arrowleft" || k === "a") G.menuIdx = (G.menuIdx + opts.length - 1) % opts.length;
-    if (k === "arrowdown" || k === "s") G.menuIdx = (G.menuIdx + cols) % opts.length;
-    if (k === "arrowup" || k === "w") G.menuIdx = (G.menuIdx + opts.length - cols) % opts.length;
+    // the cursor walks the layout: up/down along a list, left/right between lists
+    const n = opts.length, idx = G.menuIdx % n, grid = menuIsGrid();
+    const right = k === "arrowright" || k === "d", left = k === "arrowleft" || k === "a";
+    const down = k === "arrowdown" || k === "s", up = k === "arrowup" || k === "w";
+    if (!grid) {
+      if (right) G.menuIdx = (idx + 1) % n;
+      if (left) G.menuIdx = (idx + n - 1) % n;
+      if (down) G.menuIdx = [1, 2, 0, 0][idx];
+      if (up) G.menuIdx = [2, 0, 1, 1][idx];
+    } else if (right || left) {
+      const rs = menuCardRects(), me = rs[idx], col = (me.col + (right ? 1 : 2)) % 3;
+      G.menuIdx = rs.filter((r) => r.col === col).sort((a, b) => Math.abs(a.y - me.y) - Math.abs(b.y - me.y))[0].i;
+    } else if (down || up) G.menuIdx = (idx + (down ? 1 : n - 1)) % n;
     // ESC walks back out one layer at a time rather than all the way home
     if (k === "escape") { G.state = menuIsGrid() ? "menu" : "title"; G.menuIdx = 0; return; }
     if (k !== "enter" && k !== " ") return;
@@ -7697,37 +7707,6 @@
       if (el && el.style) el.style.display = G.crt ? "block" : "none";
     } catch (_) { }
   }
-  function settingsKey(k) {
-    const rows = SETTINGS_ROWS();
-    const n = parseInt(k, 10);
-    if (n >= 1 && n <= rows.length) { rows[n - 1][2](); sfx.juke(); return; }
-    if (k === "escape" || k === "enter") { G.state = "menu"; }
-  }
-  const SET_Y0 = 108, SET_DY = 45;   // 9 rows must fit the 540px screen (last row ends at 490, hint at 508)
-  function settingsClick() {
-    const rows = SETTINGS_ROWS();
-    for (let i = 0; i < rows.length; i++) {
-      if (Math.abs(mouse.y - (SET_Y0 + i * SET_DY)) < 22) { rows[i][2](); sfx.juke(); return; }
-    }
-    if (mouse.y > H - 56) G.state = "menu";
-  }
-  function drawSettings() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center"; cx.font = PF(16); cx.fillStyle = "#ffd23f";
-    cx.fillText("⚙ SETTINGS", W / 2, 64);
-    const rows = SETTINGS_ROWS();
-    rows.forEach(([name, val], i) => {
-      const y = SET_Y0 + i * SET_DY;
-      cx.fillStyle = "rgba(13,37,25,.9)"; cx.fillRect(W / 2 - 330, y - 20, 660, 42);
-      cx.strokeStyle = "#1d4030"; cx.strokeRect(W / 2 - 330, y - 20, 660, 42);
-      cx.textAlign = "left"; cx.font = PF(10); cx.fillStyle = "#f4f6f1";
-      cx.fillText((i + 1) + ". " + name, W / 2 - 310, y - 2);
-      cx.font = PF(8); cx.fillStyle = "#69be28";
-      cx.fillText(val, W / 2 - 310, y + 14);
-    });
-    cx.textAlign = "center"; cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText("PRESS 1-" + rows.length + " / TAP A ROW TO CHANGE  ·  ESC = BACK", W / 2, H - 32);
-  }
   function menuTapAt(mx, my) {
     for (const r2 of menuCardRects()) {
       if (mx >= r2.x && mx <= r2.x + r2.w && my >= r2.y && my <= r2.y + r2.h) {
@@ -7800,14 +7779,6 @@
       else startGame();
     }
     if (k === "escape") { if (G.selStep === 1) G.selStep = 0; else { G.state = "menu"; } }
-  }
-  function teamCellAt(mx, my) {
-    const gx0 = 188, gy0 = 150, cw = 74, ch = 56;
-    for (let i = 0; i < 32; i++) {
-      const cxp = gx0 + (i % 8) * cw, cyp = gy0 + ((i / 8) | 0) * ch;
-      if (mx >= cxp && mx < cxp + cw - 8 && my >= cyp && my < cyp + ch - 8) return i;
-    }
-    return -1;
   }
   function selectClick() {
     const i = teamCellAt(mouse.x, mouse.y);
@@ -11332,7 +11303,7 @@
   // ================================================================== RENDER
   // screen-level state changes get a fast fade instead of a hard cut —
   // match-internal flips (live/dead/playcall) never fade, they must be instant
-  const SHELL_STATES = { title: 1, menu: 1, select: 1, hub: 1, settings: 1, standings: 1, qbs: 1, tutorial: 1, scout: 1, editor: 1, offseason: 1, upgrade: 1, sznstats: 1, pregame: 1, over: 1, online_wait: 1 };
+  const SHELL_STATES = { title: 1, menu: 1, allmodes: 1, select: 1, hub: 1, settings: 1, standings: 1, qbs: 1, tutorial: 1, scout: 1, editor: 1, offseason: 1, upgrade: 1, sznstats: 1, pregame: 1, over: 1, online_wait: 1 };
   function render() {
     if (G._lastRState !== G.state) {
       if ((SHELL_STATES[G._lastRState] || SHELL_STATES[G.state]) && G._lastRState !== undefined) G.transT = 0.18;
@@ -11345,8 +11316,7 @@
     }
     if (G.paused) {
       cx.fillStyle = "rgba(4,10,7,.72)"; cx.fillRect(0, 0, W, H);
-      cx.fillStyle = "rgba(13,37,25,.95)"; cx.fillRect(W / 2 - 220, H / 2 - 64, 440, 128);
-      cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(W / 2 - 220, H / 2 - 64, 440, 128);
+      panel(W / 2 - 220, H / 2 - 64, 440, 128);
       cx.textAlign = "center"; cx.font = PF(20); cx.fillStyle = "#ffd23f";
       cx.fillText("PAUSED", W / 2, H / 2 - 18);
       cx.font = PF(9); cx.fillStyle = "#f4f6f1";
@@ -13003,39 +12973,573 @@
     cx.font = PF(8); cx.fillStyle = "rgba(157,176,164,.55)";
     cx.fillText("ENTER / TAP TO SKIP", W / 2, H - 16);
   }
+  // ============================================================ UI KIT
+  // One set of parts for every screen outside the field: a dusk stadium for
+  // the front door, bright turf behind the working screens, a header bar with
+  // tappable buttons, chunky bevelled buttons, framed panels, pixel icons and
+  // big dinosaurs. Backdrops are baked once; nothing here rolls dice.
+  const UI = { ink: "#07130e", panel: "#10291e", lo: "#0a1c14", hi: "#1f5a3d", edge: "#3c8a5e", gold: "#ffd23f", chalk: "#f4f6f1", sage: "#b9ccbf", green: "#7ddb3c" };
+  const uiArt = {};
+  function uiBake(key, w, h, fn) {
+    if (!uiArt[key]) { const c = DinoSprites.makeCanvas(w, h); fn(c.getContext("2d")); uiArt[key] = c; }
+    return uiArt[key];
+  }
+  // a rectangle with its corners knocked off, which is what makes it read as pixel art
+  function chunk(x, y, w, h, c, g) {
+    g = g || cx; g.fillStyle = c;
+    g.fillRect(x + 4, y, w - 8, h); g.fillRect(x, y + 4, w, h - 8);
+  }
+  const ICON_PAL = { w: "#f4f6f1", g: "#ffd23f", o: "#e8842c", b: "#8a4a1f", k: "#07130e", r: "#e23b2e", s: "#7ddb3c", l: "#4db4ff", d: "#5d7a6a" };
+  const ICONS = {
+    ball: ["............", "......bbbbb.", "....bbbbbww.", "...bbbbwbwb.", "..bbbbwbbbb.", ".bbbwwbbbbb.", ".bbbbwwbbbb.", ".bbwbbbbbb..", ".bwbbbbbb...", ".wwbbbbb....", ".bbbbb......", "............"],
+    trophy: ["............", "..gggggggg..", ".gggwgggggg.", ".g.gwgggg.g.", ".g.gwgggg.g.", ".ggggggggg..", "...gggggg...", "....gggg....", ".....gg.....", ".....gg.....", "...oooooo...", "..oooooooo.."],
+    versus: ["............", ".ll......rr.", ".lll....rrr.", "..lll..rrr..", "...llgrrr...", "....lggr....", "....rggl....", "...rrrlll...", "..rrr..lll..", ".rrr....lll.", ".rr......ll.", "............"],
+    globe: ["............", "....llll....", "..llssllll..", ".lssssllssl.", ".lsssslssss.", "llssslllsssl", "lllssllllssl", ".lllssllssl.", ".lllssllsll.", "..llllllll..", "....llll....", "............"],
+    link: ["............", ".......www..", "......w...w.", ".....w....w.", "....w.g...w.", "...w.g.g.w..", "..w.g.g.w...", ".w...g.w....", ".w....w.....", ".w...w......", "..www.......", "............"],
+    whistle: ["............", ".........gg.", "........g..g", "..ooooooog.g", ".oooooooog..", "oooookkooo..", "oookkkkoo...", "oookkkkoo...", "oooookkoo...", ".ooooooo....", "..ooooo.....", "............"],
+    calendar: ["............", "..w......w..", ".rwrrrrrrwr.", ".rrrrrrrrrr.", ".wwwwwwwwww.", ".wdwdwdwdww.", ".wwwwwwwwww.", ".wdwdwggwww.", ".wwwwwggwww.", ".wdwdwdwdww.", ".wwwwwwwwww.", "............"],
+    star: [".....gg.....", ".....gg.....", "....gggg....", "....gwgg....", "ggggwggggggg", ".gggwgggggg.", "..gggggggg..", "...gggggg...", "...gggggg...", "..ggg..ggg..", "..gg....gg..", "............"],
+    helmet: ["............", "...rrrrr....", "..rrwrrrrr..", ".rrwrrrrrrr.", ".rrrrrrrrrr.", ".rrrrrrkkkk.", ".rrrkrrwwwww", ".rrrrrrw..w.", "..rrrrwwwww.", "...rrr.w.w..", ".......www..", "............"],
+    book: ["............", ".wwww..wwww.", ".wddww.wddw.", ".wwwwwwwwww.", ".wddwwwwddw.", ".wwwwwwwwww.", ".wddwwwwddw.", ".wwwwwwwwww.", ".oooowwoooo.", ".....oo.....", "............", "............"],
+    lens: ["............", "...gggg.....", "..glllwg....", ".glllllwg...", ".gllllllg...", ".gllllllg...", ".glllllg....", "..gllllgg...", "...gggg.bb..", ".........bb.", "..........bb", "............"],
+    pencil: ["............", ".........rr.", "........grrr", ".......gggr.", "......gggg..", ".....gggg...", "....gggg....", "...gggg.....", "..wggg......", "..wwg.......", ".kww........", "............"],
+    gear: ["............", ".....ww.....", "..w.wwww.w..", "..wwwwwwww..", "...ww..ww...", ".www....www.", ".www....www.", "...ww..ww...", "..wwwwwwww..", "..w.wwww.w..", ".....ww.....", "............"],
+    grid: ["............", ".gggg..llll.", ".gwgg..lwll.", ".gggg..llll.", ".gggg..llll.", "............", "............", ".ssss..rrrr.", ".swss..rwrr.", ".ssss..rrrr.", ".ssss..rrrr.", "............"],
+  };
+  function uiIcon(name, x, y, s) {
+    const m = ICONS[name]; if (!m) return;
+    cx.drawImage(uiBake("icon:" + name, 12, 12, (g) => m.forEach((r, j) => {
+      for (let i = 0; i < r.length; i++) if (r[i] !== ".") { g.fillStyle = ICON_PAL[r[i]]; g.fillRect(i, j, 1, 1); }
+    })), Math.round(x), Math.round(y), s, s);
+  }
+  // hashes for baked scenery: same picture every load
+  const uiHash = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
+  // the front door: a stadium at dusk with a volcano smoking behind it
+  function uiScene() {
+    cx.drawImage(uiBake("scene", W, H, (g) => {
+      const sky = ["#1a1446", "#2e1a5a", "#4b2168", "#742c70", "#a33a6a", "#cf5257", "#ec7845", "#fba34a", "#ffc861"];
+      const bh = 38;
+      sky.forEach((c, i) => {
+        g.fillStyle = c; g.fillRect(0, i * bh, W, bh + 1);
+        if (i) for (let x = 0; x < W; x += 8) { g.fillRect(x, i * bh - 4, 4, 4); g.fillRect(x + 4, i * bh - 12, 4, 4); }
+      });
+      for (let i = 0; i < 46; i++) { g.fillStyle = "rgba(255,255,255,.65)"; g.fillRect((uiHash(i) * W) & ~1, (uiHash(i + 90) * 130) & ~1, 2, 2); }
+      const sx = 724, sy = 292;
+      for (let y = -84; y < 40; y += 4) {
+        const hw = Math.floor(Math.sqrt(84 * 84 - y * y) / 4) * 4;
+        g.fillStyle = y < -30 ? "#fff0b0" : "#ffe07a"; g.fillRect(sx - hw, sy + y, hw * 2, 4);
+      }
+      // volcano, lava running down it, and its smoke
+      for (let i = 0; i < 44; i++) {
+        const y = 132 + i * 4, hw = 24 + Math.floor(i * 1.15) * 4;
+        g.fillStyle = "#3a1c48"; g.fillRect(560 - hw, y, hw * 2, 4);
+        g.fillStyle = "#54285a"; g.fillRect(560 + 8, y, hw - 8, 4);
+      }
+      g.fillStyle = "#ff7a2e"; g.fillRect(536, 132, 48, 6); g.fillRect(548, 138, 10, 34); g.fillRect(570, 138, 8, 52); g.fillRect(552, 170, 6, 26);
+      g.fillStyle = "#ffd23f"; g.fillRect(540, 132, 40, 3); g.fillRect(551, 138, 4, 22);
+      for (let i = 0; i < 9; i++) { const r = 14 + i * 5; chunk(556 - r / 2 + i * 13, 112 - i * 12, r + 14, r * .7 + 6, "rgba(90,50,100,.75)", g); }
+      // jungle, then the bowl
+      g.fillStyle = "#2a1838";
+      for (let x = 0; x < W; x += 12) { const h2 = 16 + ((uiHash(x) * 34) & ~3); g.fillRect(x, 304 - h2, 12, h2 + 8); }
+      for (const [tx, dir] of [[70, 1], [880, -1]]) {
+        g.fillStyle = "#170f28"; g.fillRect(tx - 5, 150, 10, 170); g.fillRect(tx - 44, 118, 88, 40);
+        g.fillStyle = "#fff6cf"; for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) g.fillRect(tx - 38 + i * 20, 123 + j * 16, 14, 11);
+        g.fillStyle = "rgba(255,246,207,.07)"; for (let i = 0; i < 8; i++) g.fillRect(tx + (dir > 0 ? 0 : -(60 + i * 26)), 158 + i * 22, 60 + i * 26, 22);
+      }
+      g.fillStyle = "#1c1230"; g.fillRect(0, 306, W, 58);
+      const fans = ["#e23b2e", "#ffd23f", "#f4f6f1", "#4db4ff", "#7ddb3c", "#e8842c", "#8f6bd0"];
+      for (let r = 0; r < 5; r++) for (let x = (r % 2) * 5; x < W; x += 10) {
+        g.fillStyle = fans[(uiHash(r * 211 + x) * 7) | 0]; g.fillRect(x, 311 + r * 10, 6, 6);
+        g.fillStyle = "#0f0a1c"; g.fillRect(x, 317 + r * 10, 6, 3);
+      }
+      g.fillStyle = "#0b1f16"; g.fillRect(0, 362, W, 18); g.fillStyle = "#ffd23f"; g.fillRect(0, 362, W, 3);
+      // turf, mown in bands that widen toward you
+      let y = 380, i = 0;
+      while (y < H) { const h2 = 9 + i * 5; g.fillStyle = i % 2 ? "#2f8f45" : "#277d3b"; g.fillRect(0, y, W, h2); y += h2; i++; }
+      g.fillStyle = "rgba(255,255,255,.5)"; g.fillRect(0, 384, W, 3);
+      for (let k = -7; k <= 7; k++) for (let y2 = 388; y2 < H; y2 += 4) {
+        g.fillStyle = "rgba(255,255,255,.28)"; g.fillRect(Math.round((W / 2 + k * (70 + (y2 - 388) * .62)) / 4) * 4, y2, 4, 4);
+      }
+    }), 0, 0);
+    // camera flashes in the crowd
+    const ft = Math.floor(performance.now() / 140);
+    for (let i = 0; i < 6; i++) { cx.fillStyle = "#fff"; cx.fillRect(uiHash(ft + i * 17) * W | 0, 310 + (uiHash(ft * 3 + i) * 44 | 0), 4, 4); }
+  }
+  function uiTurf() {
+    cx.drawImage(uiBake("turf", W, H, (g) => {
+      for (let i = 0; i < 10; i++) { g.fillStyle = i % 2 ? "#1f6a3a" : "#1a5d32"; g.fillRect(i * 96, 0, 96, H); }
+      g.fillStyle = "rgba(255,255,255,.13)";
+      for (let i = 0; i <= 10; i++) g.fillRect(i * 96 - 1, 0, 3, H);
+      for (let x = 0; x < W; x += 19) for (const y of [190, 380]) g.fillRect(x, y, 3, 9);
+      for (let i = 0; i < 700; i++) { g.fillStyle = i % 2 ? "rgba(0,0,0,.10)" : "rgba(255,255,255,.05)"; g.fillRect((uiHash(i) * W) & ~1, (uiHash(i + 900) * H) & ~1, 4, 2); }
+      for (let i = 0; i < 8; i++) { g.fillStyle = "rgba(4,14,9,.08)"; g.fillRect(0, H - 20 * (i + 1), W, 20 * (i + 1)); }
+    }), 0, 0);
+  }
+  // header buttons: BACK everywhere, plus whatever the screen's main action is.
+  // One list draws them and hit-tests them, so a finger can do what a key does.
+  function uiHeaderBtns() {
+    const S = G.state, back = { label: "BACK", key: "escape", x: 14, w: 96 }, out = [];
+    if (S === "standings" || S === "upgrade" || S === "sznstats" || S === "allmodes" || S === "settings" || S === "qbs") out.push(back);
+    if (S === "tutorial") {
+      const last = (G.tut || 0) >= TUT_PAGES.length - 1;
+      out.push({ label: G.tutFirst ? "SKIP" : "BACK", key: "escape", x: 14, w: 96 }, { label: last ? "DONE" : "NEXT", key: "enter", x: W - 134, w: 120, hot: true });
+      if (G.tut) out.push({ label: "PREV", key: "arrowleft", x: W - 238, w: 96 });
+    }
+    if (S === "scout" && G.scout) out.push(back, { label: G.scout.posFilter, key: "f", x: W - 134, w: 120, hot: true });
+    if (S === "editor") out.push(back, { label: "CLEAR", key: "x", x: W - 226, w: 100 }, { label: "SAVE", key: "enter", x: W - 118, w: 104, hot: true });
+    if (S === "select" && !(onlinePick() && Net.teamSent)) out.push(back, { label: onlinePick() ? "LOCK IN" : G.selStep === 0 && G.selectFor === "exh" ? "NEXT" : G.selStep === 1 ? "KICK OFF" : "START", key: "enter", x: W - 154, w: 140, hot: true });
+    if (S === "career_create") out.push(back, { label: "NEXT", key: "enter", x: W - 134, w: 120, hot: true });
+    for (const b of out) { b.y = 10; b.h = 38; }
+    return out;
+  }
+  function uiHeaderTap() {
+    const b = uiHeaderBtns().find((c) => mouse.x >= c.x && mouse.x <= c.x + c.w && mouse.y >= c.y && mouse.y <= c.y + c.h + 6);
+    if (!b) return false;
+    onKey(b.key); return true;
+  }
+  function uiPage(title, sub, ab) {
+    uiTurf();
+    const c = ab ? TEAMS[ab][1] : "#0d241a";
+    cx.fillStyle = c; cx.fillRect(0, 0, W, 60);
+    cx.fillStyle = "rgba(255,255,255,.10)"; cx.fillRect(0, 0, W, 4);
+    cx.fillStyle = ab ? TEAMS[ab][2] : UI.gold; cx.fillRect(0, 60, W, 5);
+    cx.fillStyle = "rgba(0,0,0,.35)"; cx.fillRect(0, 65, W, 5);
+    const btns = uiHeaderBtns();
+    const room = 2 * (W / 2 - Math.max(122, ...btns.map((b) => (b.x > W / 2 ? W - b.x : b.x + b.w) + 12)));
+    cx.textAlign = "center"; cx.fillStyle = ab ? onTeam(ab) : UI.gold;
+    fitText(title, W / 2, 39, room, 18, 9);
+    for (const b of btns) uiButton(b.x, b.y, b.w, b.h, { label: b.label, hot: b.hot, size: 9 });
+    if (sub) uiFoot(sub);
+  }
+  function uiFoot(txt) {
+    cx.fillStyle = "#08170f"; cx.fillRect(0, H - 26, W, 26);
+    cx.textAlign = "center"; cx.font = PF(8); cx.fillStyle = UI.sage;
+    fitText(txt, W / 2, H - 9, W - 40, 8, 7);
+  }
+  // o: {label, sub, icon, hot, color, size, subSize}
+  function uiButton(x, y, w, h, o) {
+    const d = h > 50 ? 6 : 4, lift = o.hot && h > 50 && Math.sin(performance.now() / 260) > 0 ? 2 : 0;
+    const face = o.hot ? UI.gold : o.color || "#1f6b45", ink = o.hot ? "#2a1a02" : UI.chalk;
+    chunk(x - 3, y - 3, w + 6, h + d + 6, UI.ink);
+    chunk(x, y + d, w, h, o.hot ? "#a8650f" : "#0f3a25");
+    y -= lift;
+    chunk(x, y, w, h, face);
+    cx.fillStyle = o.hot ? "#fff0a8" : "rgba(255,255,255,.22)"; cx.fillRect(x + 4, y, w - 8, 3);
+    let tx = x + w / 2, tw = w - 16;
+    if (o.icon) {
+      const s = Math.min(48, Math.floor((h - 16) / 12) * 12), pad = s + 14;
+      chunk(x + 8, y + (h - pad + 6) / 2, pad - 6, pad - 6, o.hot ? "#7a4708" : UI.lo);
+      uiIcon(o.icon, x + 12, y + (h - s) / 2, s);
+      tx = x + pad + 14; tw = w - pad - 24; cx.textAlign = "left";
+    } else cx.textAlign = "center";
+    const sz = o.size || 10, ss = o.subSize || 8;
+    cx.fillStyle = ink;
+    if (o.sub) {
+      const lines = withFont(PF(ss), () => wrapLines(o.sub, tw, 2)), lh = ss + 5;
+      const tot = sz + 8 + lines.length * lh - 5, y0 = y + (h - tot) / 2;
+      fitText(o.label, tx, y0 + sz + 1, tw, sz, 8);
+      cx.font = PF(ss); cx.fillStyle = o.hot ? "#5a3a06" : "#cfe3d5";
+      lines.forEach((l, i) => cx.fillText(l, tx, y0 + sz + 9 + ss + i * lh));
+    } else fitText(o.label, tx, y + h / 2 + sz / 2 + 1, tw, sz, 7);
+  }
+  // text with a hard pixel shadow, for headlines on scenery
+  function uiShout(txt, x, y, c, off) {
+    cx.fillStyle = UI.ink; cx.fillText(txt, x + (off || 3), y + (off || 3));
+    cx.fillStyle = c; cx.fillText(txt, x, y);
+  }
+  function uiLogo(x, y, size) {
+    cx.font = PF(size); cx.textAlign = "center";
+    const d = Math.max(4, Math.round(size / 9));
+    cx.strokeStyle = UI.ink; cx.lineWidth = 9; cx.lineJoin = "miter";
+    for (let i = 0; i <= d; i += d) cx.strokeText("DINO BOWL", x, y + i);
+    cx.fillStyle = "#c2410f"; for (let i = d; i > 0; i -= 2) cx.fillText("DINO BOWL", x, y + i);
+    cx.fillStyle = "#fff3b8"; cx.fillText("DINO BOWL", x, y - 2);
+    cx.fillStyle = UI.gold; cx.fillText("DINO BOWL", x, y);
+  }
+  // a big dinosaur standing on (x, footY); one cached sheet per team + species
+  function uiDino(species, ab, x, footY, size, o) {
+    o = o || {};
+    G.uiSheets = G.uiSheets || {};
+    const t = TEAMS[ab], key = species + ":" + ab;
+    const spr = G.uiSheets[key] = G.uiSheets[key] || DinoSprites.buildSpeciesSprites(species, t[1], t[2]);
+    if (!spr) return;
+    const n = species === "quetz" ? 2 : spr.R.length, u = size / 16;
+    const f = o.still ? 0 : Math.floor(performance.now() / (o.ms || 190)) % n;
+    // the art leaves blank rows under some feet; stand him on the ground anyway
+    if (spr.foot === undefined) {
+      spr.foot = 0;
+      for (let i = 0; i < n; i++) spr.mask.R[i].rows.forEach((r, y) => { if (r.length) spr.foot = Math.max(spr.foot, y + 1); });
+    }
+    const drop = size * (1 - spr.foot / spr.h);
+    cx.fillStyle = "rgba(0,0,0,.28)";
+    cx.fillRect(Math.round(x - size * .36), Math.round(footY - u * .8), Math.round(size * .72), Math.round(u));
+    cx.fillRect(Math.round(x - size * .26), Math.round(footY + u * .2), Math.round(size * .52), Math.round(u * .5));
+    cx.drawImage((o.left ? spr.L : spr.R)[f], Math.round(x - size / 2), Math.round(footY - size + drop), size, size);
+  }
+  const starSpecies = (ab) => APEX_SPECIES[APEX_ROLE[ab] || "QB"] || "trex";
+  // the team-coloured name plate used under a hero dinosaur
+  function uiPlate(ab, x, y, w, h, sub) {
+    chunk(x - 3, y - 3, w + 6, h + 6, UI.ink); chunk(x, y, w, h, TEAMS[ab][1]);
+    cx.fillStyle = TEAMS[ab][2]; cx.fillRect(x + 4, y + h - 5, w - 8, 5);
+    cx.textAlign = "center"; cx.fillStyle = onTeam(ab);
+    fitText(TEAMS[ab][0].toUpperCase(), x + w / 2, y + (sub ? 19 : h / 2 + 4), w - 16, 12, 8);
+    if (sub) { cx.font = PF(8); fitText(sub, x + w / 2, y + 34, w - 12, 8, 7); }
+  }
+  function uiBar(x, y, w, h, v, c) {
+    cx.fillStyle = UI.ink; cx.fillRect(x - 2, y - 2, w + 4, h + 4);
+    cx.fillStyle = "#1a3a2b"; cx.fillRect(x, y, w, h);
+    cx.fillStyle = c || UI.green; cx.fillRect(x, y, Math.round(w * clamp(v, 0, 1)), h);
+    cx.fillStyle = "rgba(255,255,255,.25)"; cx.fillRect(x, y, Math.round(w * clamp(v, 0, 1)), 2);
+  }
+  const ovrBar = (o) => (o - 55) / 44;
+  // two teams on the front door: yours and the next opponent, or a passing show
+  function uiMatchup() {
+    const z = loadSeason();
+    if (z && TEAMS[z.team]) {
+      const nx = z.phase === "regular" ? z.schedule && z.schedule[z.week - 1] && z.schedule[z.week - 1].opp : z.playoffs && z.playoffs.curOpp;
+      return { a: z.team, b: nx && nx !== z.team ? nx : null, tag: z.phase === "regular" ? "WEEK " + z.week : z.phase === "playoffs" ? "PLAYOFFS" : "SEASON OVER" };
+    }
+    const PAIRS = [["KC", "BUF"], ["DAL", "PHI"], ["GB", "CHI"], ["SF", "SEA"], ["CIN", "BAL"], ["LV", "DEN"], ["MIA", "NYJ"], ["DET", "MIN"]];
+    const p = PAIRS[Math.floor(performance.now() / 6000) % PAIRS.length];
+    return { a: p[0], b: p[1], tag: null };
+  }
   function drawTitle() {
     // the cold open owns the first BOOT_LEN seconds of the title state
     if ((G.bootT || 0) < BOOT_LEN) { drawBoot(); return; }
-    // scrolling field backdrop
-    G.camX = (G.camX + 0.6) % (FIELD_LEN - W);
-    drawField();
-    cx.fillStyle = "rgba(5,12,8,.72)"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center";
-    cx.font = PF(58); cx.fillStyle = "#2a6e37";
-    cx.fillText("DINO BOWL", W / 2 + 4, 178);
-    cx.fillStyle = "#ffd23f"; cx.fillText("DINO BOWL", W / 2, 172);
-    cx.font = PF(13); cx.fillStyle = "#f4f6f1";
-    cx.fillText("8-BIT FOOTBALL · " + (G.season || "") + " ROSTERS (LIVE DATA) · 100% DINOSAURS", W / 2, 216);
-    if (G.sheets.A === undefined && G.rosters) {
-      const s = DinoSprites.buildTeamSprites("#e31837", "#ffb81c");
-      const s2 = DinoSprites.buildTeamSprites("#00338d", "#c60c30");
-      G.sheets.A = s; G.sheets.B = s2;
-    }
-    if (G.sheets.A) {
-      const t = performance.now() / 200 | 0;
-      cx.drawImage(G.sheets.A.trex.R[t % 2], W / 2 - 150, 260, 96, 96);
-      cx.drawImage(G.sheets.B.veloci.L[t % 2], W / 2 + 60, 260, 96, 96);
-    }
-    cx.font = PF(15); cx.fillStyle = Math.sin(performance.now() / 300) > 0 ? "#ffd23f" : "#8a6";
-    cx.fillText("PRESS ENTER TO START", W / 2, 420);
-    cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText("H = CONTROLS  ·  M = MUTE  ·  G = MEET THE HERD", W / 2, 456);
-    cx.fillText("D = DIFFICULTY: " + diff().name + "   ·   ALL-TIME " + G.record.w + "-" + G.record.l + (G.record.t ? "-" + G.record.t : ""), W / 2, 478);
-    if (G.msg) { cx.fillStyle = "#ff7a6b"; cx.fillText(G.msg, W / 2, 502); }
-    cx.textAlign = "right"; cx.font = PF(7); cx.fillStyle = "rgba(157,176,164,.7)";
-    cx.fillText("V" + BUILD, W - 14, H - 10);
-    cx.textAlign = "center";
+    ensureSheets();
+    uiScene();
+    const m = uiMatchup();
+    uiDino(starSpecies(m.a), m.a, 150, 506, 208, { ms: 150 });
+    if (m.b) uiDino(starSpecies(m.b), m.b, W - 150, 506, 208, { left: true, ms: 150 });
+    uiLogo(W / 2, 150, 76);
+    cx.font = PF(12); cx.textAlign = "center";
+    uiShout("THE PREHISTORIC FOOTBALL LEAGUE", W / 2, 196, UI.chalk, 2);
+    uiButton(W / 2 - 170, 398, 340, 60, { label: G.touch ? "TAP TO START" : "PRESS ENTER", hot: true, size: 18 });
+    if (G.msg) { cx.font = PF(9); cx.textAlign = "center"; uiShout(G.msg, W / 2, 490, "#ff9a8a", 2); }
+    uiFoot("H = CONTROLS  ·  M = MUTE  ·  G = MEET THE HERD  ·  D = " + diff().name + "  ·  ALL-TIME " + recStr(G.record) + "  ·  V" + BUILD);
     if (G.gallery) drawGallery();
+  }
+  // screens that show a whole herd need one before any game has built it
+  function ensureSheets() {
+    if (G.sheets.A) return;
+    G.sheets.A = DinoSprites.buildTeamSprites("#e31837", "#ffb81c");
+    G.sheets.B = DinoSprites.buildTeamSprites("#00338d", "#c60c30");
+  }
+  function drawIntro() {
+    uiTurf();
+    const t = G.intro ? G.intro.t : 0;
+    const half = 3.2;
+    if (t < half) drawIntroSide(G.my, G.sheets.A, t, false);
+    else drawIntroSide(G.opp, G.sheets.B, t - half, true);
+    uiFoot("TAP / ENTER TO SKIP");
+  }
+  function drawPregame() {
+    uiTurf();
+    const rA = roster(G.my), rB = roster(G.opp);
+    // ---- the two teams, each on its own colour, face to face
+    const side = (ab, r, left) => {
+      const t = TEAMS[ab], x = left ? 0 : W / 2;
+      cx.fillStyle = t[1]; cx.fillRect(x, 30, W / 2, 186);
+      cx.fillStyle = "rgba(0,0,0,.22)"; cx.fillRect(x, 168, W / 2, 48);
+      cx.fillStyle = t[2]; cx.fillRect(x, 210, W / 2, 6);
+      const dx = left ? 100 : W - 100;
+      uiDino(starSpecies(ab), ab, dx, 200, 144, { left: !left });
+      if (RAMP_FEAT[ab]) {
+        const spr = G.uiSheets[starSpecies(ab) + ":" + ab], n = starSpecies(ab) === "quetz" ? 2 : spr.R.length;
+        const f = Math.floor(performance.now() / 190) % n;
+        cx.save();
+        if (!left) { cx.translate(2 * dx, 0); cx.scale(-1, 1); }
+        drawQBFeature(RAMP_FEAT[ab], dx - 72, 56 + 144 * (1 - spr.foot / spr.h) + frameBobDy(spr, "R", f) * (144 / spr.h), 144);
+        cx.restore();
+      }
+      const tx = left ? 304 : W - 304;
+      cx.textAlign = "center"; cx.fillStyle = onTeam(ab);
+      fitText(t[0].toUpperCase(), tx, 92, 230, 24, 13);
+      cx.font = PF(8); cx.fillText((G.homeAbbr === ab ? "HOME" : "AWAY") + "  ·  " + divisionOf(ab), tx, 114);
+      cx.font = PF(26); cx.fillText(String(r.ovr), tx, 156);
+      uiBar(tx - 80, 184, 160, 10, ovrBar(r.ovr), UI.gold);
+    };
+    side(G.my, rA, true); side(G.opp, rB, false);
+    chunk(W / 2 - 37, 90, 74, 60, UI.ink); chunk(W / 2 - 33, 94, 66, 52, UI.gold);
+    cx.textAlign = "center"; cx.font = PF(20); cx.fillStyle = "#2a1a02"; cx.fillText("VS", W / 2, 131);
+    cx.fillStyle = "#08170f"; cx.fillRect(0, 0, W, 30);
+    cx.font = PF(10); cx.fillStyle = UI.gold;
+    cx.fillText("GAMEDAY  ·  " + (G.weather.month || "SEP") + "  ·  " + (G.stadium.dome ? "DOME" : (G.stadium.time || "day").toUpperCase()) +
+      "  ·  " + G.weather.type + (G.weather.temp != null ? "  ·  " + G.weather.temp + "°F" : ""), W / 2, 20);
+    // ---- the tale of the tape: position in the middle, a man either side
+    panel(262, 230, 436, 232);
+    const get = (r, pos, n) => r.offense.filter((p) => p.role === pos)[n];
+    const ov = (p, role) => p ? playerOvr({ role, spd: p.spd, hands: p.hands, agi: p.agi, arm: p.arm, acc: p.acc }) : 0;
+    [["QB", "QB", 0], ["RB", "RB", 0], ["WR", "WR1", 0], ["WR", "WR2", 1], ["TE", "TE", 0], ["DL", null, 0]].forEach(([pos, role, n], i) => {
+      const y = 240 + i * 37, a = role ? get(rA, pos, n) : rA.defense[0], b = role ? get(rB, pos, n) : rB.defense[0];
+      if (i % 2) { cx.fillStyle = UI.lo; cx.fillRect(268, y - 2, 424, 35); }
+      const oa = role ? ov(a, role) : 0, ob = role ? ov(b, role) : 0;
+      cx.textAlign = "center"; cx.font = PF(9); cx.fillStyle = UI.green; cx.fillText(role ? pos : "DEF", W / 2, y + 20);
+      if (oa) { cx.font = PF(12); cx.fillStyle = oa >= ob ? UI.gold : UI.sage; cx.fillText(oa, 292, y + 21); }
+      if (ob) { cx.font = PF(12); cx.fillStyle = ob >= oa ? UI.gold : UI.sage; cx.fillText(ob, W - 292, y + 21); }
+      cx.fillStyle = UI.chalk;
+      if (a) { cx.textAlign = "left"; fitText(lastName(a.name).toUpperCase(), 320, y + 20, 132, 9, 7); }
+      if (b) { cx.textAlign = "right"; fitText(lastName(b.name).toUpperCase(), W - 320, y + 20, 132, 9, 7); }
+    });
+    // ---- each team's rampager
+    const ramp = (ab, x) => {
+      const info = RAMPAGERS[ab] || ["Apex Dino", "truck"], pk = PASSIVES[info[1]];
+      panel(x, 230, 230, 232);
+      cx.fillStyle = "#c2410f"; cx.fillRect(x + 4, 234, 222, 26);
+      cx.textAlign = "center"; cx.font = PF(9); cx.fillStyle = UI.chalk; cx.fillText("RAMPAGER  ·  " + (APEX_ROLE[ab] || "QB"), x + 115, 252);
+      uiIcon("star", x + 97, 272, 36);
+      cx.fillStyle = UI.chalk; fitText(info[0].toUpperCase(), x + 115, 334, 210, 11, 8);
+      cx.fillStyle = UI.gold; fitText(pk.label, x + 115, 358, 210, 10, 8);
+      cx.font = PF(8); cx.fillStyle = UI.sage;
+      wrapLines(pk.desc, 206, 4).forEach((l, i) => cx.fillText(l, x + 115, 386 + i * 16));
+    };
+    ramp(G.my, 18); ramp(G.opp, W - 248);
+    uiButton(W / 2 - 160, 480, 320, 42, { label: G.touch ? "TAP TO KICK OFF" : "ENTER = KICK OFF", hot: true, size: 13 });
+  }
+  function drawTutorial() {
+    const pg = TUT_PAGES[G.tut || 0], n = TUT_PAGES.length;
+    uiPage(pg[0], G.tutFirst ? "ENTER = NEXT  ·  ESC = SKIP (IT LIVES UNDER MORE MODES)" : "ARROWS TURN THE PAGE  ·  ESC = BACK");
+    panel(28, 92, 664, 404);
+    let fs = 10; while (fs > 8 && withFont(PF(fs), () => pg[1].some((l) => cx.measureText(l).width > 628))) fs--;
+    cx.font = PF(fs); cx.textAlign = "left";
+    const lh = Math.min(34, Math.floor(360 / pg[1].length));
+    pg[1].forEach((l, i) => { cx.fillStyle = UI.chalk; fitText(l, 48, 126 + i * lh, 628, fs, 7); });
+    // the coach
+    panel(712, 92, 220, 404);
+    cx.fillStyle = "#2a7d42"; cx.fillRect(718, 98, 208, 222); cx.fillStyle = "#23703a"; cx.fillRect(718, 250, 208, 70);
+    uiDino(["trex", "troodon", "allo", "carno", "spino", "quetz", "veloci", "stego", "trike"][(G.tut || 0) % 9], "GB", 822, 304, 176);
+    cx.textAlign = "center"; cx.font = PF(10); cx.fillStyle = UI.gold; cx.fillText("COACH REX", 822, 352);
+    cx.font = PF(20); cx.fillStyle = UI.chalk; cx.fillText((G.tut || 0) + 1 + "/" + n, 822, 402);
+    for (let i = 0; i < n; i++) { cx.fillStyle = i <= (G.tut || 0) ? UI.gold : "#2a5a43"; cx.fillRect(822 - n * 10 + i * 20 + 3, 424, 14, 10); }
+  }
+  const MENU_ICONS = {
+    "PLAY GAME": "ball", "PLAY SEASON": "trophy", "MORE MODES": "grid", "SETTINGS": "gear",
+    "EXHIBITION": "ball", "2-PLAYER VERSUS": "versus", "QUICK MATCH": "globe", "ONLINE (LINK)": "link", "PRACTICE": "whistle",
+    "CONTINUE SEASON": "trophy", "CONTINUE CAREER": "star", "NEW SEASON": "calendar", "NEW CAREER": "star",
+    "MEET THE QBS": "helmet", "TUTORIAL": "book", "SCOUTING": "lens", "PLAYBOOK LAB": "pencil",
+  };
+  // MORE MODES reads as three short lists, not a wall of cards
+  const MENU_GROUPS = [
+    ["PLAY NOW", ["EXHIBITION", "2-PLAYER VERSUS", "QUICK MATCH", "ONLINE (LINK)", "PRACTICE"]],
+    ["FRANCHISE", ["CONTINUE SEASON", "CONTINUE CAREER", "NEW SEASON", "NEW CAREER"]],
+    ["THE LEAGUE", ["MEET THE QBS", "TUTORIAL", "SCOUTING", "PLAYBOOK LAB", "SETTINGS"]],
+  ];
+  function menuCardRects() {
+    const opts = activeMenuOptions();
+    if (!menuIsGrid()) {
+      const R = [[40, 172, 424, 92], [40, 284, 424, 84], [40, 388, 204, 62], [260, 388, 204, 62]];
+      return opts.map((o, i) => ({ o, i, x: R[i][0], y: R[i][1], w: R[i][2], h: R[i][3], col: i === 3 ? 1 : 0 }));
+    }
+    const n = [0, 0, 0];
+    return opts.map((o, i) => {
+      const col = Math.max(0, MENU_GROUPS.findIndex((g) => g[1].includes(o[0])));
+      return { o, i, col, x: 24 + col * 308, y: 118 + n[col]++ * 78, w: 296, h: 64 };
+    });
+  }
+  function drawOnlineWait() {
+    uiScene();
+    const o = G.online || {}, searching = o.phase !== "found";
+    const dots = ".".repeat(1 + ((performance.now() / 400 | 0) % 3));
+    panel(W / 2 - 330, 60, 660, 190);
+    cx.textAlign = "center"; cx.font = PF(22); cx.fillStyle = UI.gold;
+    cx.fillText(searching ? "FINDING AN OPPONENT" : "OPPONENT FOUND!", W / 2, 122);
+    cx.font = PF(10); cx.fillStyle = UI.chalk;
+    cx.fillText(searching ? "Queuing you into the next player online" + dots
+      : (o.role === "host" ? "You're the host — pick the teams…" : "Matched! Waiting for the host to pick teams" + dots), W / 2, 166);
+    cx.font = PF(8); cx.fillStyle = UI.sage;
+    const secs = Math.max(0, Math.round((performance.now() - (o.since || performance.now())) / 1000));
+    if (searching) fitText("NEAREST RATING TO " + (o.rating || myRating()) + "  ·  REGION " + (o.region || myRegion()) + "  ·  " + secs + "s", W / 2, 208, 620, 8, 7);
+    else if (o.oppRating) cx.fillText("OPPONENT RATING " + o.oppRating + "  ·  YOURS " + (o.rating || myRating()), W / 2, 208);
+    uiDino("trex", "KC", searching ? 150 + (performance.now() / 9) % 660 : 330, 460, 160, { ms: 120 });
+    if (!searching) uiDino("carno", "BUF", 630, 460, 160, { left: true, ms: 120 });
+    if (searching) uiButton(W / 2 - 100, H - 58, 200, 40, { label: "CANCEL", size: 12, color: "#a5311f" });
+  }
+  function drawMenu() {
+    // a moving mouse picks the button under it; a still one leaves the keys alone
+    if (G._menuMx !== mouse.x || G._menuMy !== mouse.y) {
+      if (G._menuMx !== undefined) for (const r of menuCardRects()) if (mouse.x >= r.x && mouse.x <= r.x + r.w && mouse.y >= r.y && mouse.y <= r.y + r.h) G.menuIdx = r.i;
+      G._menuMx = mouse.x; G._menuMy = mouse.y;
+    }
+    const rects = menuCardRects();
+    if (!menuIsGrid()) {
+      uiScene();
+      const m = uiMatchup();
+      uiDino(starSpecies(m.a), m.a, m.b ? 612 : 716, 452, m.b ? 192 : 240, { ms: 170 });
+      if (m.b) uiDino(starSpecies(m.b), m.b, 838, 452, 192, { left: true, ms: 170 });
+      if (m.b) {
+        uiPlate(m.a, 516, 460, 188, 40); uiPlate(m.b, 744, 460, 188, 40);
+        cx.textAlign = "center"; cx.font = PF(13); uiShout("VS", 724, 486, UI.gold, 2);
+      } else uiPlate(m.a, 616, 460, 200, 40);
+      if (m.tag) { cx.textAlign = "center"; cx.font = PF(12); uiShout(m.tag, 724, 206, UI.chalk, 2); }
+      uiLogo(W / 2, 108, 68);
+      for (const r of rects) {
+        const big = r.i < 2;
+        uiButton(r.x, r.y, r.w, r.h, { label: r.o[0], sub: big ? r.o[1] : null, icon: MENU_ICONS[r.o[0]], hot: r.i === G.menuIdx, size: r.i === 0 ? 20 : big ? 17 : 10, subSize: 8, color: r.i === 1 ? "#1c5c9c" : null });
+      }
+      uiFoot((G.touch ? "TAP A BUTTON" : "ARROWS + ENTER, OR CLICK  ·  ESC = TITLE") + "  ·  ALL-TIME " + recStr(G.record));
+      return;
+    }
+    uiPage("GAME MODES", G.touch ? "TAP A MODE" : "ARROWS + ENTER, OR CLICK  ·  ESC = MAIN MENU");
+    MENU_GROUPS.forEach((g, i) => { cx.textAlign = "left"; cx.font = PF(11); uiShout(g[0], 26 + i * 308, 102, UI.gold, 2); });
+    const FACE = ["#1f6b45", "#1c5c9c", "#6a3b94"];
+    for (const r of rects) uiButton(r.x, r.y, r.w, r.h, { label: r.o[0], sub: r.o[1], icon: MENU_ICONS[r.o[0]], hot: r.i === G.menuIdx, size: 10, color: FACE[r.col] });
+    // under the franchise list: who you are building
+    const low = Math.max(...rects.filter((r) => r.col === 1).map((r) => r.y + r.h)) + 22, z = loadSeason();
+    const ab = z && TEAMS[z.team] ? z.team : "KC";
+    panel(332, low, 296, 494 - low);
+    cx.fillStyle = TEAMS[ab][1]; cx.fillRect(338, low + 6, 284, 482 - low);
+    cx.fillStyle = "rgba(0,0,0,.2)"; cx.fillRect(338, 452, 284, 36);
+    const ds = Math.min(144, Math.floor((470 - low) / 16) * 16);
+    uiDino(starSpecies(ab), ab, 414, 480, ds);
+    cx.textAlign = "center"; cx.fillStyle = onTeam(ab);
+    const mid = (low + 494) / 2;
+    if (z) {
+      fitText(TEAMS[ab][0].toUpperCase(), 550, mid - 8, 132, 12, 8);
+      cx.font = PF(18); cx.fillText(recStr(z.records[ab]), 550, mid + 24);
+    } else { cx.font = PF(10); wrapLines("BUILD A DYNASTY", 130, 2).forEach((l, i) => cx.fillText(l, 550, mid + i * 18)); }
+  }
+  function panel(x, y, w, h, title) {
+    chunk(x - 3, y - 3, w + 6, h + 9, UI.ink);
+    chunk(x, y, w, h, UI.panel);
+    cx.fillStyle = UI.edge; cx.fillRect(x + 4, y, w - 8, 2);
+    if (title) {
+      cx.fillStyle = UI.hi; cx.fillRect(x + 4, y + 2, w - 8, 22);
+      cx.textAlign = "left"; cx.font = PF(8); cx.fillStyle = UI.gold; cx.fillText(title, x + 12, y + 18);
+    }
+  }
+  function drawTeamBand(ab, rec, sub) {
+    const t = TEAMS[ab];
+    cx.fillStyle = t[1]; cx.fillRect(0, 0, W, 96);
+    cx.fillStyle = "rgba(255,255,255,.10)"; cx.fillRect(0, 0, W, 4);
+    cx.fillStyle = "rgba(0,0,0,.2)"; cx.fillRect(0, 74, W, 16);
+    cx.fillStyle = t[2]; cx.fillRect(0, 90, W, 6);
+    cx.fillStyle = "rgba(0,0,0,.35)"; cx.fillRect(0, 96, W, 5);
+    uiDino(starSpecies(ab), ab, 66, 88, 88);
+    cx.textAlign = "left"; cx.fillStyle = onTeam(ab);
+    fitText(t[0].toUpperCase(), 126, 48, 560, 26, 14);
+    if (sub) { cx.font = PF(9); cx.fillStyle = onTeam(ab); fitText(sub, 126, 70, 620, 9, 7); }
+    if (rec) { cx.textAlign = "right"; cx.font = PF(32); cx.fillStyle = onTeam(ab); cx.fillText(rec, W - 28, 62); }
+  }
+  function drawChips(chips) {
+    for (const c of chips) uiButton(c.x, c.y, c.w, c.h, { label: c.label, hot: c.hot || c.glow, size: c.hot ? 11 : 9 });
+  }
+  // two columns: how it plays, and how it sounds
+  function settingsRects() {
+    return SETTINGS_ROWS().map((row, i) => ({ i, row, x: i < 5 ? 24 : 492, y: 112 + (i < 5 ? i : i - 5) * 80, w: 444, h: 68 }));
+  }
+  function settingsClick() {
+    for (const r of settingsRects()) {
+      if (mouse.x >= r.x && mouse.x <= r.x + r.w && mouse.y >= r.y && mouse.y <= r.y + r.h) { G.setIdx = r.i; r.row[2](); sfx.juke(); return; }
+    }
+  }
+  function settingsKey(k) {
+    const rows = SETTINGS_ROWS(), n = parseInt(k, 10);
+    if (n >= 1 && n <= rows.length) { G.setIdx = n - 1; rows[n - 1][2](); sfx.juke(); return; }
+    const i = G.setIdx || 0;
+    if (k === "arrowdown" || k === "s") G.setIdx = (i + 1) % rows.length;
+    if (k === "arrowup" || k === "w") G.setIdx = (i + rows.length - 1) % rows.length;
+    if (k === "arrowleft" || k === "a" || k === "arrowright" || k === "d") G.setIdx = i < 5 ? Math.min(rows.length - 1, i + 5) : i - 5;
+    if (k === "enter" || k === " ") { rows[i][2](); sfx.juke(); }
+    if (k === "escape") G.state = "menu";
+  }
+  function drawSettings() {
+    uiPage("SETTINGS", G.touch ? "TAP A SETTING TO CHANGE IT" : "ARROWS + ENTER, 1-9, OR CLICK TO CHANGE  ·  ESC = BACK");
+    cx.textAlign = "left"; cx.font = PF(11); uiShout("GAMEPLAY", 26, 98, UI.gold, 2); uiShout("SOUND + SCREEN", 494, 98, UI.gold, 2);
+    for (const { i, row: [name, val], x, y, w, h } of settingsRects()) {
+      panel(x, y, w, h);
+      if (i === (G.setIdx || 0) && !G.touch) { cx.strokeStyle = UI.gold; cx.lineWidth = 3; cx.strokeRect(x + 2, y + 2, w - 4, h - 4); }
+      const cut = val.indexOf(" — "), head = cut < 0 ? val : val.slice(0, cut), desc = cut < 0 ? "" : val.slice(cut + 3);
+      const vol = / VOLUME$/.test(name), sw = !vol && /^(ON|OFF)$/.test(head), rx = x + w - 16;
+      const nw = w - (sw ? 108 : 176);
+      cx.textAlign = "left"; cx.fillStyle = UI.chalk; fitText(name, x + 16, y + (desc ? 28 : 40), nw, 11, 8);
+      if (desc) { cx.font = PF(8); cx.fillStyle = UI.sage; wrapLines(desc, nw, 2).forEach((l, j) => cx.fillText(l, x + 16, y + 44 + j * 12)); }
+      if (sw) {
+        const on = head === "ON";
+        chunk(rx - 68, y + 19, 68, 30, UI.ink); chunk(rx - 65, y + 22, 62, 24, on ? "#4fae2a" : "#40564a");
+        chunk(on ? rx - 29 : rx - 63, y + 21, 26, 26, UI.chalk);
+        cx.textAlign = "center"; cx.font = PF(7); cx.fillStyle = on ? "#0c2a06" : UI.chalk; cx.fillText(head, on ? rx - 47 : rx - 20, y + 38);
+      } else if (vol) {
+        const p = head === "OFF" ? 0 : parseInt(head, 10) / 100;
+        for (let b = 0; b < 8; b++) { const bh = 8 + b * 4; cx.fillStyle = p > 0 && b / 8 < p - .02 ? UI.green : "#2b4a3b"; cx.fillRect(rx - 158 + b * 12, y + 52 - bh, 8, bh); }
+        cx.textAlign = "right"; cx.font = PF(9); cx.fillStyle = UI.gold; cx.fillText(head, rx, y + 40);
+      } else {
+        chunk(rx - 128, y + 17, 128, 34, UI.lo);
+        cx.textAlign = "center"; cx.fillStyle = UI.gold; fitText(head, rx - 64, y + 40, 112, 11, 7);
+      }
+    }
+    panel(492, 432, 444, 68);
+    uiDino("trex", "KC", 536, 494, 56);
+    cx.textAlign = "left"; cx.font = PF(9); cx.fillStyle = UI.sage; cx.fillText("ALL-TIME RECORD", 580, 472);
+    cx.textAlign = "right"; cx.font = PF(16); cx.fillStyle = UI.gold; cx.fillText(recStr(G.record), 920, 476);
+  }
+  const SEL = { x: 36, y: 262, cw: 112, ch: 62, w: 104, h: 52 };
+  function teamCellAt(mx, my) {
+    for (let i = 0; i < 32; i++) {
+      const x = SEL.x + (i % 8) * SEL.cw, y = SEL.y + ((i / 8) | 0) * SEL.ch;
+      if (mx >= x && mx < x + SEL.w && my >= y && my < y + SEL.h) return i;
+    }
+    return -1;
+  }
+  function drawSelect() {
+    const step = G.selStep, sel = step === 0 ? G.selA : G.selB, ab = ABBRS[sel], ros = roster(ab), t = TEAMS[ab];
+    const cta = onlinePick() ? "LOCK IT IN" : step === 0 && G.selectFor === "exh" ? "PICK THE OPPONENT" : step === 1 ? "KICK OFF" : "START";
+    uiPage(step === 0 || onlinePick() ? "PICK YOUR TEAM" : "PICK YOUR OPPONENT",
+      onlinePick() && Net.teamSent ? "TEAM LOCKED — WAITING FOR THE OTHER PLAYER…"
+        : (G.touch ? "TAP THE SAME TEAM AGAIN = " : "ARROWS / CLICK  ·  ENTER = ") + cta);
+    const half = (a, r, x, w, left) => {
+      const c = TEAMS[a];
+      cx.fillStyle = c[1]; cx.fillRect(x, 70, w, 178);
+      cx.fillStyle = "rgba(0,0,0,.2)"; cx.fillRect(x, 206, w, 42);
+      cx.fillStyle = c[2]; cx.fillRect(x, 242, w, 6);
+      uiDino(starSpecies(a), a, left ? x + 104 : x + w - 104, 234, 160, { left: !left });
+    };
+    if (step === 1) {
+      const me = ABBRS[G.selA], rm = roster(me);
+      half(me, rm, 0, W / 2, true); half(ab, ros, W / 2, W / 2, false);
+      for (const [a, r, x] of [[me, rm, 310], [ab, ros, W - 310]]) {
+        cx.textAlign = "center"; cx.fillStyle = onTeam(a);
+        fitText(TEAMS[a][0].toUpperCase(), x, 116, 220, 20, 12);
+        cx.font = PF(28); cx.fillText(String(r.ovr), x, 166);
+        cx.font = PF(8); cx.fillText("OVERALL", x, 184);
+      }
+      chunk(W / 2 - 33, 102, 66, 54, UI.ink); chunk(W / 2 - 30, 105, 60, 48, UI.gold);
+      cx.font = PF(18); cx.fillStyle = "#2a1a02"; cx.fillText("VS", W / 2, 138);
+      const d = rm.ovr - ros.ovr;
+      chunk(W / 2 - 150, 208, 300, 26, UI.ink);
+      cx.font = PF(9); cx.fillStyle = UI.gold; cx.fillText(d >= 4 ? "YOU ARE THE FAVOURITE" : d <= -4 ? "UNDERDOG STORY" : "EVEN MATCH. EARN IT.", W / 2, 226);
+    } else {
+      half(ab, ros, 0, W, true);
+      cx.textAlign = "left"; cx.fillStyle = onTeam(ab);
+      fitText(t[0].toUpperCase(), 210, 122, 370, 30, 16);
+      cx.font = PF(9); cx.fillText(divisionOf(ab), 210, 146);
+      cx.font = PF(26); cx.fillText(String(ros.ovr), 210, 194);
+      cx.font = PF(8); cx.fillText("OVERALL", 274, 178);
+      uiBar(276, 184, 200, 10, ovrBar(ros.ovr), UI.gold);
+      panel(600, 80, 336, 152);
+      const one = (r) => ros.offense.find((p) => p.role === r), kick = ros.kicker;
+      [["QB", one("QB")], ["RB", one("RB")], ["WR", one("WR") || one("WR1")], ["K", kick]].forEach(([pos, pl], i) => {
+        if (!pl) return;
+        const y = 104 + i * 35, s = pl.stats || {};
+        if (i % 2) { cx.fillStyle = UI.lo; cx.fillRect(606, y - 16, 324, 35); }
+        cx.textAlign = "left"; cx.font = PF(9); cx.fillStyle = UI.green; cx.fillText(pos, 616, y + 6);
+        cx.fillStyle = UI.chalk; fitText(lastName(pl.name).toUpperCase(), 652, y, 268, 9, 7);
+        cx.fillStyle = UI.gold;
+        fitText(pos === "QB" ? (QB_ID[ab] ? QB_ID[ab][0] : "THE STARTER") : pos === "K" ? "LEG " + pl.leg
+          : pos === "RB" && s.rushing_yards != null ? s.rushing_yards + " RUSH YDS" : pos === "WR" && s.receiving_yards != null ? s.receiving_yards + " REC YDS" : "OVR " + playerOvr(pl), 652, y + 14, 268, 8, 7);
+      });
+    }
+    G.qbSheetBudget = QB_SHEETS_PER_FRAME;
+    const other = step === 1 ? G.selA : -1;
+    for (let i = 0; i < 32; i++) {
+      const a = ABBRS[i], c = TEAMS[a], x = SEL.x + (i % 8) * SEL.cw, y = SEL.y + ((i / 8) | 0) * SEL.ch, on = i === sel;
+      chunk(x - (on ? 5 : 3), y - (on ? 5 : 3), SEL.w + (on ? 10 : 6), SEL.h + (on ? 10 : 6), on ? UI.gold : UI.ink);
+      chunk(x, y, SEL.w, SEL.h, c[1]);
+      cx.fillStyle = c[2]; cx.fillRect(x + 4, y + SEL.h - 6, SEL.w - 8, 6);
+      const sh = qbSheet(a);
+      if (sh && sh.troodon) cx.drawImage(sh.troodon.R[on ? Math.floor(performance.now() / 160) % sh.troodon.R.length : 0], x + 4, y + 4, 44, 44);
+      cx.textAlign = "center"; cx.fillStyle = onTeam(a); cx.font = PF(13); cx.fillText(a, x + 74, y + (i === other ? 24 : 30));
+      if (i === other) { cx.font = PF(7); cx.fillText("YOU", x + 74, y + 38); }
+    }
   }
 
   // player overall from ratings (offense) or spd/tkl (defense)
@@ -13054,7 +13558,7 @@
     cx.fillStyle = team[1]; cx.fillRect(0, 96, W, 118);
     cx.fillStyle = shade(team[1], -22); cx.fillRect(0, 196, W, 18);
     const slide = Math.min(1, t * 2.2);
-    cx.font = PF(30); cx.textAlign = "center"; cx.fillStyle = team[2];
+    cx.font = PF(30); cx.textAlign = "center"; cx.fillStyle = onTeam(ab);
     cx.fillText(team[0].toUpperCase(), W / 2 + (1 - slide) * (flip ? -520 : 520), 172);
     // the two headliners run in
     const qb = roster(ab).offense.find((p2) => p2.role === "QB") || { name: "Dino" };
@@ -13088,6 +13592,7 @@
         frameBobDy(sheet[spec], dk, fi % dirSet.length) * (88 / sheet[spec].h));
     }
     // names + nicknames
+    chunk(W / 2 - 380, 366, 760, 84, UI.ink); chunk(W / 2 - 376, 370, 752, 76, UI.panel);
     const a2 = clamp((t - 0.5) * 2, 0, 1);
     cx.save(); cx.globalAlpha = a2;
     cx.font = PF(13); cx.fillStyle = "#f4f6f1";
@@ -13095,123 +13600,6 @@
     cx.font = PF(11); cx.fillStyle = "#ff5533";
     cx.fillText("\u2605 " + rampInfo[0].toUpperCase() + "  ·  " + (PASSIVES[rampInfo[1]] || PASSIVES.truck).label, W / 2, 428);
     cx.restore();
-  }
-  function drawIntro() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    const t = G.intro ? G.intro.t : 0;
-    const half = 3.2;
-    if (t < half) drawIntroSide(G.my, G.sheets.A, t, false);
-    else drawIntroSide(G.opp, G.sheets.B, t - half, true);
-    cx.font = PF(8); cx.textAlign = "center"; cx.fillStyle = "#9db0a4";
-    cx.fillText("TAP / ENTER TO SKIP", W / 2, H - 18);
-  }
-  function drawPregame() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    // header
-    const tA = TEAMS[G.my], tB = TEAMS[G.opp];
-    const rA = roster(G.my), rB = roster(G.opp);
-    // every block lives in a PANEL — floating text read as unfinished
-    // (owner play-test 2026-08-07: "stuff is outside of boxes")
-    const panel = (px, py, pw, ph) => {
-      cx.fillStyle = "rgba(13,37,25,.88)"; cx.fillRect(px, py, pw, ph);
-      cx.strokeStyle = "#1d4030"; cx.lineWidth = 2; cx.strokeRect(px, py, pw, ph);
-    };
-    panel(W / 2 - 250, 8, 500, 26);   // gameday strip
-    cx.textAlign = "center"; cx.font = PF(11); cx.fillStyle = "#9db0a4";
-    cx.fillText("● GAMEDAY · " + (G.weather.month || "SEP") + " · " + (G.stadium.dome ? "DOME" : (G.stadium.time || "day").toUpperCase()) +
-      " · " + G.weather.type + " · " + (G.weather.temp != null ? G.weather.temp + "°F" : "") + " ●", W / 2, 26);
-    panel(28, 42, 340, 44); panel(W - 368, 42, 340, 44);   // team nameplates
-    cx.font = PF(20);
-    cx.fillStyle = hudColor(G.my); cx.textAlign = "left"; cx.fillText(tA[0].toUpperCase(), 40, 70);
-    cx.fillStyle = hudColor(G.opp); cx.textAlign = "right"; cx.fillText(tB[0].toUpperCase(), W - 40, 70);
-    cx.textAlign = "center"; cx.font = PF(10); cx.fillStyle = "#f4f6f1";
-    cx.fillText("OVR " + rA.ovr, 320, 70); cx.fillText("OVR " + rB.ovr, W - 320, 70);
-    cx.font = PF(22); cx.fillStyle = "#ffd23f"; cx.fillText("VS", W / 2, 70);
-    panel(28, 94, 340, 200); panel(W - 368, 94, 340, 200);  // starter columns
-
-    // starter columns
-    const roles = ["QB", "RB", "WR1", "WR2", "TE"];
-    const slot = (r, i) => r.offense.filter((p) => p.role === (i.startsWith("WR") ? "WR" : i))[i === "WR2" ? 1 : 0];
-    function drawCol(ros, abbr, x0, align) {
-      cx.textAlign = align;
-      let y = 118;
-      const picks = [["QB", "QB"], ["RB", "RB"], ["WR", "WR1"], ["WR", "WR2"], ["TE", "TE"]];
-      const seen = {};
-      for (const [pos, role] of picks) {
-        const list = ros.offense.filter((p) => p.role === pos);
-        const idx = seen[pos] || 0; seen[pos] = idx + 1;
-        const p = list[idx]; if (!p) continue;
-        const pr = { role, spd: p.spd, hands: p.hands, agi: p.agi, arm: p.arm, acc: p.acc };
-        const ov = playerOvr(pr);
-        cx.font = PF(9); cx.fillStyle = "#69be28"; cx.fillText(pos, x0, y);
-        // TEXT BOX: the name sits 44px in from the column edge and the OVR
-        // number 250px in, so there are 198px between them. 13 characters at
-        // PF(9) was 117px of that -- the cut was never needed.
-        cx.fillStyle = "#f4f6f1";
-        fitText(lastName(p.name).toUpperCase(), x0 + (align === "left" ? 44 : -44), y, 198, 9, 8);
-        cx.fillStyle = "#9db0a4"; cx.fillText(ov, x0 + (align === "left" ? 250 : -250), y);
-        y += 30;
-      }
-      // key defender
-      const dl = ros.defense[0];
-      if (dl) {
-        cx.font = PF(9); cx.fillStyle = "#69be28"; cx.fillText(dl.pos, x0, y);
-        cx.fillStyle = "#f4f6f1";
-        fitText(lastName(dl.name).toUpperCase(), x0 + (align === "left" ? 44 : -44), y, 198, 9, 8);
-      }
-    }
-    drawCol(rA, G.my, 40, "left");
-    drawCol(rB, G.opp, W - 40, "right");
-
-    // rampager showcase (center)
-    const showRamp = (abbr, cx0, side) => {
-      const info = RAMPAGERS[abbr] || ["Apex Dino", "truck"];
-      const pk = PASSIVES[info[1]];
-      const sheet = side === "A" ? G.sheets.A : G.sheets.B;
-      const pos = APEX_ROLE[abbr] || "QB";
-      const spec = { QB: "troodon", RB: "carno", WR1: "veloci", TE: "deino", EDGE: "allo", DL: "stego", LB: "spino", CB: "deinony", S: "quetz" }[pos] || "trex";
-      if (sheet && sheet[spec]) {
-        const t = performance.now() / 200 | 0;
-        const fi2 = t % sheet[spec].R.length;
-        cx.drawImage(sheet[spec].R[fi2], cx0 - 32, 325, 64, 64);
-        // the signature feature rides the animated frame's pixels
-        if (RAMP_FEAT[abbr]) drawQBFeature(RAMP_FEAT[abbr], cx0 - 32,
-          325 + frameBobDy(sheet[spec], "R", fi2) * (64 / sheet[spec].h), 64);
-      }
-      cx.textAlign = "center"; cx.font = PF(8); cx.fillStyle = "#ff5533"; cx.fillText("★ RAMPAGER · " + pos, cx0, 319);
-      // TEXT BOX: half of the 520px showcase card, centred on cx0. The
-      // 16-character cut turned CHRISTIAN GONZALEZ into CHRISTIAN GONZAL for
-      // no reason at all -- 18 characters is 180px in 240px of room.
-      cx.fillStyle = "#fff"; fitText(info[0].toUpperCase(), cx0, 401, 240, 10, 8);
-      cx.font = PF(9); cx.fillStyle = "#ffd23f"; cx.fillText(pk.label, cx0, 420);
-    };
-    // 2.0 (owner): this card's top edge was drawn at y=285, nine pixels INTO
-    // the starter columns above it (they end at 294). It sits at 304 now, a
-    // clean 10px below them, and everything inside moved down with it.
-    cx.fillStyle = "rgba(255,85,51,.08)"; cx.fillRect(W / 2 - 260, 304, 520, 150);
-    cx.strokeStyle = "#ff5533"; cx.strokeRect(W / 2 - 260, 304, 520, 150);
-    showRamp(G.my, W / 2 - 150, "A");
-    showRamp(G.opp, W / 2 + 150, "B");
-    // passive descriptions — WRAPPED inside each half of the card. Unwrapped
-    // text bled through the borders (owner play-test 2026-08-07).
-    const wrapText = (text, cxp, y0, maxW, maxLines) => {
-      const words = String(text).split(/\s+/);
-      let line = "", lines = [];
-      for (const w2 of words) {
-        const tryLine = line ? line + " " + w2 : w2;
-        if (cx.measureText(tryLine).width > maxW && line) { lines.push(line); line = w2; }
-        else line = tryLine;
-      }
-      if (line) lines.push(line);
-      if (lines.length > maxLines) { lines = lines.slice(0, maxLines); lines[maxLines - 1] += "…"; }
-      lines.forEach((l, i) => cx.fillText(l, cxp, y0 + i * 11));
-    };
-    cx.textAlign = "center"; cx.font = PF(7); cx.fillStyle = "#9db0a4";
-    wrapText((PASSIVES[(RAMPAGERS[G.my] || [0, "truck"])[1]]).desc, W / 2 - 132, 433, 226, 2);
-    wrapText((PASSIVES[(RAMPAGERS[G.opp] || [0, "truck"])[1]]).desc, W / 2 + 132, 433, 226, 2);
-
-    cx.font = PF(13); cx.fillStyle = Math.sin(performance.now() / 300) > 0 ? "#ffd23f" : "#8a6";
-    cx.fillText("PRESS ENTER / TAP TO KICK OFF", W / 2, H - 34);
   }
 
   // ---------------------------------------------------- MEET THE QBS gallery
@@ -13308,9 +13696,7 @@
     return G.qbSheets[abbr];
   }
   function drawQBs() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center"; cx.font = PF(14); cx.fillStyle = "#ffd23f";
-    cx.fillText("MEET THE QBS — 32 TROODONS OF THE LEAGUE", W / 2, 32);
+    uiPage("MEET THE QBS", "A = ARM   C = ACCURACY   S = SPEED");
     const t = performance.now() / 220 | 0;
     G.qbSheetBudget = QB_SHEETS_PER_FRAME;
     // the 32 starters are resolved ONCE per visit, not 32 roster() calls (each
@@ -13320,8 +13706,9 @@
       const ab = ABBRS[i];
       const qb = G.qbCards[i];
       const [tag, feat] = QB_ID[ab] || ["THE STARTER", "headband"];
-      const gx = 22 + (i % 8) * 118, gy = 52 + ((i / 8) | 0) * 118;
-      cx.fillStyle = "rgba(255,255,255,.03)"; cx.fillRect(gx, gy, 108, 108);
+      const gx = 20 + (i % 8) * 116, gy = 76 + ((i / 8) | 0) * 109;
+      chunk(gx - 2, gy - 2, 112, 104, UI.ink); chunk(gx, gy, 108, 100, UI.panel);
+      cx.fillStyle = TEAMS[ab][1]; cx.fillRect(gx + 4, gy + 2, 100, 52); cx.fillStyle = TEAMS[ab][2]; cx.fillRect(gx + 4, gy + 52, 100, 3);
       const sheet = qbSheet(ab);
       const spr = sheet && sheet.troodon;
       const size = feat === "small" ? 36 : 44;                    // Bryce-sized
@@ -13330,19 +13717,17 @@
         cx.drawImage(spr.R[t % 2], sx2, sy2, size, size);
         if (feat !== "small") drawQBFeature(feat, gx + 32, gy + 8, 44);
       }
-      cx.font = PF(7); cx.fillStyle = hudColor(ab); cx.textAlign = "center";
+      cx.font = PF(7); cx.fillStyle = UI.chalk; cx.textAlign = "center";
       // TEXT BOX: a 108px card with 4px of pad. "FASTEST QB ALIVE" is 112px
       // at PF(7) and hung 2px past the card on both sides; the 9-character cut
       // on the name was tuned to 105px, i.e. 1.5px of margin. Both are fitted
       // now, which also lets the name keep the rest of its letters.
-      fitText(ab + " · " + lastName(qb.name).toUpperCase(), gx + 54, gy + 64, 100, 7, 6);
+      fitText(ab + " · " + lastName(qb.name).toUpperCase(), gx + 54, gy + 68, 100, 7, 6);
       cx.fillStyle = "#ffd23f";
-      fitText(tag, gx + 54, gy + 78, 100, 7, 6);
+      fitText(tag, gx + 54, gy + 80, 100, 7, 6);
       cx.fillStyle = "#9db0a4";
-      cx.fillText("A" + Math.round(qb.arm) + " C" + Math.round(qb.acc) + " S" + Math.round(qb.spd), gx + 54, gy + 92);
+      cx.fillText("A" + Math.round(qb.arm) + " C" + Math.round(qb.acc) + " S" + Math.round(qb.spd), gx + 54, gy + 93);
     }
-    cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText("A=ARM C=ACCURACY S=SPEED  ·  ESC / TAP TO GO BACK", W / 2, H - 12);
   }
 
   // ------------------------------------------------------------- tutorial
@@ -13412,7 +13797,7 @@
       "HB DIVE/SWEEP .. handoff up the middle / around the edge.",
       "SWEEP PASS ..... FAKE the sweep, blockers sneak out, RB throws!",
       "PLAY ACTION idea: run first so they crowd the line, then bomb."]],
-    ["PLAYBOOK GLOSSARY — DEFENSE (for non-football people)", [
+    ["PLAYBOOK GLOSSARY — DEFENSE", [
       "MAN ............ every defender shadows one receiver, like tag.",
       "ZONE ........... defenders guard AREAS of grass instead.",
       "COVER 2/3/4 .... the number = how many defenders split the DEEP",
@@ -13493,24 +13878,26 @@
     scoutKey(mouse.y > H / 2 ? "arrowdown" : "arrowup");
   }
   function drawScouting() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center"; cx.font = PF(13); cx.fillStyle = "#ffd23f";
-    cx.fillText("SCOUTING — EVERY DINO IN THE LEAGUE", W / 2, 40);
-    cx.font = PF(8); cx.fillStyle = "#9db0a4";
-    cx.fillText("◀▶ / TAP HEADER = SORT · F = FILTER (" + G.scout.posFilter + ") · ▲▼ SCROLL · ESC BACK", W / 2, 62);
-    if (!G.scoutData) { cx.fillText("scouting the league…", W / 2, 200); return; }
+    uiPage("SCOUTING REPORT", G.touch ? "TAP A COLUMN TO SORT  ·  TAP HIGH OR LOW TO SCROLL" : "LEFT / RIGHT = SORT  ·  F = POSITION  ·  UP / DOWN = SCROLL  ·  ESC = BACK");
+    panel(40, 78, 880, 418);
+    cx.fillStyle = UI.hi; cx.fillRect(44, 80, 872, 20);
+    cx.textAlign = "center"; cx.font = PF(9); cx.fillStyle = UI.chalk;
+    if (!G.scoutData) { cx.fillText("scouting the league…", W / 2, 240); return; }
     const L = scoutList();
     cx.textAlign = "left"; cx.font = PF(8);
-    cx.fillStyle = "#69be28";
+    cx.fillStyle = UI.gold;
     cx.fillText("PLAYER", 70, 92); cx.fillText("TM", 300, 92); cx.fillText("POS", 352, 92);
     cx.textAlign = "center";
     SCOUT_COLS.forEach((c, i) => {
-      cx.fillStyle = c[0] === G.scout.sort ? "#ffd23f" : "#69be28";
+      cx.fillStyle = c[0] === G.scout.sort ? UI.gold : UI.sage;
       cx.fillText(c[1] + (c[0] === G.scout.sort ? "▼" : ""), 410 + i * 74, 92);
     });
     for (let i = 0; i < 14; i++) {
       const p2 = L[G.scout.top + i]; if (!p2) break;
-      const y = 116 + i * 26;
+      const y = 120 + i * 27;
+      if (i % 2) { cx.fillStyle = UI.lo; cx.fillRect(44, y - 17, 872, 27); }
+      cx.fillStyle = TEAMS[p2.team] ? TEAMS[p2.team][1] : UI.lo; cx.fillRect(50, y - 13, 12, 18);
+      if (TEAMS[p2.team]) { cx.fillStyle = TEAMS[p2.team][2]; cx.fillRect(50, y + 1, 12, 4); }
       cx.textAlign = "left"; cx.fillStyle = "#f4f6f1";
       // TEXT BOX: the PLAYER column runs x=70 to the TM column at x=300.
       fitText((G.scout.top + i + 1) + ". " + lastName(p2.name).toUpperCase(), 70, y, 222, 8, 7);
@@ -13582,15 +13969,13 @@
     };
   }
   function drawEditor() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.fillStyle = "#155229"; cx.fillRect(120, 90, 780, 370);
+    uiPage("PLAYBOOK LAB", "UP / DOWN OR CLICK = RECEIVER  ·  CLICK THE GRASS = ADD A STEP (3 MAX)  ·  ENTER = SAVE  ·  X = CLEAR");
+    chunk(112, 82, 796, 390, UI.ink);
+    cx.fillStyle = "#277d3b"; cx.fillRect(120, 90, 780, 370);
     cx.strokeStyle = "rgba(244,246,241,.4)";
     for (let i = 0; i < 8; i++) { cx.beginPath(); cx.moveTo(180 + i * 90, 90); cx.lineTo(180 + i * 90, 460); cx.stroke(); }
-    cx.fillStyle = "rgba(60,120,255,.7)"; cx.fillRect(218, 90, 3, 370);   // the line of scrimmage
-    cx.textAlign = "center"; cx.font = PF(13); cx.fillStyle = "#ffd23f";
-    cx.fillText("PLAYBOOK LAB — DRAW \"MY PLAY\"", W / 2, 40);
-    cx.font = PF(8); cx.fillStyle = "#9db0a4";
-    cx.fillText("▲▼ PICK A RECEIVER · CLICK THE GRASS = ADD WAYPOINT (3 MAX) · X = CLEAR · ENTER = SAVE · ESC", W / 2, 62);
+    cx.fillStyle = "#4db4ff"; cx.fillRect(218, 90, 3, 370);   // the line of scrimmage
+    cx.textAlign = "center";
     for (let i = 0; i < ED_SLOTS.length; i++) {
       const sl = ED_SLOTS[i], st = editorStart(sl), sel = i === G.ed.slot;
       cx.strokeStyle = sel ? "#ffd23f" : "rgba(255,210,63,.4)"; cx.lineWidth = 2;
@@ -13599,9 +13984,9 @@
       for (const q2 of G.ed.routes[sl]) cx.lineTo(q2[0], q2[1]);
       cx.stroke(); cx.setLineDash([]);
       for (const q2 of G.ed.routes[sl]) { cx.fillStyle = "#ffd23f"; cx.fillRect(q2[0] - 3, q2[1] - 3, 6, 6); }
-      cx.fillStyle = sel ? "#ffd23f" : "#69be28";
-      cx.beginPath(); cx.arc(st[0], st[1], sel ? 10 : 7, 0, Math.PI * 2); cx.fill();
-      cx.font = PF(7); cx.fillStyle = "#0a1f14"; cx.fillText(sl, st[0], st[1] + 3);
+      chunk(st[0] - 13, st[1] - 13, 26, 26, UI.ink); chunk(st[0] - 11, st[1] - 11, 22, 22, sel ? UI.gold : UI.chalk);
+      cx.textAlign = "right"; cx.font = PF(9); uiShout(sl, st[0] - 18, st[1] + 5, sel ? UI.gold : UI.chalk, 2);
+      cx.textAlign = "center";
     }
   }
 
@@ -13659,131 +14044,32 @@
   }
   function dictTeamAdd(p2) { const c = JSON.parse(JSON.stringify(p2)); delete c.fromTeam; return c; }
   function drawOffseason() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center"; cx.font = PF(14); cx.fillStyle = "#ffd23f";
     const o = G.off;
-    cx.fillText(o.step === 0 ? "THE DINO DRAFT — PICK ONE ROOKIE" : "FREE AGENCY — SIGN ONE STAR", W / 2, 60);
+    uiPage(o.step === 0 ? "THE DINO DRAFT" : "FREE AGENCY", "1-3 / TAP TO CHOOSE");
+    cx.textAlign = "center"; cx.font = PF(12); uiShout(o.step === 0 ? "PICK ONE ROOKIE" : "SIGN ONE STAR", W / 2, 116, UI.chalk, 2);
     const list = o.step === 0 ? o.picks : o.fas;
     for (let i = 0; i < list.length; i++) {
       const p2 = list[i], x0 = 90 + i * 270;
-      cx.fillStyle = "#0d2519"; cx.fillRect(x0, 150, 250, 270);
-      cx.strokeStyle = "#1d4030"; cx.strokeRect(x0, 150, 250, 270);
-      cx.font = PF(9); cx.fillStyle = "#ffd23f";
-      cx.fillText("[" + (i + 1) + "] " + lastName(p2.name).toUpperCase(), x0 + 125, 190);
-      cx.font = PF(8); cx.fillStyle = "#f4f6f1";
-      cx.fillText(p2.pos + (p2.fromTeam ? " · from " + p2.fromTeam : " · ROOKIE"), x0 + 125, 216);
-      cx.fillStyle = "#9db0a4";
-      cx.fillText("SPD " + p2.spd + "  HND " + (p2.hands || 70), x0 + 125, 250);
-      cx.fillText("STR " + (p2.str || 70) + "  JMP " + (p2.jump || 70), x0 + 125, 274);
+      const my = G.szn.team;
+      panel(x0, 150, 250, 270);
+      cx.fillStyle = TEAMS[my][1]; cx.fillRect(x0 + 4, 154, 242, 118);
+      cx.fillStyle = TEAMS[my][2]; cx.fillRect(x0 + 4, 268, 242, 4);
+      uiDino({ QB: "troodon", RB: "carno", WR: "veloci", TE: "deino", LB: "spino", CB: "deinony", S: "quetz" }[p2.pos || p2.role] || "allo", my, x0 + 125, 264, 104);
+      cx.textAlign = "center"; cx.fillStyle = UI.gold;
+      fitText((i + 1) + ". " + lastName(p2.name).toUpperCase(), x0 + 125, 296, 230, 11, 8);
+      cx.font = PF(8); cx.fillStyle = UI.chalk;
+      cx.fillText(p2.pos + (p2.fromTeam ? " · from " + p2.fromTeam : " · ROOKIE"), x0 + 125, 314);
+      [["SPD", p2.spd], ["HND", p2.hands || 70], ["STR", p2.str || 70], ["JMP", p2.jump || 70]].forEach(([l, v], j) => {
+        const y = 338 + j * 20;
+        cx.font = PF(8); cx.textAlign = "left"; cx.fillStyle = UI.sage; cx.fillText(l, x0 + 16, y);
+        uiBar(x0 + 54, y - 8, 140, 8, (v - 40) / 59);
+        cx.textAlign = "right"; cx.fillStyle = UI.chalk; cx.fillText(String(v), x0 + 234, y);
+      });
     }
-    cx.font = PF(8); cx.fillStyle = "#9db0a4";
-    cx.fillText("1-3 / TAP TO CHOOSE", W / 2, H - 40);
   }
 
-  function drawTutorial() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    const pg = TUT_PAGES[G.tut || 0];
-    cx.textAlign = "center"; cx.font = PF(13); cx.fillStyle = "#ffd23f";
-    cx.fillText(pg[0], W / 2, 54);
-    cx.font = PF(8); cx.textAlign = "left"; cx.fillStyle = "#f4f6f1";
-    pg[1].forEach((l, i) => cx.fillText(l, 90, 100 + i * 24));
-    cx.textAlign = "center"; cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText("◀ ▶ PAGE " + ((G.tut || 0) + 1) + "/" + TUT_PAGES.length + (G.tutFirst ? " · ENTER = NEXT · ESC = SKIP (it lives under TUTORIAL)" : " · ESC = BACK"), W / 2, H - 24);
-  }
 
   // menu card layout: 3 columns of chunky arcade cards with dino mascots
-  const MENU_ICONS = {
-    "EXHIBITION": ["trex", "🏈"], "2-PLAYER VERSUS": ["carno", "🤜🤛"],
-    "QUICK MATCH": ["quetz", "🌐"], "ONLINE (LINK)": ["quetz", "🔗"],
-    "PRACTICE": ["troodon", "🏋"], "CONTINUE SEASON": ["spino", "📅"], "CONTINUE CAREER": ["veloci", "⭐"],
-    "NEW SEASON": ["spino", "📅"], "NEW CAREER": ["veloci", "⭐"], "MEET THE QBS": ["troodon", "🎓"],
-    "TUTORIAL": ["pachy", "📖"], "SCOUTING": ["deinony", "🔎"], "PLAYBOOK LAB": ["deino", "✏"],
-    "SETTINGS": ["stego", "⚙"],
-    "PLAY GAME": ["trex", "🏈"], "PLAY SEASON": ["spino", "📅"], "MORE MODES": ["carno", "🦖"],
-  };
-  function menuCardRects() {
-    const opts = activeMenuOptions();
-    const { cols, cw, chh, gapx, gapy } = menuGrid();
-    const rows = Math.ceil(opts.length / cols);
-    const x0 = (W - (cols * cw + (cols - 1) * gapx)) / 2;
-    const y0 = Math.max(96, (H - 40 - rows * (chh + gapy)) / 2 + 40);
-    return opts.map((o, i) => ({
-      x: x0 + (i % cols) * (cw + gapx), y: y0 + ((i / cols) | 0) * (chh + gapy), w: cw, h: chh, o, i,
-    }));
-  }
-  function drawOnlineWait() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center";
-    const o = G.online || {};
-    const searching = o.phase !== "found";
-    const dots = ".".repeat(1 + ((performance.now() / 400 | 0) % 3));
-    cx.font = PF(22); cx.fillStyle = "#ffd23f";
-    cx.fillText(searching ? "FINDING AN OPPONENT" : "OPPONENT FOUND!", W / 2, 190);
-    cx.font = PF(11); cx.fillStyle = "#f4f6f1";
-    const sub = searching ? "Queuing you into the next player online" + dots
-      : (o.role === "host" ? "You're the host — pick the teams…" : "Matched! Waiting for the host to pick teams" + dots);
-    cx.fillText(sub, W / 2, 232);
-    cx.font = PF(8); cx.fillStyle = "#9db0a4";
-    const secs = Math.max(0, Math.round((performance.now() - (o.since || performance.now())) / 1000));
-    if (searching) fitText("NEAREST RATING TO " + (o.rating || myRating()) + "  ·  REGION " + (o.region || myRegion()) + "  ·  " + secs + "S" + (secs >= 20 ? "  ·  ANYONE ONLINE WILL DO NOW" : ""), W / 2, 258, 880, 8, 7);
-    else if (o.oppRating) cx.fillText("OPPONENT RATING " + o.oppRating + "  ·  YOURS " + (o.rating || myRating()), W / 2, 258);
-    // a little spinning dino to show it's alive
-    if (G.sheets.A && G.sheets.A.quetz) {
-      const spr = G.sheets.A.quetz, t = performance.now() / 160 | 0;
-      cx.save(); cx.translate(W / 2, 320);
-      cx.rotate(searching ? (performance.now() / 500) % (Math.PI * 2) : 0);
-      cx.drawImage(spr.R[t % 2], -spr.w, -spr.h, spr.w * 2, spr.h * 2);
-      cx.restore();
-    }
-    netStatus && 0;
-    cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText(searching ? "ESC / TAP = CANCEL" : "", W / 2, H - 56);
-    // a tappable cancel chip for mobile
-    if (searching) {
-      cx.fillStyle = "rgba(5,12,8,.8)"; cx.fillRect(W / 2 - 70, H - 46, 140, 30);
-      cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(W / 2 - 70, H - 46, 140, 30);
-      cx.font = PF(10); cx.fillStyle = "#ffd23f"; cx.fillText("CANCEL", W / 2, H - 26);
-    }
-  }
-  function drawMenu() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    // subtle field-stripe backdrop
-    for (let i = 0; i < 10; i++) { cx.fillStyle = i % 2 ? "rgba(255,255,255,.015)" : "transparent"; cx.fillRect(i * 96, 0, 96, H); }
-    cx.textAlign = "center";
-    cx.font = PF(26); cx.fillStyle = "#2a6e37"; cx.fillText("DINO BOWL", W / 2 + 3, 57);
-    cx.fillStyle = "#ffd23f"; cx.fillText("DINO BOWL", W / 2, 54);
-    const t = performance.now() / 220 | 0;
-    for (const r2 of menuCardRects()) {
-      const sel = r2.i === G.menuIdx;
-      const hov = mouse.x >= r2.x && mouse.x <= r2.x + r2.w && mouse.y >= r2.y && mouse.y <= r2.y + r2.h;
-      cx.fillStyle = sel ? "#14402a" : hov ? "#102e1f" : "#0d2519";
-      cx.fillRect(r2.x, r2.y, r2.w, r2.h);
-      cx.strokeStyle = sel ? "#ffd23f" : "#1d4030"; cx.lineWidth = sel ? 3 : 2;
-      cx.strokeRect(r2.x, r2.y, r2.w, r2.h);
-      // mascot sprite on the left of the card
-      const ic = MENU_ICONS[r2.o[0]] || ["trex", ""];
-      if (G.sheets.A && G.sheets.A[ic[0]]) {
-        cx.drawImage(G.sheets.A[ic[0]].R[sel ? t % 2 : 0], r2.x + 8, r2.y + r2.h / 2 - 22, 44, 44);
-      }
-      cx.textAlign = "left";
-      // TEXT BOX: the copy starts 60px in past the mascot and keeps a 12px
-      // right pad, so the title and the description have this much room. The
-      // description used to be cut at a hard 34 characters — which mangled the
-      // copy AND still overran the card by 14px, because 34 characters at
-      // PF(7) is 238px in 224px of space. Two wrapped lines hold every
-      // description in the game with every word intact.
-      const tw = r2.w - 60 - 12;
-      cx.fillStyle = sel ? "#ffd23f" : "#f4f6f1";
-      fitText(ic[1] + " " + r2.o[0], r2.x + 60, r2.y + 32, tw, sel ? 10 : 9, 7);
-      cx.font = PF(7); cx.fillStyle = "#9db0a4";
-      const sub = wrapLines(r2.o[1], tw, 2);
-      for (let li = 0; li < sub.length; li++) cx.fillText(sub[li], r2.x + 60, r2.y + 52 + li * 12);
-    }
-    cx.textAlign = "center"; cx.font = PF(8); cx.fillStyle = "#9db0a4";
-    cx.fillText(menuIsGrid()
-      ? "ARROWS + ENTER · TAP A CARD · ESC = MAIN MENU"
-      : "ARROWS + ENTER · TAP A CARD · ESC = TITLE", W / 2, H - 14);
-  }
 
   // ============================================== 2.0 · THE FRANCHISE HOME
   // WHAT WAS WEAK: the hub was six centred lines of text on a dark screen —
@@ -13834,23 +14120,7 @@
   // text that stays legible on top of ANY jersey colour
   const onTeam = (ab) => lum(TEAMS[ab][1]) > 150 ? "#0a1410" : "#f4f6f1";
   // a framed panel in the house style, with an optional eyebrow title
-  function panel(x, y, w, h, title) {
-    cx.fillStyle = "#0d2519"; cx.fillRect(x, y, w, h);
-    cx.strokeStyle = "#1d4030"; cx.lineWidth = 2; cx.strokeRect(x, y, w, h);
-    if (title) { cx.textAlign = "left"; cx.font = PF(7); cx.fillStyle = "#69be28"; cx.fillText(title, x + 10, y + 17); }
-  }
   // the team-colour header band shared by the season screens
-  function drawTeamBand(ab, rec, sub) {
-    const t = TEAMS[ab];
-    cx.fillStyle = t[1]; cx.fillRect(0, 0, W, 96);
-    cx.fillStyle = shade(t[1], -30); cx.fillRect(0, 88, W, 8);
-    cx.fillStyle = "rgba(0,0,0,.18)"; cx.fillRect(0, 0, W, 6);
-    drawMascot(ab, 34, 18, 64, true);
-    cx.textAlign = "left"; cx.font = PF(22); cx.fillStyle = hudColor(ab);
-    fitText(t[0].toUpperCase(), 116, 50, 560, 22, 14);
-    if (sub) { cx.font = PF(8); cx.fillStyle = onTeam(ab); fitText(sub, 116, 74, 620, 8, 7); }
-    if (rec) { cx.textAlign = "right"; cx.font = PF(26); cx.fillStyle = hudColor(ab); cx.fillText(rec, W - 40, 60); }
-  }
   // the hub's actions are TAPPABLE as well as keyed; one list drives both
   function hubChips() {
     const z = G.szn; if (!z) return [];
@@ -13858,7 +14128,7 @@
       : "PLAY " + ((z.playoffs && z.playoffs.roundNames[z.playoffs.round]) || "PLAYOFFS");
     const pts = z.trainPts || 0;
     const defs = [
-      { id: "play", label: "▶ " + play, key: "enter", w: 250, hot: true },
+      { id: "play", label: play, key: "enter", w: 250, hot: true },
       { id: "standings", label: "STANDINGS", key: "s", w: 150 },
       { id: "stats", label: "TEAM STATS", key: "t", w: 160 },
       { id: "train", label: "TRAIN · " + pts + " PTS", key: "u", w: 170, glow: pts > 0 },
@@ -13872,18 +14142,8 @@
   function hubChipAt(mx, my) {
     return hubChips().find((c) => mx >= c.x && mx <= c.x + c.w && my >= c.y && my <= c.y + c.h) || null;
   }
-  function drawChips(chips) {
-    for (const c of chips) {
-      const hot = c.hot || c.glow;
-      cx.fillStyle = c.hot ? "#14402a" : "#0d2519"; cx.fillRect(c.x, c.y, c.w, c.h);
-      cx.strokeStyle = c.hot ? (Math.sin(performance.now() / 300) > 0 ? "#ffd23f" : "#8a6") : c.glow ? "#ffd23f" : "#1d4030";
-      cx.lineWidth = 2; cx.strokeRect(c.x, c.y, c.w, c.h);
-      cx.textAlign = "center"; cx.font = PF(8); cx.fillStyle = hot ? "#ffd23f" : "#f4f6f1";
-      fitText(c.label, c.x + c.w / 2, c.y + 25, c.w - 16, 8, 7);
-    }
-  }
   function drawHub() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
+    uiTurf();
     const z = G.szn;
     if (!z) { G.state = "menu"; return; }
     const ab = z.team, t = TEAMS[ab];
@@ -13891,15 +14151,15 @@
     if (z.phase === "done") {
       drawTeamBand(ab, recStr(z.records[ab]), "SEASON COMPLETE  ·  " + ORD(dr.rank) + " IN THE " + dr.div);
       const champ = z.champion;
-      cx.textAlign = "center";
-      cx.font = PF(24); cx.fillStyle = "#ffd23f";
-      cx.fillText(champ === z.team ? "🏆 DINO BOWL CHAMPIONS!" : "SEASON OVER", W / 2, 190);
-      cx.font = PF(12); cx.fillStyle = "#f4f6f1";
-      cx.fillText(champ === z.team ? "The " + t[0] + " rule the Cretaceous." : TEAMS[champ][0].toUpperCase() + " win the DINO BOWL.", W / 2, 230);
-      drawMascot(champ && TEAMS[champ] ? champ : ab, W / 2 - 44, 250, 88, true);
+      panel(W / 2 - 340, 124, 680, G.career ? 330 : 262);
+      cx.textAlign = "center"; cx.fillStyle = UI.gold;
+      fitText(champ === z.team ? "DINO BOWL CHAMPIONS!" : "SEASON OVER", W / 2, 176, 640, 26, 14);
+      cx.fillStyle = "#f4f6f1";
+      fitText(champ === z.team ? "The " + t[0] + " rule the Cretaceous." : TEAMS[champ][0].toUpperCase() + " win the DINO BOWL.", W / 2, 210, 640, 11, 8);
+      const ch = champ && TEAMS[champ] ? champ : ab;
+      uiDino(starSpecies(ch), ch, W / 2, 354, 128); uiIcon("trophy", W / 2 - 190, 262, 72); uiIcon("trophy", W / 2 + 118, 262, 72);
       if (G.career) drawCareerSummary(380);
-      cx.font = PF(10); cx.fillStyle = "#ffd23f"; cx.textAlign = "center";
-      cx.fillText("ENTER = BACK TO MENU", W / 2, H - 40);
+      uiButton(W / 2 - 170, H - 64, 340, 42, { label: "ENTER = THE OFFSEASON", hot: true, size: 12 });
       return;
     }
     const verb = st ? (st.kind === "W" ? "WON" : st.kind === "L" ? "LOST" : "TIED") : "";
@@ -13913,7 +14173,8 @@
     else { oppAb = z.playoffs.curOpp || null; home = z.playoffs.seed <= 2; heading = z.playoffs.roundNames[z.playoffs.round] || "PLAYOFFS"; }
     panel(40, 112, 440, 168, "NEXT UP  ·  " + heading);
     if (oppAb) {
-      drawMascot(oppAb, 56, 150, 88, true, true);
+      cx.fillStyle = TEAMS[oppAb][1]; cx.fillRect(48, 142, 102, 128); cx.fillStyle = TEAMS[oppAb][2]; cx.fillRect(48, 264, 102, 6);
+      uiDino(starSpecies(oppAb), oppAb, 99, 256, 96, { left: true });
       cx.textAlign = "left"; cx.font = PF(14); cx.fillStyle = "#f4f6f1";
       fitText((home ? "VS " : "AT ") + TEAMS[oppAb][0].toUpperCase(), 160, 158, 306, 14, 9);
       cx.font = PF(8); cx.fillStyle = "#9db0a4";
@@ -13941,12 +14202,12 @@
     if (!z.staff) { z.staff = genStaff(); saveSeason(); }
     [["HC", z.staff.hc], ["OC", z.staff.oc], ["DC", z.staff.dc]].forEach(([role, s], i) => {
       cx.textAlign = "left"; cx.font = PF(8); cx.fillStyle = "#f4f6f1";
-      fitText(role + "  " + s.name.toUpperCase(), 512, 142 + i * 20, 270, 8, 7);
+      fitText(role + "  " + s.name.toUpperCase(), 512, 151 + i * 18, 270, 8, 7);
       cx.textAlign = "right"; cx.fillStyle = "#ffd23f";
-      cx.fillText("★".repeat(Math.max(0, Math.min(5, s.stars))), 904, 142 + i * 20);
+      for (let k2 = 0; k2 < Math.max(0, Math.min(5, s.stars)); k2++) uiIcon("star", 892 - k2 * 15, 141 + i * 18, 12);
     });
     const recent = z.results.slice(-5);
-    cx.textAlign = "left"; cx.font = PF(7); cx.fillStyle = "#69be28"; cx.fillText("RECENT FORM", 512, 214);
+    cx.textAlign = "left"; cx.font = PF(7); cx.fillStyle = UI.gold; cx.fillText("RECENT FORM", 512, 214);
     if (!recent.length) { cx.fillStyle = "#9db0a4"; cx.font = PF(8); cx.fillText("SEASON OPENER — NO GAMES YET", 512, 246); }
     recent.forEach((r2, i) => {
       const won = r2.my > r2.them, tie = r2.my === r2.them;
@@ -13966,12 +14227,12 @@
       const x = x0 + i * (cw + cg);
       const res = z.results.find((r2) => r2.week === i + 1);
       const cur = z.phase === "regular" && i + 1 === z.week;
-      cx.fillStyle = res ? (res.my > res.them ? "#1f5c33" : res.my < res.them ? "#5a2222" : "#3a3f2c") : cur ? "#14402a" : "#0a1f14";
+      cx.fillStyle = res ? (res.my > res.them ? "#1f5c33" : res.my < res.them ? "#5a2222" : "#3a3f2c") : cur ? UI.hi : UI.lo;
       cx.fillRect(x, y0, cw, 74);
       if (cur) { cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(x, y0, cw, 74); }
       cx.textAlign = "center"; cx.font = PF(7);
       cx.fillStyle = cur ? "#ffd23f" : "#9db0a4"; cx.fillText("WK" + (i + 1), x + cw / 2, y0 + 14);
-      cx.fillStyle = TEAMS[s.opp][1]; cx.fillRect(x + 8, y0 + 20, cw - 16, 8);
+      cx.fillStyle = TEAMS[s.opp][1]; cx.fillRect(x + 6, y0 + 19, cw - 12, 9); cx.fillStyle = TEAMS[s.opp][2]; cx.fillRect(x + 6, y0 + 26, cw - 12, 3);
       cx.fillStyle = "#f4f6f1"; cx.fillText((s.home ? "" : "@") + s.opp, x + cw / 2, y0 + 42);
       if (res) {
         cx.fillStyle = "#f4f6f1"; cx.fillText(res.my > res.them ? "W" : res.my < res.them ? "L" : "T", x + cw / 2, y0 + 56);
@@ -13987,7 +14248,7 @@
     if (G.career) {
       const pl = G.career;
       cx.textAlign = "center"; cx.font = PF(8); cx.fillStyle = "#ffd23f";
-      fitText("★ " + pl.name.toUpperCase() + " · " + pl.pos + " · LVL " + pl.level + "  ·  XP " + pl.xp + "/" + pl.level * 120 + "  ·  SPD " + pl.ratings.spd + " HND " + pl.ratings.hands + " STR " + pl.ratings.tkl, W / 2, 446, 860, 8, 7);
+      fitText(pl.name.toUpperCase() + " · " + pl.pos + " · LVL " + pl.level + "  ·  XP " + pl.xp + "/" + pl.level * 120 + "  ·  SPD " + pl.ratings.spd + " HND " + pl.ratings.hands + " STR " + pl.ratings.tkl, W / 2, 446, 860, 8, 7);
       cx.fillStyle = "#0d2519"; cx.fillRect(W / 2 - 150, 454, 300, 8);
       cx.fillStyle = "#69be28"; cx.fillRect(W / 2 - 150, 454, Math.round(300 * clamp(pl.xp / (pl.level * 120), 0, 1)), 8);
     }
@@ -14050,14 +14311,13 @@
     sfx.firstdown();
   }
   function drawUpgrade() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center"; cx.font = PF(14); cx.fillStyle = "#ffd23f";
-    cx.fillText("🏋 TRAINING ROOM — " + (G.szn.trainPts || 0) + " POINTS", W / 2, 44);
-    cx.font = PF(8); cx.fillStyle = "#9db0a4";
-    cx.fillText("TAP A STAT TO SPEND A POINT (+1, MAX +" + TRAIN_CAP + "/SKILL/SEASON) · WINS EARN MORE", W / 2, 66);
+    uiPage("TRAINING ROOM", "TAP A STAT TO SPEND A POINT  ·  +1 EACH, MAX +" + TRAIN_CAP + " PER SKILL PER SEASON  ·  WINS EARN MORE", G.szn.team);
+    chunk(W - 166, 11, 150, 38, UI.ink); chunk(W - 163, 14, 144, 32, UI.gold);
+    cx.textAlign = "center"; cx.fillStyle = "#2a1a02"; fitText((G.szn.trainPts || 0) + " POINTS", W - 91, 35, 130, 11, 8);
     const rows = G.upRows || [];
     rows.forEach((p2, i) => {
       const y = 118 + i * 44;
+      panel(24, y - 21, 912, 36);
       cx.textAlign = "left"; cx.font = PF(9);
       cx.fillStyle = "#69be28"; cx.fillText((p2.role || p2.pos || "").padEnd(3), 40, y);
       // TEXT BOX: x=96 up to the OVR readout at x=290.
@@ -14067,18 +14327,13 @@
       trainCols(p2).forEach(([f2, label], j2) => {
         const x = 400 + j2 * 106;
         const hov = mouse.x > x - 44 && mouse.x < x + 44 && mouse.y > y - 16 && mouse.y < y + 12;
-        cx.fillStyle = hov ? "#14402a" : "#0d2519";
-        cx.fillRect(x - 44, y - 16, 88, 28);
-        cx.strokeStyle = hov ? "#ffd23f" : "#1d4030"; cx.lineWidth = 2;
-        cx.strokeRect(x - 44, y - 16, 88, 28);
+        chunk(x - 46, y - 17, 92, 28, hov ? UI.gold : UI.edge); chunk(x - 44, y - 15, 88, 24, UI.hi);
         cx.textAlign = "center"; cx.font = PF(7);
         cx.fillStyle = "#9db0a4"; cx.fillText(label, x - 22, y + 2);
         cx.fillStyle = boosts[f2] ? "#69be28" : "#f4f6f1";
         cx.fillText(String(p2[f2] != null ? p2[f2] : "—") + (boosts[f2] ? " ▲" : " +"), x + 18, y + 2);
       });
     });
-    cx.textAlign = "center"; cx.font = PF(9);
-    cx.fillStyle = "#ffd23f"; cx.fillText("TAP HERE / ESC = BACK TO THE HUB", W / 2, H - 24);
   }
   // ============================================== 2.0 · STANDINGS
   // WHAT WAS WEAK: eight columns of 7px monospace, no colour, and the only
@@ -14086,20 +14341,18 @@
   // rank, team colour, name, record and a games-back column, the leader
   // marked, your team framed, and a playoff-line footer for your conference.
   function drawStandings() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
     const z = G.szn, my = z.team;
-    cx.textAlign = "center"; cx.font = PF(14); cx.fillStyle = "#ffd23f";
-    cx.fillText("STANDINGS", W / 2, 40);
+    uiPage("STANDINGS", "ENTER / ESC = BACK TO THE HUB", my);
     const pw = 210, ph = 178, gapx = 15;
     let col = 0;
     for (const [div, teams] of Object.entries(DIVISIONS)) {
-      const x = 40 + (col % 4) * (pw + gapx), y = 60 + ((col / 4) | 0) * (ph + 14);
+      const x = 40 + (col % 4) * (pw + gapx), y = 84 + ((col / 4) | 0) * (ph + 14);
       panel(x, y, pw, ph, div);
       const sorted = teams.slice().sort((a, b) => (recPts(z.records[b]) - recPts(z.records[a])) || (z.records[a].l - z.records[b].l));
       const lead = recPts(z.records[sorted[0]]);
       sorted.forEach((tm, i) => {
-        const ry = y + 30 + i * 34;
-        if (tm === my) { cx.fillStyle = "#14402a"; cx.fillRect(x + 4, ry - 4, pw - 8, 30); cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(x + 4, ry - 4, pw - 8, 30); }
+        const ry = y + 30 + i * 36;
+        if (tm === my) { cx.fillStyle = UI.hi; cx.fillRect(x + 4, ry - 4, pw - 8, 30); cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(x + 4, ry - 4, pw - 8, 30); }
         cx.fillStyle = TEAMS[tm][1]; cx.fillRect(x + 12, ry, 10, 22);
         cx.fillStyle = TEAMS[tm][2]; cx.fillRect(x + 12, ry + 18, 10, 4);
         cx.textAlign = "left"; cx.font = PF(7); cx.fillStyle = "#9db0a4";
@@ -14110,7 +14363,7 @@
         cx.fillText(recStr(z.records[tm]), x + pw - 12, ry + 15);
         const gb = lead - recPts(z.records[tm]);
         cx.font = PF(7); cx.fillStyle = "#9db0a4";
-        cx.fillText(i === 0 ? "▲" : gb ? gb + " GB" : "TIED", x + pw - 12, ry + 27);
+        cx.fillText(i === 0 ? "LEADER" : gb ? gb + " GB" : "TIED", x + pw - 12, ry + 27);
       });
       col++;
     }
@@ -14123,20 +14376,17 @@
     cx.fillText(z.phase === "regular"
       ? (seed <= 7 ? "IN THE PLAYOFF PICTURE  ·  " + conf + " #" + seed + " OF 16  ·  TOP 7 GO" : "OUTSIDE THE PLAYOFF LINE  ·  " + conf + " #" + seed + " OF 16  ·  TOP 7 GO")
       : "PLAYOFFS  ·  " + conf + " #" + seed + " SEED", W / 2, H - 42);
-    cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText("ENTER / ESC = BACK TO THE HUB", W / 2, H - 20);
   }
   function drawSznStats() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center"; cx.font = PF(14); cx.fillStyle = "#ffd23f";
-    cx.fillText(TEAMS[G.szn.team][0].toUpperCase() + " SEASON STATS", W / 2, 46);
+    uiPage("SEASON STATS", "ENTER = BACK", G.szn.team);
     const rows = Object.values(G.szn.seasonStats || {})
       .map((s) => ({ s, v: s.passYds + s.rushYds + s.recYds + s.tkl * 4 + s.sacks * 10 }))
       .sort((a, b) => b.v - a.v).slice(0, 14);
+    if (rows.length) { panel(28, 84, 440, 414); panel(492, 84, 440, 414); }
     cx.font = PF(8); cx.textAlign = "left";
     rows.forEach((r2, i) => {
       const s = r2.s;
-      const x = i < 7 ? 80 : W / 2 + 40, y = 90 + (i % 7) * 56;
+      const x = i < 7 ? 48 : 512, y = 110 + (i % 7) * 56;
       cx.fillStyle = "#ffd23f";
       // TEXT BOX: the same 400px column the stat line below it uses.
       fitText((s.pos + "    ").slice(0, 4) + lastName(s.name) + "  (" + s.games + " gm)", x, y, 400, 8, 7);
@@ -14159,9 +14409,12 @@
       const sl = wrapLines(parts.join(" · ") || "—", 400, 2);
       for (let li = 0; li < sl.length; li++) cx.fillText(sl[li], x, y + 16 + li * 12);
     });
-    if (!rows.length) { cx.textAlign = "center"; cx.fillStyle = "#9db0a4"; cx.fillText("Play a game first!", W / 2, 200); }
-    cx.textAlign = "center"; cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText("ENTER = BACK", W / 2, H - 26);
+    if (!rows.length) {
+      panel(W / 2 - 240, 130, 480, 300);
+      uiDino(starSpecies(G.szn.team), G.szn.team, W / 2, 330, 160);
+      cx.textAlign = "center"; cx.font = PF(12); cx.fillStyle = UI.gold; cx.fillText("NO STATS YET", W / 2, 374);
+      cx.font = PF(9); cx.fillStyle = UI.sage; cx.fillText("Play a game first!", W / 2, 400);
+    }
   }
 
   // ============================================== 2.0 · PICK YOUR TEAM
@@ -14173,84 +14426,6 @@
   // the tile shows both team colours with text that is legible on any of
   // them, and two side panels sell the pick: the mascot with the team's OVR
   // on the left, the stars (or, on step two, the matchup) on the right.
-  function drawSelect() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center";
-    cx.font = PF(20); cx.fillStyle = "#ffd23f";
-    cx.fillText((G.selStep === 0 || onlinePick()) ? "PICK YOUR TEAM" : "PICK YOUR OPPONENT", W / 2, 60);
-    cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText(onlinePick()
-      ? (Net.teamSent ? "🌐 TEAM LOCKED — WAITING FOR THE OTHER PLAYER…" : "🌐 PICK YOUR OWN TEAM · ARROWS / CLICK · ENTER TO CONFIRM")
-      : "ARROWS / CLICK · ENTER TO CONFIRM", W / 2, 88);
-    const sel = G.selStep === 0 ? G.selA : G.selB;
-    const other = G.selStep === 1 ? G.selA : -1;
-    for (let i = 0; i < 32; i++) {
-      const ab = ABBRS[i], t = TEAMS[ab];
-      const x = 188 + (i % 8) * 74, y = 150 + ((i / 8) | 0) * 56;
-      cx.fillStyle = t[1]; cx.fillRect(x, y, 66, 48);
-      cx.fillStyle = t[2]; cx.fillRect(x, y + 40, 66, 8);
-      cx.font = PF(12); cx.fillStyle = onTeam(ab);
-      cx.fillText(ab, x + 33, y + 23);
-      if (i === other) { cx.font = PF(7); cx.fillStyle = onTeam(ab); cx.fillText("YOU", x + 33, y + 36); }
-      if (i === sel) { cx.strokeStyle = "#ffd23f"; cx.lineWidth = 3; cx.strokeRect(x - 3, y - 3, 72, 54); }
-    }
-    const ab = ABBRS[sel], ros = roster(ab), t = TEAMS[ab];
-    // ---- LEFT: the team you are looking at
-    panel(24, 140, 150, 226, G.selStep === 0 ? "YOUR TEAM" : "OPPONENT");
-    cx.fillStyle = t[1]; cx.fillRect(34, 160, 130, 96);
-    cx.fillStyle = t[2]; cx.fillRect(34, 250, 130, 6);
-    drawMascot(ab, 51, 160, 96, true);
-    cx.textAlign = "center"; cx.font = PF(9); cx.fillStyle = "#f4f6f1";
-    fitText(t[0].toUpperCase(), 99, 278, 134, 9, 7);
-    cx.font = PF(7); cx.fillStyle = "#9db0a4"; fitText(divisionOf(ab), 99, 294, 134, 7, 7);
-    cx.font = PF(18); cx.fillStyle = "#ffd23f"; cx.fillText(String(ros.ovr), 99, 328);
-    cx.font = PF(7); cx.fillStyle = "#9db0a4"; cx.fillText("OVERALL", 99, 344);
-    cx.fillStyle = "#0a1f14"; cx.fillRect(34, 350, 130, 8);
-    cx.fillStyle = "#69be28"; cx.fillRect(34, 350, Math.round(130 * clamp((ros.ovr - 70) / 29, 0.05, 1)), 8);
-    // ---- RIGHT: the stars, or the matchup once both teams are on the table
-    panel(786, 140, 150, 226, G.selStep === 1 ? "THE MATCHUP" : "THE STARS");
-    if (G.selStep === 1) {
-      const me = ABBRS[G.selA], rm = roster(me);
-      drawMascot(me, 800, 160, 56, true); drawMascot(ab, 866, 160, 56, true, true);
-      cx.textAlign = "center"; cx.font = PF(8); cx.fillStyle = "#f4f6f1";
-      cx.fillText(me, 828, 232); cx.fillText(ab, 894, 232);
-      cx.font = PF(12); cx.fillStyle = "#ffd23f"; cx.fillText(String(rm.ovr), 828, 256); cx.fillText(String(ros.ovr), 894, 256);
-      cx.font = PF(7); cx.fillStyle = "#9db0a4";
-      const d = rm.ovr - ros.ovr;
-      const lines = wrapLines(d >= 4 ? "YOU ARE THE FAVOURITE" : d <= -4 ? "THEY ARE THE FAVOURITE. UNDERDOG STORY." : "EVEN MATCH. EARN IT.", 130, 3);
-      lines.forEach((l, i) => cx.fillText(l, 861, 288 + i * 12));
-    } else {
-      const qb = ros.offense.find((pl) => pl.role === "QB");
-      const rb = ros.offense.find((pl) => pl.role === "RB");
-      const wr = ros.offense.find((pl) => pl.role === "WR" || pl.role === "WR1");
-      const rows = [["QB", qb], ["RB", rb], ["WR", wr]];
-      cx.textAlign = "left";
-      rows.forEach(([pos, pl], i) => {
-        if (!pl) return;
-        const y = 172 + i * 44;
-        cx.font = PF(7); cx.fillStyle = "#9db0a4"; cx.fillText(pos, 798, y);
-        cx.font = PF(8); cx.fillStyle = "#f4f6f1"; fitText(lastName(pl.name).toUpperCase(), 798, y + 14, 128, 8, 7);
-        cx.font = PF(7); cx.fillStyle = "#ffd23f";
-        fitText(pos === "QB" ? (QB_ID[ab] ? QB_ID[ab][0] : "THE STARTER") : "OVR " + playerOvr(pl), 798, y + 27, 128, 7, 7);
-      });
-      cx.font = PF(7); cx.fillStyle = "#9db0a4"; cx.fillText("K", 798, 304);
-      cx.font = PF(8); cx.fillStyle = "#f4f6f1"; fitText(lastName(ros.kicker.name).toUpperCase(), 798, 318, 128, 8, 7);
-      cx.font = PF(7); cx.fillStyle = "#ffd23f"; cx.fillText("LEG " + ros.kicker.leg, 798, 331);
-    }
-    // ---- BOTTOM: the summary line, as before
-    cx.font = PF(11); cx.fillStyle = "#f4f6f1"; cx.textAlign = "center";
-    const qb2 = ros.offense.find((pl) => pl.role === "QB");
-    let line = t[0].toUpperCase() + "  ·  OVR " + ros.ovr;
-    if (qb2) line += "  ·  QB " + lastName(qb2.name) + (qb2.stats && qb2.stats.passing_yards ? " (" + qb2.stats.passing_yards + " YDS)" : "");
-    fitText(line, W / 2, 420, 900, 11, 8);
-    cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    const rb2 = ros.offense.find((pl) => pl.role === "RB"), wr2 = ros.offense.find((pl) => pl.role === "WR");
-    let l2 = "";
-    if (rb2) l2 += "RB " + lastName(rb2.name) + (rb2.stats && rb2.stats.rushing_yards != null ? " " + rb2.stats.rushing_yards + "yd" : "") + "   ";
-    if (wr2) l2 += "WR " + lastName(wr2.name) + (wr2.stats && wr2.stats.receiving_yards != null ? " " + wr2.stats.receiving_yards + "yd" : "");
-    fitText(l2, W / 2, 444, 900, 9, 7);
-    cx.fillText(G.selStep === 0 && G.selectFor === "exh" ? "ENTER AGAIN TO PICK THE OPPONENT" : G.selStep === 1 ? "ENTER = KICK OFF" : "ENTER = START", W / 2, 468);
-  }
   function drawPlaycall() {
     const defense = G.state === "defcall";
     cx.fillStyle = "rgba(5,12,8,.86)"; cx.fillRect(0, 316, W, H - 316);
@@ -15075,8 +15250,7 @@
     if (G.showBox) return;   // the box score owns the screen while it is open
     const won = G.score.A > G.score.B, tie = G.score.A === G.score.B;
     const cw = 600, cx0 = W / 2 - cw / 2, cy = 40;
-    cx.fillStyle = "#0d2519"; cx.fillRect(cx0, cy, cw, 176);
-    cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(cx0, cy, cw, 176);
+    panel(cx0, cy, cw, 176);
     cx.textAlign = "center"; cx.font = PF(22); cx.fillStyle = "#ffd23f";
     cx.fillText(G.ot ? "FINAL · OVERTIME" : "FINAL", W / 2, cy + 34);
     const side = (ab, x, score, mine) => {
@@ -15101,7 +15275,7 @@
     cx.fillText("YOUR DAY: " + Math.round(G.stats.passYds + G.stats.rushYds) + " TOTAL YDS · " + G.stats.tds + " TD", W / 2, y); y += 28;
     if (G.pog) {
       cx.font = PF(11); cx.fillStyle = "#ffd23f";
-      fitText("🏆 PLAYER OF THE GAME: " + G.pog.name, W / 2, y, 800, 11, 8); y += 20;
+      fitText("PLAYER OF THE GAME: " + G.pog.name, W / 2, y, 800, 11, 8); y += 20;
       cx.font = PF(9); cx.fillStyle = "#f4f6f1"; fitText(G.pog.line, W / 2, y, 760, 9, 7); y += 30;
     }
     // your top three stat lines, so the box score's payoff is on this screen
@@ -15109,7 +15283,7 @@
       .map((s) => ({ s, v: (s.passYds || 0) + (s.rushYds || 0) + (s.recYds || 0) + (s.tkl || 0) * 4 + (s.sacks || 0) * 10 + (s.defInt || 0) * 15 }))
       .filter((r) => r.v > 0).sort((a, b) => b.v - a.v).slice(0, 3);
     if (tops.length) {
-      cx.fillStyle = "#0d2519"; cx.fillRect(W / 2 - 300, y - 14, 600, tops.length * 18 + 12);
+      panel(W / 2 - 300, y - 16, 600, tops.length * 18 + 14); cx.textAlign = "center";
       tops.forEach((r, i) => {
         const s = r.s, parts = [];
         if (s.att) parts.push(s.cmp + "/" + s.att + " · " + s.passYds + " YDS · " + s.passTd + " TD" + (s.passInt ? " · " + s.passInt + " INT" : ""));
@@ -15121,12 +15295,12 @@
       });
       y += tops.length * 18 + 16;
     }
-    cx.font = PF(12); cx.fillStyle = Math.sin(performance.now() / 300) > 0 ? "#ffd23f" : "#8a6"; cx.textAlign = "center";
-    cx.fillText("ENTER / TAP = CONTINUE  ·  B = BOX SCORE", W / 2, Math.max(y + 20, 470));
+    uiButton(W / 2 - 230, Math.max(y + 4, 462), 460, 44, { label: "ENTER / TAP = CONTINUE  ·  B = BOX SCORE", hot: true, size: 10 });
   }
   function drawBoxScore() {
-    cx.fillStyle = "rgba(5,12,8,.94)"; cx.fillRect(40, 40, W - 80, H - 80);
-    cx.strokeStyle = "#ffd23f"; cx.strokeRect(40, 40, W - 80, H - 80);
+    cx.fillStyle = "rgba(4,12,8,.8)"; cx.fillRect(0, 0, W, H);
+    panel(40, 40, W - 80, H - 80);
+    cx.fillStyle = UI.hi; cx.fillRect(44, 42, W - 88, 42);
     cx.textAlign = "center"; cx.font = PF(13); cx.fillStyle = "#ffd23f";
     cx.fillText("BOX SCORE  ·  " + (G.my || "") + " " + G.score.A + " — " + (G.opp || "") + " " + G.score.B, W / 2, 70);
     const lines = Object.values(G.gameStats || {});
@@ -15147,7 +15321,7 @@
     };
     cx.font = PF(8); cx.textAlign = "left";
     [["A", 70, G.my], ["B", W / 2 + 30, G.opp]].forEach(([side, x0, ab]) => {
-      cx.fillStyle = ab && TEAMS[ab] ? TEAMS[ab][2] : "#ffd23f";
+      cx.fillStyle = ab && TEAMS[ab] ? hudColor(ab) : "#ffd23f";
       cx.font = PF(10);
       cx.fillText(ab || side, x0, 100);
       cx.font = PF(7); cx.fillStyle = "#f4f6f1";
@@ -15179,23 +15353,21 @@
     ["deinony", "CB DEINONYCHUS"], ["quetz", "S QUETZALCOATLUS"], ["trex", "T-REX"],
   ];
   function drawGallery() {
-    cx.fillStyle = "rgba(5,12,8,.95)"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center"; cx.font = PF(14); cx.fillStyle = "#ffd23f";
-    cx.fillText("MEET THE HERD", W / 2, 40);
+    ensureSheets();
+    uiPage("MEET THE HERD", "G = CLOSE");
     const sheet = G.sheets.A;
     if (!sheet) return;
     const t = performance.now() / 220 | 0;
     for (let i = 0; i < GALLERY.length; i++) {
       const [key, label] = GALLERY[i];
       const spr = sheet[key];
-      const gx = 100 + (i % 4) * 210, gy = 58 + ((i / 4) | 0) * 158;
+      const gx = 132 + (i % 4) * 210, gy = 76 + ((i / 4) | 0) * 146;
+      panel(gx - 62, gy, 190, 134); cx.fillStyle = "#2f8f45"; cx.fillRect(gx - 56, gy + 6, 178, 98); cx.textAlign = "center";
       const frameCount = key === "quetz" ? Math.min(2, spr.n) : spr.n;
-      cx.drawImage(spr.R[t % frameCount], gx, gy, spr.w * 2.0, spr.h * 2.0);
+      cx.drawImage(spr.R[t % frameCount], gx - 15, gy + 6, 96, 96);
       cx.font = PF(8); cx.fillStyle = "#f4f6f1";
-      cx.fillText(label, gx + spr.w, gy + spr.h * 2.0 + 14);
+      cx.fillText(label, gx + 33, gy + 122);
     }
-    cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText("G TO CLOSE", W / 2, H - 20);
   }
 
   function drawQAOverlay() {
@@ -15210,8 +15382,8 @@
   }
 
   function drawHelp() {
-    cx.fillStyle = "rgba(5,12,8,.9)"; cx.fillRect(90, 60, W - 180, H - 120);
-    cx.strokeStyle = "#ffd23f"; cx.strokeRect(90, 60, W - 180, H - 120);
+    panel(90, 60, W - 180, H - 120);
+    cx.fillStyle = UI.hi; cx.fillRect(94, 62, W - 188, 52);
     cx.textAlign = "left"; cx.font = PF(14); cx.fillStyle = "#ffd23f";
     cx.fillText("HOW TO PLAY DINO BOWL", 120, 100);
     cx.font = PF(9); cx.fillStyle = "#f4f6f1";

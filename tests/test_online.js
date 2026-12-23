@@ -183,10 +183,11 @@ function makeInstance(label, sharedDb) {
     // mode grid that used to be the front page. QUICK MATCH still sits at grid
     // index 2 (EXHIBITION, 2-PLAYER VERSUS, QUICK MATCH) — it is simply one
     // layer deeper. We still cannot read menuOptions() from out here, so this
-    // walks the known layout exactly as before: two rights per layer.
+    // walks the known layout. MORE MODES is three vertical lists now (left and
+    // right jump between lists), so inside it QUICK MATCH is two DOWN.
     inst.key("d"); inst.key("d");        // front door -> MORE MODES (3rd card)
     inst.key("Enter");                   // open the full mode grid
-    inst.key("d"); inst.key("d");        // grid -> QUICK MATCH (3rd card)
+    inst.key("s"); inst.key("s");        // list -> QUICK MATCH (3rd card)
     inst.key("Enter");
   }
   tapQuickMatch(A);
@@ -350,8 +351,8 @@ function makeInstance(label, sharedDb) {
   const C = makeInstance("C", db);
   for (let i = 0; i < 40 && C.G.state !== "title"; i++) { C.step(); await sleep(15); }
   // two layers now, same as tapQuickMatch above: front door -> MORE MODES,
-  // then grid -> QUICK MATCH. (This inline copy is why the first fix missed.)
-  C.key("Enter"); C.key("d"); C.key("d"); C.key("Enter"); C.key("d"); C.key("d"); C.key("Enter");
+  // then two DOWN the first list -> QUICK MATCH. (This inline copy is why the first fix missed.)
+  C.key("Enter"); C.key("d"); C.key("d"); C.key("Enter"); C.key("s"); C.key("s"); C.key("Enter");
   for (let i = 0; i < 20 && C.G.state !== "online_wait"; i++) { C.step(); await sleep(20); }
   await sleep(40); C.step();
   const parked = !!db.read("dinobowl/matchmaking/queue/" + C.uid());
