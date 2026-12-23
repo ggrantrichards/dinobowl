@@ -790,42 +790,42 @@
   // b hide, d shadow, l belly, p accent, P dark accent, c horn, o beak,
   // w tooth, k eye, r cheek. legs: [back hip, front hip, thickness]
   const BUDS = {
-    troodon: { hide: ["#3aa06b", "#256b47", "#a8d9b0", "#e8d44d"], legs: [8, 12, 2], arm: [14, 14], reach: 3,
-      head: [6, 1, ["...hhhhhh....", "..hhhhhhhh...", ".hhhhhhhhhh..", ".hhhhhbbkbb..", ".hhHhbbbkbbb.", ".hhhbbbbkbbbb", ".hhhbrbbbbbbb", "..hhbbbbdddd.", "...bbbbbbbb.."]],
-      body: [1, 10, ["........jjjjj..", ".......jjjjjj..", "p......jjjjjj..", "pb.....jjjjjj..", "dbb...jjjjjjj..", ".bbbbbbjjjjl...", "..dbbbbblll...."]] },
-    carno: { hide: ["#b8452e", "#77281a", "#eebb92", "#3b2020"], legs: [7, 12, 3], arm: [15, 13], reach: 2,
-      head: [6, 0, [".cc.....cc...", ".ccc...ccc...", "..cchhhcc....", "..hhhhhhhh...", ".hhhhhhhhbb..", ".hhhhbbbkbb..", ".hhHhbbbkbbb.", ".hhhbrbbbbbb.", "..hhbbbdddd..", "...bbbbbbbb.."]],
-      body: [1, 10, [".......jjjjjj..", "b.....jjjjjjj..", "bb....jjjjjjjj.", "dbb..jjjjjjjjj.", "dbbbbjjjjjjjj..", ".bbdbbjjjjll...", "..dbbbbbllll..."]] },
-    pachy: { hide: ["#9a9440", "#625d24", "#dcd7a0", "#f0e2bd"], legs: [8, 12, 2], arm: [14, 14], reach: 3,
-      head: [6, 0, ["....cccccc...", "...cccccccc..", "..cccccccccc.", "..cccccccccc.", ".pdpdpdpdpdp.", ".hhhbbbkbbb..", ".hHhbbbkbbbb.", ".hhbrbbbbbbb.", "..hbbbbdddd..", "...bbbbbbb..."]],
-      body: [1, 10, ["........jjjjj..", ".......jjjjjj..", "b......jjjjjjj.", "bb....jjjjjjj..", "dbb...jjjjjjj..", ".bbbbbbjjjll...", "..dbbbbblll...."]] },
-    veloci: { hide: ["#d99a3d", "#8a5320", "#f6dcaa", "#e2542b"], legs: [7, 11, 2], arm: [13, 14], reach: 4, quill: 1,
-      head: [5, 3, ["p..hhhhhh.......", "pphhhhhhhh......", ".phhhhhhhbb.....", "pphhhhbbkbbb....", ".phhHhbbkbbbbbb.", "..hhhbbbbbbbbbbb", "..hhbbbbbddddddd", "....bbbbbbbbb..."]],
-      body: [0, 11, ["p......jjjjjj..", "pp.....jjjjjj..", "ppbb..jjjjjjj..", ".pbdbbbjjjjj...", "..bbdbbjjjl....", "....bdbblll...."]] },
-    deino: { hide: ["#8d6aa8", "#573f70", "#d9c6e4", "#f4f0fa"], legs: [7, 12, 3], arm: [15, 13], reach: 5, claws: 1,
-      head: [7, 1, ["...hhhhhh....", "..hhhhhhhh...", ".hhhhhhhhb...", ".hhhhbbkbb...", ".hHhbbbkbbb..", ".hhhbbbbboooo", ".hhbrbbboooo.", "..hbbbbbbooo.", "...bbbbbb...."]],
-      body: [0, 8, ["....ddd.........", "...dbbbb........", "..dbbbbbjjjjj...", "..bbbbbjjjjjjj..", "p.bbbbjjjjjjjj..", "ppbbbbjjjjjjjj..", "pbbbbbjjjjjjj...", "p.bbbbbjjjjll...", "...dbbbbllll...."]] },
-    trike: { hide: ["#8290a6", "#56627a", "#c9d3de", "#f0a23d"], legs: [4, 10, 3], quad: 1,
-      head: [7, 3, ["..p.p.p........", ".phhhhhp...cc..", "phhhhhhhp.cc...", ".hhhhhhhhcc..cc", "phhhhhbbbbccc..", ".hhhhbbkbbb..c.", "phhHhbbkbbbbcc.", ".hhhbrbbbbbbcb.", "..hhbbbbbbbbbo.", "...bbbbdddddoo.", "....bbbbbbbbo.."]],
-      body: [1, 9, ["...jjjjjj.....", ".jjjjjjjjj....", "bjjjjjjjjjj...", "bjjjjjjjjjj...", "bjjjjjjjjjj...", "bbjjjjjjjjj...", "dbbllllllbb...", "d.bbbbbbbbb..."]] },
-    stego: { hide: ["#6f9a3f", "#456526", "#c9dd9a", "#f08a2e"], legs: [4, 11, 3], quad: 1,
-      head: [14, 8, ["..hhhh..", ".hhhhhh.", ".hhhbkb.", ".hHbbkbb", ".hbrbbbb", "..bbbbbb", "..bbddd."]],
-      body: [0, 3, [".......p...p......", "......ppp.ppp.....", "...p..pPp.pPp..p..", "..ppp.pPp.pPp.ppp.", "..pPp.pPp.pPp.pPp.", "..pPpppPpppPp.pPp.", "c..Pbbbbbbbbbb.P..", "cc.bjjjjjjjjjbb...", ".cbbjjjjjjjjjjb...", ".bbbjjjjjjjjjjb...", "..bbjjjjjjjjjjb...", "..bbbjjjjjjjjbb...", "...bbllllllllb....", "...bbbbbbbbbbb...."]] },
-    allo: { hide: ["#c96f32", "#85411a", "#f0c698", "#d1262b"], legs: [7, 12, 3], arm: [15, 13], reach: 3,
-      head: [5, 0, [".......p..p...", "......ppppp...", "..hhhhhhppp...", ".hhhhhhhhbb...", ".hhhhhbbkbbb..", ".hhHhbbbkbbbb.", ".hhhbrbbbbbbb.", "..hhbbbwdwdwd.", "...bbbbbdddd..", "...bbbbbbbbb..", "....bbbbbbbb.."]],
-      body: [0, 10, ["........jjjjj...", "b......jjjjjjj..", "bb.....jjjjjjjj.", "dbb...jjjjjjjjj.", "dbbdbbjjjjjjjj..", ".bbbdbbjjjjll...", "..dbbbbbllll...."]] },
-    spino: { hide: ["#2f8292", "#1b5563", "#a5d9df", "#e2542b"], legs: [8, 13, 3], arm: [16, 14], reach: 3,
-      head: [8, 4, ["..hhhhh.......", ".hhhhhhh......", ".hhhhbkbb.....", ".hHhbbkbbb....", ".hhhbrbbbbbbbb", "..hhbbbbbbbbbb", "...bbwdwdwdwdw", "...bbbbbbbbbb."]],
-      body: [0, 1, ["....pPp.........", "...pPpPp........", "..PpPpPpP.......", "..PpPpPpP.......", ".pPpPpPpPp......", ".pPpPpPpPp......", ".pPpPpPpPp......", ".pPpPpPpPp......", ".pPpPpPpPp......", "..PpPpPpPjjjjj..", "...pPpPpjjjjjjj.", "b...pPpjjjjjjjj.", "bb...bbjjjjjjjj.", "dbbbbbbbjjjjjj..", ".dbbbbbbbjjll...", "...dbbbbbllll..."]] },
-    deinony: { hide: ["#3d4f6e", "#232f47", "#a9b8d0", "#ffd23f"], legs: [8, 12, 2], arm: [14, 14], reach: 4, sickle: 1, quill: 1,
-      head: [6, 1, [".p.p.........", ".pppphhhh....", "..phhhhhhh...", ".hhhhhhhhbb..", ".hhhhbbbkbbb.", ".hhHhpppkppbb", ".hhhbbbbbbbbb", "..hhbbbbddddd", "...bbbbbbbb.."]],
-      body: [0, 10, ["........jjjjj...", "p.......jjjjj...", "pp.....jjjjjj...", "pbb....jjjjjj...", ".bbb..jjjjjjj...", "..bbbbbjjjjl....", "...dbbbblll....."]] },
-    quetz: { hide: ["#e0cfa6", "#a88a5e", "#f8f0d8", "#d8433a"], legs: [9, 12, 1], arm: null, wing: 1,
-      head: [5, 0, ["pp..............", ".ppp.hhhh.......", "..pphhhhhh......", "...hhhhhhh......", "...hhhbbkbb.....", "...hHbbbkbbooooo", "...hhbrbbbooooo.", "....bbbbbbooo...", ".....bbbb......."]],
-      body: [1, 9, ["d........bbb..", "dd.......bbb..", "ddd.....jjjjj.", ".ddd...jjjjjj.", ".dddddbjjjjjj.", "..ddddbjjjjj..", "...dddbbjjl...", "....d..blll..."]] },
-    trex: { hide: ["#94703c", "#5f4522", "#dcc290", "#5f4522"], legs: [6, 11, 4], arm: [15, 14], reach: 1,
-      head: [4, 0, ["...hhhhhhh.......", "..hhhhhhhhh......", ".hhhhhhhhhhhh....", ".hhhhhhbbddbbb...", ".hhhhhbbbbkbbbbb.", ".hhHhhbbbbkbbbbb.", ".hhhhbbbbbbbbbbb.", ".hhhbrbbbbbbbbbb.", "..hhbbbwdwdwdwdw.", "...bbbbbdddddd...", "...bbbbbbbbbbbb..", "....bbbbbbbbbb..."]],
-      body: [0, 11, ["b.....jjjjjjjj..", "bb....jjjjjjjjj.", "bbb..jjjjjjjjjj.", "dbbbbbjjjjjjjj..", ".dbbbbbjjjjll...", "..ddbbbblllll..."]] },
+    troodon: { hide: ["#3aa06b", "#256b47", "#a8d9b0", "#e8d44d"], legs: [7, 11, 2], arm: [14, 14], reach: 3,
+      head: [6, 1, ["...hhhhhh......", "..hhhhhhhhb....", ".phhhhhdddbbbb.", "..hHhhbbkbbbbbb", ".phhhbbbkbbbbdb", "..bbbbbbbbbbbbb", ".pbbbbbbwbwbwb.", "..bbbbb........", "...bbbbbbbbbb.."]],
+      body: [-2, 10, ["b.........jjjjj.", "bb.......jjjjjj.", "dbb..p..jjjjjjj.", ".dbbbbbbjjjjjj..", "..dbbbbbbjjjj...", "...ddbbbbbll...."]] },
+    carno: { hide: ["#b8452e", "#77281a", "#eebb92", "#3b2020"], legs: [6, 11, 3], arm: [15, 13], reach: 1,
+      head: [6, -1, ["..c......c...", "..cc....cc...", "..ccchhccc...", "..hhhhhhhhb..", ".phhhhdddbbb.", "..hHhbbkbbbbb", ".phhhbbkbbbdb", "..bbbbbbbbbbb", ".pbbbbbwbwbw.", "..bbbbb......", "...bbbbbbbb.."]],
+      body: [-2, 10, ["b........jjjjjj..", "bb......jjjjjjjj.", "dbb.p.p.jjjjjjjj.", "dbbbbbbjjjjjjjj..", ".dbbbbbbjjjjjj...", "..ddbbbbbblll...."]] },
+    pachy: { hide: ["#9a9440", "#625d24", "#dcd7a0", "#f0e2bd"], legs: [7, 11, 3], arm: [14, 14], reach: 3,
+      head: [6, 0, ["....ccccc....", "...ccccccc...", "..ccccccccc..", ".pccccccccc..", "p.hhhpdpdpdp.", ".phhhbbkbbbbb", "..hHhbbkbbbdb", ".pbbbbbbbbbbb", "..bbbbbbdddd.", "...bbbbbbbb.."]],
+      body: [-2, 10, ["b.........jjjjj.", "bb.......jjjjjj.", "dbb.....jjjjjjj.", "dbbbbbbbjjjjjj..", ".dbbbbbbbjjjj...", "...ddbbbbbll...."]] },
+    veloci: { hide: ["#d99a3d", "#7d4517", "#f6dcaa", "#e2542b"], legs: [6, 10, 2], arm: [13, 14], reach: 4, sickle: 1,
+      head: [5, 3, ["...hhhhh........", "..hhhhhhhb......", ".phhhhdddbbbb...", "..hHhbbkbbbbbbb.", ".pbbbbbkbbbbbbdb", "..bbbbbbbbbbbbbb", "..bbbbbbwbwbwbw.", "..bbbbb.........", "...bbbbbbbbbbb.."]],
+      body: [-3, 11, ["b..........jjjj..", "bd........jjjjj..", ".bdb..p..jjjjjj..", "..bdbbdbbjjjjj...", "...bbdbbdjjjj....", ".....bbbbbll....."]] },
+    deino: { hide: ["#8d6aa8", "#573f70", "#d9c6e4", "#c9a5e8"], legs: [6, 11, 3], arm: [15, 13], reach: 5, claws: 1,
+      head: [8, 0, ["...hhhhh.....", "..hhhhhhhb...", "..hhhhdddbbb.", "..hHhbbkbbbbb", "..hhhbbkbbbdb", "..bbbbbbbbbbb", "..bbbbbbbbbbb", "...bbbddddd..", "...bbbbbbb..."]],
+      body: [-2, 6, ["......p.p........", ".....pppppp......", "....pPpPpPpp.....", "...pPpPpPpPbbb...", "...bbbbbbbjjjjj..", "b.bbbbbbbjjjjjj..", "bbbbbbbbjjjjjjjj.", "dbbbbbbbjjjjjjjj.", ".dbbbbbbjjjjjj...", "..ddbbbbbblll...."]] },
+    trike: { hide: ["#8290a6", "#56627a", "#c9d3de", "#f0a23d"], legs: [3, 10, 3], quad: 1,
+      head: [7, 2, ["..p.p.p.........", ".phhhhhp...cc...", "phhhhhhhp.ccc...", ".hhhhhhhhccc..c.", "phhhhhdddbc..cc.", ".hhhhbbkbbb.cc..", "phhHhbbkbbbbcb..", ".hhhbbbbbbbbbbb.", "p.hhbbbbbbbbbdb.", "...bbbbdddddbb..", "....bbbbbbbbd..."]],
+      body: [-2, 9, ["....jjjjjj......", "..bjjjjjjjj.....", ".bbjjjjjjjjj....", "bbbjjjjjjjjj....", "bbbjjjjjjjjj....", "b.bjjjjjjjjj....", "b.dbllllllbb....", "..dbbbbbbbbb...."]] },
+    stego: { hide: ["#6f9a3f", "#456526", "#c9dd9a", "#f08a2e"], legs: [3, 10, 3], quad: 1,
+      head: [13, 8, ["..hhhh...", ".hhhhhh..", ".hhhdddb.", ".hHbkbbbb", ".hbbkbbdb", "..bbbbbbb", "..bbdddd.", "...bbbb.."]],
+      body: [-2, 3, [".........p...p......", "........ppp.ppp.....", ".....p..pPp.pPp..p..", "....ppp.pPp.pPp.ppp.", "....pPp.pPp.pPp.pPp.", ".p..pPpppPpppPp.pPp.", "cppp.Pbbbbbbbbbb.P..", ".cbbbjjjjjjjjjbbb...", "ccbbbjjjjjjjjjjbb...", ".cbbbjjjjjjjjjjbb...", "...bbjjjjjjjjjjb....", "...bbjjjjjjjjjbb....", "....bbllllllllb.....", "....bbbbbbbbbbb....."]] },
+    allo: { hide: ["#c96f32", "#85411a", "#f0c698", "#d1262b"], legs: [6, 11, 3], arm: [15, 13], reach: 2,
+      head: [5, 0, ["......pp........", "...hhhppp.p.....", "..hhhhhpppp.....", ".phhhhhdddbbbbb.", "..hHhhbbkbbbbbbb", ".phhhbbbkbbbbbdb", "..bbbbbbbbbbbbbb", ".pbbbbbbbwbwbwb.", "..bbbbb.........", "..bbbbbbw.w.w...", "...bbbbbbbbbb..."]],
+      body: [-2, 11, ["d.......jjjjjjj..", "bb..p..jjjjjjjjj.", "dbd.bdbjjjjjjjjj.", ".dbbdbbdjjjjjj...", "..ddbbdbbblll...."]] },
+    spino: { hide: ["#2f8292", "#1b5563", "#a5d9df", "#e2542b"], legs: [7, 12, 3], arm: [16, 14], reach: 3,
+      head: [8, 3, ["..hhhh.........", ".hhhhhhb.......", ".hhhhdddb......", ".hHhbbkbbbbbbb.", ".hhbbbkbbbbbbdb", "..bbbbbbbbbbbbb", "..bbbbbbwbwbwbw", "..bbbb.........", "..bbbbbbbwbwbw.", "...bbbbbbbbbb.."]],
+      body: [-2, 1, ["......pPp.........", ".....pPpPp........", "....PpPpPpP.......", "....PpPpPpP.......", "...pPpPpPpPp......", "...pPpPpPpPp......", "...pPpPpPpPp......", "...pPpPpPpPp......", "...pPpPpPpPp......", "....PpPpPpPp......", "b...PpPpPpjjjjjj..", "bb...pPpPjjjjjjjj.", "dbb..bbbbjjjjjjjj.", ".dbbbbbbbjjjjjj...", "...ddbbbbbblll...."]] },
+    deinony: { hide: ["#4a628c", "#25324d", "#a9b8d0", "#ffd23f"], legs: [7, 11, 2], arm: [14, 14], reach: 4, sickle: 1,
+      head: [6, 1, ["...hhhhh.......", ".phhhhhhhb.....", "..hhhhhdddbbbb.", ".phHhhbbkbbbbbb", "..hhhpppkpppbdb", ".pbbbbbbbbbbbbb", "..bbbbbbwbwbwb.", "..bbbbb........", "...bbbbbbbbbb.."]],
+      body: [-3, 10, ["b..........jjjjj.", "bp........jjjjjj.", ".bpb..p..jjjjjjj.", "..bpbbpbbjjjjjj..", "...bbpbbpbjjjj...", ".....ddbbbbll...."]] },
+    quetz: { hide: ["#c98a52", "#8a4a30", "#f3d9b0", "#d8433a"], legs: [8, 12, 2], arm: null, wing: 1,
+      head: [5, 1, ["ppp...............", ".pppp.............", "..ppppphhh........", "....pphhhhh.......", "......hhhdddb.....", "......hHbkbbbbb...", "......bbbkbbbbbbbb", "......bbbbbbbbbbb.", "......bbbb........", ".......bbbbbbbbb.."]],
+      body: [-3, 3, ["..c.................", ".bbb................", ".bdbb...............", "bbddbb..............", "bdddbbb.............", "bdddddbb............", "bddddddbb....bbb....", "bdddddddbb..bbbb....", "b.ddd.dddbbjjjjjj...", "b..d...dddjjjjjjj...", ".......d.djjjjjjj...", "..........bjjjjj....", "..........bbllll...."]] },
+    trex: { hide: ["#94703c", "#5f4522", "#dcc290", "#5f4522"], legs: [5, 11, 4], arm: [15, 14], reach: 1,
+      head: [4, -1, ["....hhhhhh.......", "...hhhhhhhhb.....", "..hhhhhhhhbbbbbb.", ".phhhhhhdddbbbbbb", "..hhHhhbbkbbbbbdb", ".phhhhbbbkbbbbbbb", "..hhbbbbbbbbbbbbb", ".pbbbbbbbbbbbbbbb", "..bbbbbbbwbwbwbw.", "..bbbbbb.........", "..bbbbbbbw.w.w...", "...bbbbbbbbbbbb..", "....bbbbbbbbbb..."]],
+      body: [-3, 11, ["b........jjjjjjjj.", "bb..p...jjjjjjjjjj", "dbb.b.pjjjjjjjjjjj", "dbbbbbbbjjjjjjjj..", ".dbbbbbbbjjjjll...", "..dddbbbbbllll...."]] },
   };
   const FLAP = [["dd..............dd", ".ddd..........ddd.", "..dddd..jj..dddd..", "...ddddjjjjdddd...", "......bjjjjb......", ".......llll......."],
     ["..................", "......bjjjjb......", "..dddddjjjjddddd..", ".ddddddllll.ddddd.", "ddd............ddd", "d................d"]];
@@ -854,7 +854,7 @@
     return [S({ a: [-2, 0], b: [2, 0] }), S({ hy: -1, by: -1, a: [0, 0], b: [0, 1], swing: 1 }), S({ a: [2, 0], b: [-2, 0], swing: 1 }), S({ hy: -1, by: -1, a: [0, 1], b: [0, 0] })][fi % 4];
   }
 
-  const PAD = 3, CELLS = 22 + 2 * PAD, GROUND = 21 + PAD;   // margin for hats, canvas side, sole line
+  const PAD = 4, CELLS = 22 + 2 * PAD, GROUND = 21 + PAD;   // margin for hats, canvas side, sole line
   // o: {key, jersey, helmet, skin, feats, small, legend, rampage, action, fi, idle, hand}
   function paintDino(ctx, u, o) {
     const N = CELLS, B = BUDS[o.key], P = poseOf(o.action, o.fi, o.idle), [b, d, l, p] = o.skin || B.hide;
@@ -881,7 +881,7 @@
       stamp(BX + bx, BY + by, BR);
       wearOnBody(jx0 + bx, jx1 + bx, jy0 + by, jy1 + by);
     }
-    if (o.key === "quetz" && !flying && !lie) for (let y = hy + HR.length; y < BY + by + 1; y++) box(9 + P.hx, y, 3, 1, b);
+    if (o.key === "quetz" && !flying && !lie) for (let y = hy + HR.length; y < BY + by + 1; y++) box(10 + P.hx, y, 4, 1, b);
     stamp(hx, hy, HR);
     if (!flying) arms();
     wearOnHead();
@@ -896,11 +896,12 @@
     function legs() {
       const [h0, h1, t] = B.legs, hip = BY + by + BR.length - 1, far = mix(b, d, .7);
       const leg = (x, [off, lift], c) => {
-        const foot = 20 - lift; if (P.sit) { box(x + 1, 19, 4, 2, c); box(x + 5, 18, 1, 3, boot || (o.key === "quetz" ? pal.o : d)); return; }
+        const foot = 20 - lift; if (P.sit) { box(x + 1, 19, 4, 2, c); box(x + 5, 18, 1, 3, boot || d); return; }
         for (let y = hip; y <= foot; y++) box(x + bx + off * (y - hip) / Math.max(1, foot - hip), y, t, 1, c);
+        if (!B.wing) for (let y = hip - 1; y < hip + 2 && y < foot; y++) box(x + bx - 1 + (y > hip ? off * .4 : 0), y, t + 2 - (y > hip ? 1 : 0), 1, c);
         const fx = Math.round(x + bx + off);
-        box(fx, foot, t + (B.quad ? 0 : 1), 1, boot || (o.key === "quetz" ? pal.o : c));
-        if (B.quad) for (let i = 0; i < t; i += 2) set(fx + i, foot, boot || pal.c); else if (!boot && o.key !== "quetz") set(fx + t, foot, has("nails") ? "#ff5fb0" : pal.c);
+        box(fx, foot, t + (B.quad ? 0 : 1), 1, boot || c);
+        if (B.quad) for (let i = 0; i < t; i += 2) set(fx + i, foot, boot || pal.c); else if (!boot) set(fx + t, foot, has("nails") ? "#ff5fb0" : pal.c);
         if (B.sickle) set(fx + t, foot - 1, pal.p);
       };
       const half = ([q, r]) => [Math.sign(q) * Math.min(1, Math.abs(q)), r];
@@ -917,13 +918,13 @@
         return;
       }
       hx = Math.min(HX + 2, 22 - Math.max(...HR.map((r) => r.replace(/\.+$/, "").length))); hy = y - HR.length + 1;
-      const top = y - (B.quill || o.key === "deino" || B.legs[2] > 2 ? 7 : 6), tip = B.quill || o.key === "troodon" || o.key === "deino" ? p : b;
+      const top = y - (B.legs[2] > 2 ? 8 : B.sickle || B.wing ? 7 : 6), tip = B.quill || o.key === "troodon" || o.key === "deino" ? p : b;
       if (o.key === "spino") stamp(0, top - 6, ["....pPpP", "..PpPpPpP", ".pPpPpPpPp", ".pPpPpPpPp", ".pPpPpPpPp", ".pPpPpPpPp"]);
-      if (B.wing) { box(-1, top - 2, 6, 1, d); box(0, top - 1, 9, 1, d); }
-      if (o.key === "deino") { box(3, top - 2, 6, 1, d); box(2, top - 1, 8, 1, b); }
+      if (B.wing) stamp(-3, top - 4, ["..bbb......", ".bdddbbb...", "bddddddbbb.", "bd.ddddddbb"]);
+      if (o.key === "deino") { stamp(1, top - 4, ["..p.p.p...", ".pPpPpPp..", "pPpPpPpPp.", "bbbbbbbbbb"]); }
       box(-2, top - 2, 1, 2, tip); box(-2, top, 3, 2, b); box(-1, top + 2, 3, 1, d);                // tail in the air
-      box(1, top + 1, 3, y - top, b); box(3, top, hx + 1, y - top, pal.j); box(4, y, hx, 1, l);
-      box(-1, y - 1, 5, 2, mix(b, d, .7)); box(-2, y - 2, 1, 3, boot || (B.wing ? pal.o : pal.c));   // soles behind him
+      box(1, top + 1, 3, y - top, b); const chest = hx + (B.wing ? 5 : 1); box(3, top, chest, y - top, pal.j); box(4, y, chest - 1, 1, l);
+      box(-1, y - 1, 5, 2, mix(b, d, .7)); box(-2, y - 2, 1, 3, boot || pal.c);   // soles behind him
       if (B.sickle) set(-2, y - 3, p);
       if (has("cape")) box(2, top - 1, 7, 3, "#d6283a");
     }

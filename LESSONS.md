@@ -196,7 +196,8 @@ before touching physics, animation, clock, or audio code.
     pink cheek, two-cell eye, flat colour, one ink ring. Never the same body with
     a different hat: each species has its own head AND body in `BUDS`
     (`sprites.js`), nameable from the outline alone. Trike and stego stay on four
-    legs.
+    legs. The first cut read as DUCKS: keep blocky toothy jaws, brow, thick tail,
+    thighs, claws; no round helmets, orange bills, head feathers or bird legs.
 31. **The maps are the physics; `BUDS` and `poseOf` are the picture.** Masks,
     timing and ball anchors come from the 16x16 maps. The painted canvas is bigger
     than the `w`/`h` physics box, so every draw adds `pack.ox`/`pack.oy`. Personal
