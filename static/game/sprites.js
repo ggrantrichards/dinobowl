@@ -774,7 +774,280 @@
     return c;
   }
 
-  function buildSpecies(spec, jersey, helmet, scale, rampage) {
+  // =========================================================================
+  // BIG HEADS — every dinosaur on screen is drawn here
+  // =========================================================================
+  // The owner's pick of four concepts: little upright dinosaurs with huge
+  // heads. Each species has its OWN head and its OWN body, so you can name him
+  // from the outline alone. The 16x16 maps above still own the physics (masks,
+  // timing, ball anchors); BUDS and poseOf() own the picture.
+  const mix = (a, b, t) => {
+    const n = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), p = n(a), q = n(b);
+    return "#" + p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, "0")).join("");
+  };
+  const lumOf = (h) => { const n = parseInt(h.slice(1), 16); return .3 * (n >> 16) + .59 * ((n >> 8) & 255) + .11 * (n & 255); };
+  // A 22-cell square; feet stand on row 20. h helmet, H ear hole, j jersey,
+  // b hide, d shadow, l belly, p accent, P dark accent, c horn, o beak,
+  // w tooth, k eye, r cheek. legs: [back hip, front hip, thickness]
+  const BUDS = {
+    troodon: { hide: ["#3aa06b", "#256b47", "#a8d9b0", "#e8d44d"], legs: [8, 12, 2], arm: [14, 14], reach: 3,
+      head: [6, 1, ["...hhhhhh....", "..hhhhhhhh...", ".hhhhhhhhhh..", ".hhhhhbbkbb..", ".hhHhbbbkbbb.", ".hhhbbbbkbbbb", ".hhhbrbbbbbbb", "..hhbbbbdddd.", "...bbbbbbbb.."]],
+      body: [1, 10, ["........jjjjj..", ".......jjjjjj..", "p......jjjjjj..", "pb.....jjjjjj..", "dbb...jjjjjjj..", ".bbbbbbjjjjl...", "..dbbbbblll...."]] },
+    carno: { hide: ["#b8452e", "#77281a", "#eebb92", "#3b2020"], legs: [7, 12, 3], arm: [15, 13], reach: 2,
+      head: [6, 0, [".cc.....cc...", ".ccc...ccc...", "..cchhhcc....", "..hhhhhhhh...", ".hhhhhhhhbb..", ".hhhhbbbkbb..", ".hhHhbbbkbbb.", ".hhhbrbbbbbb.", "..hhbbbdddd..", "...bbbbbbbb.."]],
+      body: [1, 10, [".......jjjjjj..", "b.....jjjjjjj..", "bb....jjjjjjjj.", "dbb..jjjjjjjjj.", "dbbbbjjjjjjjj..", ".bbdbbjjjjll...", "..dbbbbbllll..."]] },
+    pachy: { hide: ["#9a9440", "#625d24", "#dcd7a0", "#f0e2bd"], legs: [8, 12, 2], arm: [14, 14], reach: 3,
+      head: [6, 0, ["....cccccc...", "...cccccccc..", "..cccccccccc.", "..cccccccccc.", ".pdpdpdpdpdp.", ".hhhbbbkbbb..", ".hHhbbbkbbbb.", ".hhbrbbbbbbb.", "..hbbbbdddd..", "...bbbbbbb..."]],
+      body: [1, 10, ["........jjjjj..", ".......jjjjjj..", "b......jjjjjjj.", "bb....jjjjjjj..", "dbb...jjjjjjj..", ".bbbbbbjjjll...", "..dbbbbblll...."]] },
+    veloci: { hide: ["#d99a3d", "#8a5320", "#f6dcaa", "#e2542b"], legs: [7, 11, 2], arm: [13, 14], reach: 4, quill: 1, sickle: 1,
+      head: [5, 2, ["..hhhhhh.......", ".hhhhhhhh......", "phhhhhhhbb.....", ".hhhhbbkbbbbb..", "phHhbbbkbbbbbb.", ".hhhbrbbbbbbdb.", "..hhbbbwdwdwdw.", "..bbbbbddddddd.", "...bbbbbbbbbb.."]],
+      body: [-1, 11, ["b.......jjjjjj..", "bd......jjjjjj..", "bbdb...jjjjjjj..", ".bbdbbdjjjjjj...", "..dbbdbbjjjl....", "....ddbbblll...."]] },
+    deino: { hide: ["#8d6aa8", "#573f70", "#d9c6e4", "#c9a5e8"], legs: [6, 11, 3], arm: [15, 13], reach: 5, claws: 1,
+      head: [7, 0, ["...hhhhhh.....", "..hhhhhhhh....", ".hhhhhhhhbb...", ".hhhhbbkbbbb..", ".hHhbbbkbbbbb.", ".hhhbrbbbbbdb.", ".hhbbbbbbbbbb.", "..hbbbddddddd.", "...bbbbbbbbb.."]],
+      body: [-2, 6, ["......p.p........", ".....pppppp......", "....pPpPpPpp.....", "...pPpPpPpPbbb...", "...bbbbbbbjjjjj..", "b.bbbbbbbjjjjjj..", "bbbbbbbbjjjjjjjj.", "dbbbbbbbjjjjjjjj.", ".dbbbbbbjjjjjj...", "..ddbbbbbblll...."]] },
+    trike: { hide: ["#8290a6", "#56627a", "#c9d3de", "#f0a23d"], legs: [4, 10, 3], quad: 1,
+      head: [7, 3, ["..p.p.p........", ".phhhhhp...cc..", "phhhhhhhp.cc...", ".hhhhhhhhcc..cc", "phhhhhbbbbccc..", ".hhhhbbkbbb..c.", "phhHhbbkbbbbcc.", ".hhhbrbbbbbbcb.", "..hhbbbbbbbbbo.", "...bbbbdddddoo.", "....bbbbbbbbo.."]],
+      body: [1, 9, ["...jjjjjj.....", ".jjjjjjjjj....", "bjjjjjjjjjj...", "bjjjjjjjjjj...", "bjjjjjjjjjj...", "bbjjjjjjjjj...", "dbbllllllbb...", "d.bbbbbbbbb..."]] },
+    stego: { hide: ["#6f9a3f", "#456526", "#c9dd9a", "#f08a2e"], legs: [4, 11, 3], quad: 1,
+      head: [14, 8, ["..hhhh..", ".hhhhhh.", ".hhhbkb.", ".hHbbkbb", ".hbrbbbb", "..bbbbbb", "..bbddd."]],
+      body: [0, 3, [".......p...p......", "......ppp.ppp.....", "...p..pPp.pPp..p..", "..ppp.pPp.pPp.ppp.", "..pPp.pPp.pPp.pPp.", "..pPpppPpppPp.pPp.", "c..Pbbbbbbbbbb.P..", "cc.bjjjjjjjjjbb...", ".cbbjjjjjjjjjjb...", ".bbbjjjjjjjjjjb...", "..bbjjjjjjjjjjb...", "..bbbjjjjjjjjbb...", "...bbllllllllb....", "...bbbbbbbbbbb...."]] },
+    allo: { hide: ["#c96f32", "#85411a", "#f0c698", "#d1262b"], legs: [7, 12, 3], arm: [15, 13], reach: 3,
+      head: [5, 0, [".......p..p...", "......ppppp...", "..hhhhhhppp...", ".hhhhhhhhbb...", ".hhhhhbbkbbb..", ".hhHhbbbkbbbb.", ".hhhbrbbbbbbb.", "..hhbbbwdwdwd.", "...bbbbbdddd..", "...bbbbbbbbb..", "....bbbbbbbb.."]],
+      body: [0, 10, ["........jjjjj...", "b......jjjjjjj..", "bb.....jjjjjjjj.", "dbb...jjjjjjjjj.", "dbbdbbjjjjjjjj..", ".bbbdbbjjjjll...", "..dbbbbbllll...."]] },
+    spino: { hide: ["#2f8292", "#1b5563", "#a5d9df", "#e2542b"], legs: [8, 13, 3], arm: [16, 14], reach: 3,
+      head: [8, 4, ["..hhhhh.......", ".hhhhhhh......", ".hhhhbkbb.....", ".hHhbbkbbb....", ".hhhbrbbbbbbbb", "..hhbbbbbbbbbb", "...bbwdwdwdwdw", "...bbbbbbbbbb."]],
+      body: [0, 1, ["....pPp.........", "...pPpPp........", "..PpPpPpP.......", "..PpPpPpP.......", ".pPpPpPpPp......", ".pPpPpPpPp......", ".pPpPpPpPp......", ".pPpPpPpPp......", ".pPpPpPpPp......", "..PpPpPpPjjjjj..", "...pPpPpjjjjjjj.", "b...pPpjjjjjjjj.", "bb...bbjjjjjjjj.", "dbbbbbbbjjjjjj..", ".dbbbbbbbjjll...", "...dbbbbbllll..."]] },
+    deinony: { hide: ["#3d4f6e", "#232f47", "#a9b8d0", "#ffd23f"], legs: [8, 12, 2], arm: [14, 14], reach: 4, sickle: 1, quill: 1,
+      head: [6, 1, [".p.p.........", ".pppphhhh....", "..phhhhhhh...", ".hhhhhhhhbb..", ".hhhhbbbkbbb.", ".hhHhpppkppbb", ".hhhbbbbbbbbb", "..hhbbbbddddd", "...bbbbbbbb.."]],
+      body: [0, 10, ["........jjjjj...", "p.......jjjjj...", "pp.....jjjjjj...", "pbb....jjjjjj...", ".bbb..jjjjjjj...", "..bbbbbjjjjl....", "...dbbbblll....."]] },
+    quetz: { hide: ["#5a5266", "#352f40", "#b9b0c4", "#b8302b"], legs: [9, 12, 2], arm: null, wing: 1,
+      head: [5, 1, ["p................", "ppp..............", ".pppphhhhh.......", "...phhhhhhh......", "..hhhhhhhddd.....", "..hhhhhbbkbbb....", "..hHhbbbbkbbbbb..", "..hhhbrbbbbbbbbbb", "...hbbbddddddddb.", "....bbbbbbbb....."]],
+      body: [-3, 5, ["....c.............", "...bbp............", "..bbppp...........", "..bpppPp..........", ".bbpppPpp.........", ".bppPppPpb.jjjjj..", "bbppPppPppbjjjjjj.", "bpppPppPppbjjjjjj.", "bppPpppPppbjjjjjj.", "bp.PpppPppbjjjjj..", "b...pp.Pppbbjjl...", ".......p.pbblll..."]] },
+    trex: { hide: ["#94703c", "#5f4522", "#dcc290", "#5f4522"], legs: [6, 11, 4], arm: [15, 14], reach: 1,
+      head: [4, 0, ["...hhhhhhh.......", "..hhhhhhhhh......", ".hhhhhhhhhhhh....", ".hhhhhhbbddbbb...", ".hhhhhbbbbkbbbbb.", ".hhHhhbbbbkbbbbb.", ".hhhhbbbbbbbbbbb.", ".hhhbrbbbbbbbbbb.", "..hhbbbwdwdwdwdw.", "...bbbbbdddddd...", "...bbbbbbbbbbbb..", "....bbbbbbbbbb..."]],
+      body: [0, 11, ["b.....jjjjjjjj..", "bb....jjjjjjjjj.", "bbb..jjjjjjjjjj.", "dbbbbbjjjjjjjj..", ".dbbbbbjjjjll...", "..ddbbbblllll..."]] },
+  };
+  const FLAP = [["cb..............bc", "bppb..........bppb", ".bpppb......bpppb.", "..bpppbjjjjbpppb..", "...ppPbjjjjbPpp...", "....p..llll..p...."],
+    ["..................", "......bjjjjb......", ".bbbbbbjjjjbbbbbb.", "bpppPppllllppPpppb", "bpp.pp......pp.ppb", "c................c"]];
+
+  // What a body does in each cel: head and body shift, foot positions (how far
+  // from the hip, how high), where the hand goes. "air" and "down" lie him flat.
+  function poseOf(action, fi, idle) {
+    const S = (o) => Object.assign({ hx: 0, hy: 0, bx: 0, by: 0, a: [-1, 0], b: [1, 0] }, o);
+    if (idle) return S({ hy: fi === 1 ? 1 : 0, a: [0, 0], b: [0, 0], blink: fi === 2 });
+    const T = {
+      dive: [S({ hx: 1, hy: 1, a: [-2, 1], b: [1, 0], reach: 1 }), S({ hx: 1, hy: 1, by: -1, a: [-3, 1], b: [-1, 1], reach: 1 }), S({ lie: "air" }), S({ lie: "air", hy: 1, by: 1 })],
+      tackle: [S({ hx: 1, a: [-1, 0], b: [2, 0], reach: 1 }), S({ hx: 1, hy: 1, bx: 1, a: [-3, 0], b: [1, 0], reach: 1 }), S({ lie: "air" }), S({ lie: "air", hy: 1, by: 1 })],
+      tackled: [S({ hx: -1, a: [-1, 0], b: [2, 1], up: 1 }), S({ hx: -2, hy: 1, bx: -1, by: 1, a: [0, 0], b: [3, 2], up: 1, blink: 1 }), S({ hx: -1, hy: 3, by: 2, sit: 1, blink: 1 }), S({ lie: "down" })],
+      prone: [0, 1, 2, 3].map(() => S({ lie: "down" })),
+      catchHigh: [S({ up: 1 }), S({ hy: -1, by: -1, a: [-1, 1], b: [1, 1], up: 1 }), S({ hy: -1, by: -1, a: [-1, 2], b: [1, 2], up: 1 }), S({})],
+      catchLow: [S({ hx: 1, hy: 1 }), S({ hx: 1, hy: 2, by: 1 }), S({ hx: 1, hy: 2, by: 1 }), S({ hy: 1 })],
+      catch: [S({}), S({ hx: 1 }), S({ hx: 1, hy: 1 }), S({})],
+      diveCatch: [S({ hx: 1, hy: 1, a: [-2, 1], b: [0, 1] }), S({ lie: "air" }), S({ lie: "air" }), S({ lie: "air", hy: 1, by: 1 })],
+      throw: [S({ hx: -1, a: [-2, 0], b: [1, 0] }), S({ hx: -1, a: [-2, 0], b: [2, 1] }), S({ hx: 1, a: [-2, 0], b: [2, 0] }), S({ hx: 1, hy: 1, a: [-2, 1], b: [2, 0] })],
+      celebrate: [S({ up: 1, a: [0, 0], b: [0, 0] }), S({ hy: -1, by: -1, a: [-1, 2], b: [1, 1], up: 1 }), S({ up: 1, blink: 1, a: [0, 0], b: [0, 0] }), S({ hy: -1, by: -1, a: [-1, 1], b: [1, 2], up: 1 })],
+      stiff: [S({ hx: -1, a: [-2, 0], b: [1, 0] }), S({ a: [-2, 0], b: [2, 0] }), S({ hx: 1, a: [-2, 0], b: [2, 0] }), S({ a: [-1, 0], b: [1, 0] })],
+      shoved: [S({ hx: -1, b: [2, 0] }), S({ hx: -2, bx: -1, a: [-1, 0], b: [2, 1] }), S({ hx: -2, hy: 1, bx: -1, a: [-2, 0], b: [3, 1] }), S({ hx: -1, a: [-1, 0], b: [2, 0] })],
+      getup: [S({ lie: "down" }), S({ hy: 3, by: 2, sit: 1 }), S({ hx: 1, hy: 2, by: 1, a: [-1, 0], b: [2, 0] }), S({})],
+    };
+    if (action) return T[action][fi % 4];
+    return [S({ a: [-2, 0], b: [2, 0] }), S({ hy: -1, by: -1, a: [0, 0], b: [0, 1], swing: 1 }), S({ a: [2, 0], b: [-2, 0], swing: 1 }), S({ hy: -1, by: -1, a: [0, 1], b: [0, 0] })][fi % 4];
+  }
+
+  const PAD = 4, CELLS = 22 + 2 * PAD, GROUND = 21 + PAD;   // margin for hats, canvas side, sole line
+  // o: {key, jersey, helmet, skin, feats, small, legend, rampage, action, fi, idle, hand}
+  function paintDino(ctx, u, o) {
+    const N = CELLS, B = BUDS[o.key], P = poseOf(o.action, o.fi, o.idle), [b, d, l, p] = o.skin || B.hide;
+    const pal = { b, d, l, p, P: mix(p, "#101018", .3), j: o.jersey, h: o.helmet, H: mix(o.helmet, lumOf(o.helmet) > 60 ? "#101018" : "#ffffff", .38),
+      c: "#f6ecd0", o: "#f2a03d", w: "#ffffff", k: o.rampage ? "#ff2222" : "#14141c", r: mix(b, "#ff6b6b", .55) };
+    let g = Array.from({ length: N }, () => Array(N).fill(null));
+    const set = (x, y, c) => { x = Math.round(x) + PAD; y = Math.round(y) + PAD; if (c && x >= 0 && x < N && y >= 0 && y < N) g[y][x] = c; };
+    const box = (x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) set(x + i, y + j, c); };
+    const stamp = (x, y, rows) => rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] !== ".") set(x + i, y + j, pal[r[i]]); });
+    const has = (f) => o.feats && o.feats.includes(f);
+    const [HX, HY, HR] = B.head, [BX, BY, BR] = B.body, lie = P.lie, flying = o.key === "quetz" && !o.action && !o.idle && o.fi > 1;
+    const boot = o.legend ? "#ffd23f" : null, sleeve = has("sleeve") ? "#f4f6f1" : null;
+    // where the jersey sits in the standing body: gear hangs off it
+    let jx0 = 99, jx1 = 0, jy0 = 99, jy1 = 0;
+    BR.forEach((r, y) => { for (let x = 0; x < r.length; x++) if (r[x] === "j") { jx0 = Math.min(jx0, BX + x); jx1 = Math.max(jx1, BX + x); jy0 = Math.min(jy0, BY + y); jy1 = Math.max(jy1, BY + y); } });
+    let hx = HX + P.hx, hy = HY + P.hy, bx = P.bx, by = P.by;
+
+    if (flying) {
+      stamp(2, 8, FLAP[o.fi - 2]); hx = 7; hy = 5;
+    } else if (lie) {
+      layFlat();
+    } else {
+      legs(); wearBehind();
+      stamp(BX + bx, BY + by, BR);
+      wearOnBody(jx0 + bx, jx1 + bx, jy0 + by, jy1 + by);
+    }
+    if (o.key === "quetz" && !flying && !lie) for (let y = hy + HR.length; y < BY + by + 1; y++) box(10 + P.hx, y, 4, 1, b);
+    stamp(hx, hy, HR);
+    if (!flying) arms();
+    wearOnHead();
+    if (o.small && !lie) for (const y of [hy + 2, jy0 + 2]) { g.splice(y + PAD, 1); g.unshift(Array(N).fill(null)); }
+    if (o.small) g = g.map((r) => { const q = r.slice(); q.splice(hx + 3 + PAD, 1); q.unshift(null); return q; });
+
+    ctx.fillStyle = "#10141f";
+    const ink = Math.max(1, Math.round(u / 2));
+    g.forEach((r, y) => r.forEach((c, x) => { if (c) ctx.fillRect(x * u - ink, y * u - ink, u + 2 * ink, u + 2 * ink); }));
+    g.forEach((r, y) => r.forEach((c, x) => { if (c) { ctx.fillStyle = c; ctx.fillRect(x * u, y * u, u, u); } }));
+
+    function legs() {
+      const [h0, h1, t] = B.legs, hip = BY + by + BR.length - 1, far = mix(b, d, .7);
+      const leg = (x, [off, lift], c) => {
+        const foot = 20 - lift; if (P.sit) { box(x + 1, 19, 4, 2, c); box(x + 5, 18, 1, 3, boot || d); return; }
+        for (let y = hip; y <= foot; y++) box(x + bx + off * (y - hip) / Math.max(1, foot - hip), y, t, 1, c);
+        const fx = Math.round(x + bx + off);
+        box(fx, foot, t + (B.quad ? 0 : 1), 1, boot || c);
+        if (B.quad) for (let i = 0; i < t; i += 2) set(fx + i, foot, boot || pal.c); else if (!boot) set(fx + t, foot, has("nails") ? "#ff5fb0" : pal.c);
+        if (B.sickle) set(fx + t, foot - 1, pal.p);
+        if (has("wingshoes")) { box(fx, foot, t + 1, 1, "#ffd23f"); set(fx - 1, foot - 1, "#ffffff"); set(fx - 2, foot - 2, "#ffffff"); set(fx - 1, foot - 2, "#ffffff"); set(fx - 3, foot - 3, "#ffffff"); }
+      };
+      const half = ([q, r]) => [Math.sign(q) * Math.min(1, Math.abs(q)), r];
+      if (B.quad) { leg(h0 + 2, half(P.b), far); leg(h1 + 2, half(P.a), far); leg(h0, half(P.a), b); leg(h1, half(P.b), b); }
+      else { leg(h1, P.b, far); leg(h0, P.a, b); }
+    }
+    // stretched out: head first, tail trailing, belly on the grass
+    function layFlat() {
+      const y = lie === "down" ? 20 : 17 + P.by;
+      if (B.quad) {
+        const rows = BR.slice(); if (o.key === "trike") rows.splice(3, 0, rows[3], rows[3], rows[3]); hy = y - HR.length + 1; by = y - (BY + rows.length - 1);
+        box(B.legs[0] - 2, y, 4, 1, d); stamp(BX, BY + by, rows); box(B.legs[1], y, 4, 1, d);
+        for (const x of [0, 2, 4]) { set(B.legs[0] - 3 + x, y, boot || pal.c); set(B.legs[1] - 1 + x, y, boot || pal.c); }
+        return;
+      }
+      hx = Math.min(HX + 2, 22 - Math.max(...HR.map((r) => r.replace(/\.+$/, "").length))); hy = y - HR.length + 1;
+      const top = y - (B.quill || o.key === "deino" || B.legs[2] > 2 ? 7 : 6) - (B.wing || B.claws ? 1 : 0), tip = B.quill || o.key === "troodon" || o.key === "deino" ? p : b;
+      if (o.key === "spino") stamp(0, top - 6, ["....pPpP", "..PpPpPpP", ".pPpPpPpPp", ".pPpPpPpPp", ".pPpPpPpPp", ".pPpPpPpPp"]);
+      if (B.wing) stamp(-3, top - 5, ["...bbb.......", "..bpppbb.....", ".bpppPppbbb..", "bppPpppPppbb.", "bpppPpppPpbbb"]);
+      if (o.key === "deino") { stamp(1, top - 4, ["..p.p.p...", ".pPpPpPp..", "pPpPpPpPp.", "bbbbbbbbbb"]); }
+      box(-2, top - 2, 1, 2, tip); box(-2, top, 3, 2, b); box(-1, top + 2, 3, 1, d);                // tail in the air
+      box(1, top + 1, 3, y - top, b); const chest = hx + (B.wing ? 5 : 1); box(3, top, chest, y - top, pal.j); box(4, y, chest - 1, 1, l);
+      box(-1, y - 1, 5, 2, mix(b, d, .7)); box(-2, y - 2, 1, 3, boot || pal.c);   // soles behind him
+      if (B.sickle) set(-2, y - 3, p);
+      if (has("cape")) box(2, top - 1, 7, 3, "#d6283a");
+    }
+    function arms() {
+      if (!B.arm) return;
+      const [ax0, ay0] = B.arm, tone = mix(b, d, .45), claw = has("nails") ? "#ff5fb0" : B.claws ? pal.c : tone;
+      if (lie) { const y = lie === "down" ? 20 : 17 + P.by, x = Math.min(21, hx + 12); box(x - Math.min(3, B.reach), y, Math.min(3, B.reach) + 1, 1, tone); set(x, y, claw); if (B.claws) box(x, y - 1, 1, 2, claw); return; }
+      const ax = ax0 + bx - 1, ay = ay0 + by - 1, r = B.reach, fat = has("bigarm") ? 2 : B.claws ? 2 : 1;
+      let tx = ax + r + 1, ty = ay + (P.swing ? 0 : 1);
+      if (P.up) { tx = ax + Math.min(6, r + 3); ty = ay - Math.min(4, r + 1); }
+      else if (o.hand) { const dx = o.hand.x + 3 - ax, dy = o.hand.y + 6 - ay, q = Math.min(1, (r + 1) / (Math.hypot(dx, dy) || 1)); tx = ax + dx * q; ty = ay + dy * q; }
+      else if (P.reach) { tx = ax + r + 1; ty = ay; }
+      else if (has("bigarm")) { tx = ax + 4; ty = ay; }
+      const n = Math.max(1, Math.round(Math.max(Math.abs(tx - ax), Math.abs(ty - ay))));
+      for (let i = 0; i <= n; i++) box(ax + (tx - ax) * i / n, ay + (ty - ay) * i / n, 1, i < n ? fat : 1, i === n ? claw : sleeve || (has("wristband") && i === n - 1 ? "#ffd23f" : tone));
+      if (B.claws) { set(tx + 1, ty, pal.c); set(tx + 1, ty + 1, pal.c); }
+      if (B.quill) { set(ax, ay + 1, p); if (n > 1) set(ax + (tx - ax) / 2, ay + (ty - ay) / 2 + 1, p); }
+      const free = !o.hand && !P.up;   // props go away while his hands are busy
+      if (has("cannon")) { // the arm IS the gun
+        const cx = ax, cy = Math.min(ay, Math.round(ty)) - 1;
+        if (free) { box(cx, cy, 7, 3, "#5d6675"); box(cx, cy, 7, 1, "#8f9aab"); box(cx + 1, cy, 1, 3, "#ffd23f"); box(cx + 6, cy - 1, 2, 5, "#39404c"); set(cx + 7, cy + 1, "#ff7a1f"); }
+        else for (let i = 0; i <= n; i++) box(ax + (tx - ax) * i / n, ay + (ty - ay) * i / n - 1, 2, 3, i === 1 ? "#ffd23f" : i >= n - 1 ? "#39404c" : "#5d6675");
+      }
+      if (has("bionic")) { for (let i = 0; i <= n; i++) box(ax + (tx - ax) * i / n, ay + (ty - ay) * i / n - 1, 1, 3, i % 2 ? "#8793a3" : "#dfe6ee"); box(tx, ty - 1, 2, 3, "#dfe6ee"); set(tx, ty, "#ff2a2a"); }
+      if (has("usa")) for (let i = 1; i <= n; i++) box(ax + (tx - ax) * i / n, ay + (ty - ay) * i / n, 1, 2, i === n ? tone : ["#2456b8", "#e8262b", "#f4f6f1"][i % 3]);
+      if (has("watch")) { box(tx - 1, ty - 1, 2, 3, "#ffd23f"); set(tx - 1, ty, "#bff1ff"); set(tx, ty - 2, "#ffffff"); }
+      if (free) {
+        const hold = (rows, x, y, q) => rows.forEach((r2, j) => { for (let i = 0; i < r2.length; i++) if (r2[i] !== ".") set(tx + x + i, ty + y + j, q[r2[i]]); });
+        if (has("saber")) hold(["......gg", ".....gg.", "....gg..", "...gg...", "..gg....", ".ss.....", "ss......"], 0, -6, { g: "#7dffb0", s: "#aeb6c2" });
+        if (has("zap")) hold(["..yy", ".yy.", "yyyy", "..y.", ".y..", "y..."], 0, -4, { y: "#fff04d" });
+        if (has("bomb")) hold(["...f", "..s.", ".kk.", "kwkk", "kkkk", ".kk."], 0, -4, { f: "#ff7a1f", s: "#e6c88c", k: "#23262f", w: "#8f9aab" });
+        if (has("dart")) hold(["r....", "rggww", "r...."], 0, -1, { r: "#e8262b", g: "#ffd23f", w: "#f4f6f1" });
+        if (has("gamepad")) hold(["wwwww", "wkwrw", "w...w"], -1, -1, { w: "#e8ecf2", k: "#14141c", r: "#e8262b" });
+        if (has("corn")) hold(["..yy.", ".yoyy", ".yyoy", ".yoyy", "gyyog", "ggygg", ".ggg."], -1, -4, { y: "#ffe14d", o: "#e8a91c", g: "#6cc04a" });
+        if (has("snowball")) hold([".ww.", "wwww", "wwwi", ".ii."], 0, -2, { w: "#ffffff", i: "#a9dcf5" });
+        if (has("dumbbell")) hold(["kk...kk", "kk...kk", "kkssskk", "kk...kk", "kk...kk"], -2, -2, { k: "#2b303a", s: "#c3ccd6" });
+        if (has("axe")) hold(["..b..", "sssrr", "ssbrr", "s.b..", "..b..", "..b..", "..b.."], -1, -4, { b: "#b07a3c", s: "#dfe6ee", r: "#e8262b" });
+        if (has("letter")) hold(["kwwwwk", "wkwwkw", "wwkkww", "wwrrww", "wwwwww"], 0, -3, { w: "#f7f3e6", k: "#a39a80", r: "#e8262b" });
+        if (has("book")) hold(["rrrr", "rwwr", "rrrr", "wwww"], 0, -2, { r: "#8f2430", w: "#f7f3e6" });
+      }
+      if (has("clipboard")) { box(tx, ty - 2, 3, 4, "#e6c88c"); box(tx + 1, ty - 2, 1, 1, "#8892a0"); box(tx + 1, ty, 2, 1, "#7a6236"); }
+      if (has("lefty") && !o.hand && !P.up) { box(tx, ty - 1, 3, 2, "#8f4c20"); set(tx + 1, ty - 1, "#f4f6f1"); }
+    }
+    function wearBehind() {
+      const x = jx0 + bx, y = jy0 + by;
+      if (has("rocket")) stamp2(x - 5, y - 4, ["...r..", "..rrr.", "..www.", "..wrw.", "..www.", ".kkkk.", o.fi % 2 ? "yff..." : ".ff...", o.fi % 2 ? "yy...." : "fy...."], { r: "#e8262b", w: "#e4e9f0", k: "#39404c", f: "#ff7a1f", y: "#ffd23f" });
+      if (has("wings")) stamp2(x - 6, y - 4, ["ww.....", "www....", "wwww...", ".wwwww.", ".swwwww", "..swwww", "...ssww"], { w: "#ffffff", s: "#c9d8ea" });
+      if (has("robe")) { box(x - 1, y - 1, 5, 2, "#8a5f38"); box(x - 2, y + 1, 4, 3, "#8a5f38"); box(x - 3, y + 4, 4, 3, "#6b4526"); }
+      if (has("sun")) stamp2(-3, 2 + P.hy, ["..y..", ".yoy.", "yoooy", ".yoy.", "..y.."], { y: "#ffd23f", o: "#ff9d2e" });
+      if (has("cape")) { const x = jx0 + bx - 3, y = jy0 + by; box(x + 1, y, 4, 2, "#d6283a"); box(x, y + 2, 4, 3, "#d6283a"); box(x - 1, y + 4, 2, 2, "#a81c2c"); }
+    }
+    function stamp2(x, y, rows, q) { rows.forEach((r2, j) => { for (let i = 0; i < r2.length; i++) if (r2[i] !== ".") set(x + i, y + j, q[r2[i]]); }); }
+    function wearOnBody(x0, x1, y0, y1) {
+      if (has("blazer")) { box(x0, y0, 3, y1 - y0 + 1, "#f7f7fb"); box(x1 - 1, y0, 1, y1 - y0 + 1, "#f7f7fb"); set(x0 + 3, y0, "#d5d9e6"); box(x0, y1, 3, 1, "#d5d9e6"); }
+      if (has("spots")) for (const [i, j] of [[-6, 3], [-4, 4], [-2, 4], [-3, 5]]) set(x0 + i, y0 + j, "#ffffff");
+      if (has("tigerstripes")) for (const [i, j, h] of [[-6, 1, 2], [-4, 2, 3], [-2, 3, 3]]) box(x0 + i, y0 + j, 1, h, "#1a1a20");
+      if (has("rattle")) { stamp2(BX + bx - 1, BY + by - 2, ["yy", "dd", "yy", "dd"], { y: "#f0dc9a", d: "#a8803a" }); for (const [i, j] of [[-4, 3], [-2, 4], [-5, 2]]) set(x0 + i, y0 + j, p); }
+      if (has("beads")) for (let i = 0; i < 6; i++) set(x1 - 5 + i, y0 + 1 + (i === 0 || i === 5 ? 0 : i === 1 || i === 4 ? 1 : 2), ["#8b3fd1", "#ffd23f", "#2fae4a"][i % 3]);
+      if (has("cape")) box(x0 - 1, y0 + 1, 3, y1 - y0, "#d6283a");
+      if (has("towel")) box(x0 + 2, y1, 2, 4, "#f4f6f1");
+      if (has("chain") || has("lei")) for (let i = 0; i < 6; i++) set(x1 - 5 + i, y0 + 1 + (i === 0 || i === 5 ? 0 : i === 1 || i === 4 ? 1 : 2) - (B.quad ? 0 : 0), has("lei") ? ["#ff5fb0", "#ffd23f"][i % 2] : "#ffd23f");
+    }
+    function wearOnHead() {
+      const at = (ch) => { const r = []; HR.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === ch) r.push([hx + x, hy + y]); }); return r; };
+      const hat = at("h"), eye = at("k"), top = Math.min(...hat.map((c) => c[1])), hl = Math.min(...hat.map((c) => c[0]));
+      const crown = hat.filter((c) => c[1] <= top + 1).map((c) => c[0]), tl = Math.min(...crown), tr = Math.max(...crown), tw = tr - tl + 1;
+      const ex = eye[0][0], ey = eye[0][1], e2 = eye[eye.length - 1][1], jaw = hy + HR.length - 1;
+      if (P.blink || lie === "down") { box(ex, ey, 1, e2 - ey + 1, b); box(ex - 1, e2, 3, 1, pal.k); }
+      else if (o.legend && !o.rampage) set(ex, ey, "#ffd23f");
+      if (!o.feats || !o.feats.length) return;
+      const RED = "#e8262b", WHITE = "#f4f6f1", GOLD = "#ffd23f";
+      if (has("hair")) { box(tl - 1, top, tw, 1, "#ffd970"); box(hl - 1, top + 1, 3, 1, "#ffd970"); box(hl - 1, top + 2, 2, 8, "#ffd970"); box(hl - 2, top + 6, 2, 5, "#e9b94a"); }
+      if (has("dreads")) for (const [x, n] of [[-1, 8], [1, 9], [3, 7]]) { box(hl + x, top + 2, 1, n, "#3a251a"); set(hl + x, top + 2 + n, GOLD); }
+      if (has("speed")) { box(hl - 3, top + 1, 6, 1, WHITE); box(hl - 2, top + 2, 5, 1, "#cfe2f5"); box(hl - 1, top + 3, 4, 1, WHITE); box(hl - 4, top, 3, 1, WHITE); }
+      if (has("bolt")) for (const [x, y] of [[3, 0], [2, 1], [3, 1], [1, 2], [2, 2], [3, 2], [2, 3], [1, 4]]) set(hl + x, top + 1 + y, "#fff04d");
+      if (has("star")) for (const [x, y] of [[2, 0], [1, 1], [2, 1], [3, 1], [0, 2], [1, 2], [2, 2], [3, 2], [4, 2], [1, 3], [3, 3]]) set(hl + x, top + 1 + y, o.legend ? GOLD : lumOf(o.helmet) > 170 ? "#1d3f8f" : WHITE);
+      if (has("mohawk")) for (let i = 0; i < tw; i++) box(tl + i, top - 1 - (i % 2), 1, 2 + (i % 2), o.legend ? "#ff3b2f" : "#3a2414");
+      if (has("spikes")) for (let i = 0; i < tw; i += 3) { box(tl + i, top - 1, 2, 2, "#dfe4ea"); set(tl + i, top - 2, "#dfe4ea"); }
+      if (has("ice")) { for (let i = 0; i < tw; i += 2) box(tl + i, top - 1 - (i % 4 ? 0 : 1), 1, 2, "#9fe0ff"); box(tl, top, tw, 1, "#d6f3ff"); }
+      if (has("flame")) { box(tl - 1, top, tw, 2, "#ff7a1f"); box(tl - 2, top - 1, 4, 2, "#ff4a1f"); box(tl - 3, top - 2, 2, 1, "#ff4a1f"); box(tl + 1, top - 2, 1, 2, "#ff4a1f"); box(tl + 2, top, 3, 1, GOLD); }
+      if (has("cheese")) { box(tl - 1, top, tw + 3, 2, GOLD); box(tl + 1, top - 1, tw + 1, 1, GOLD); box(tl + 3, top - 2, tw - 1, 1, GOLD); set(tl + 1, top, "#d99a12"); set(tl + 4, top + 1, "#d99a12"); set(tr, top - 1, "#d99a12"); }
+      if (has("crown")) { box(tl, top - 1, 6, 2, GOLD); for (const i of [0, 2, 5]) set(tl + i, top - 2, GOLD); set(tl + 2, top, RED); set(tl + 4, top, "#3b7be0"); }
+      if (has("halo")) box(tl, top - 2, tw, 1, "#fff2a0");
+      if (has("headband")) { const y = Math.max(top + 2, ey - 2); box(hl, y, ex - hl + 2, 1, RED); set(hl - 1, y + 1, RED); set(hl - 2, y + 2, RED); set(hl - 1, y + 2, "#b81a20"); set(hl - 1, y + 3, "#b81a20"); }
+      if (has("visor") || has("goldvisor")) { box(ex - 2, ey, 4, e2 - ey + 1, has("goldvisor") ? "#ffb52e" : "#4f9fe6"); box(ex - 1, ey, 2, 1, "#eaf6ff"); }
+      if (has("shades")) { box(ex - 4, ey, 6, 1, "#0a0a10"); box(ex - 2, ey + 1, 2, 1, "#0a0a10"); box(ex + 1, ey + 1, 1, 1, "#0a0a10"); set(ex, ey + 1, b); if (e2 > ey + 1) set(ex, e2, b); set(ex - 1, ey, "#8ec7ff"); }
+      if (has("beard")) { const c = o.legend ? "#3b2a20" : "#e4e6ea"; box(ex - 3, jaw, 6, 1, c); box(ex - 2, jaw + 1, 4, 1, c); box(ex - 1, jaw + 2, 2, 1, c); }
+      if (has("eyeblack")) box(ex - 1, e2 + 2, 3, 1, "#14141c");
+      if (has("warpaint")) for (const x of [-2, 0, 2]) set(ex + x, e2 + 1, RED);
+      if (has("scar")) for (const [x, y] of [[-2, -1], [-1, 0], [-1, 1], [-2, 2]]) set(ex + x, ey + y, "#ffd9d0");
+      if (has("goldtooth")) set(ex + 1, jaw - 1, GOLD);
+      if (has("bandana")) { box(ex - 5, jaw + 1, 7, 1, RED); box(ex - 3, jaw + 2, 3, 1, RED); }
+      if (has("cowboy")) { box(tl - 3, top + 1, tw + 6, 1, "#f1e6cf"); box(tl, top - 2, tw, 3, "#f1e6cf"); box(tl + 1, top - 3, 2, 1, "#f1e6cf"); box(tr - 2, top - 3, 2, 1, "#f1e6cf"); box(tl, top, tw, 1, "#2456b8"); set(tl + (tw >> 1), top - 1, "#2456b8"); set(tl - 3, top, "#f1e6cf"); set(tr + 3, top, "#f1e6cf"); }
+      if (has("fedora")) { box(tl - 2, top + 1, tw + 5, 1, "#2b2f3b"); box(tl, top - 2, tw - 1, 3, "#2b2f3b"); box(tl, top, tw - 1, 1, "#ffd23f"); }
+      if (has("gradcap")) { box(tl - 2, top - 1, tw + 4, 1, "#23262f"); box(tl, top, tw, 1, "#23262f"); box(tl + 1, top - 2, tw - 2, 1, "#23262f"); box(tl - 2, top, 1, 3, GOLD); }
+      if (has("wizard")) { stamp2(tl - 3, top - 5, ["...pp......", "....pp.....", "...ppyp....", "...pppp....", "..pypppp...", "..ppppyp...", "ppppppppppp"], { p: "#4a2f8f", y: GOLD }); }
+      if (has("beanie")) { box(tl - 1, top - 1, tw + 2, 2, "#2f7fd6"); box(tl - 2, top + 1, tw + 4, 1, WHITE); box(tl + (tw >> 1) - 1, top - 3, 2, 2, WHITE); }
+      if (has("glasses")) { box(ex - 2, ey - 1, 5, 4, GOLD); box(ex - 1, ey, 3, 2, "#ffffff"); box(ex, ey, 1, 2, pal.k); box(hl + 2, ey, ex - hl - 4, 1, GOLD); }
+      if (has("firehat")) stamp2(tl - 3, top - 3, ["....rrrrrr....", "...rrrrrggr...", "..rrrrrrggrr..", "..rrrrrrggrr..", "dddddddddddddd", "dd............"], { r: "#e8262b", g: GOLD, d: "#a5161f" });
+      if (has("antlers")) stamp2(tl - 1, top - 3, ["a.a....a.a", "a.a....a.a", ".aa....aa.", "..a....a.."], { a: "#e0bd86" });
+      if (has("shards")) stamp2(tl - 2, top - 3, ["......w.....", "..w..wi..w..", "..wi.wi.wi..", "w.wi.wi.wi.w", "wiwiwwiiwiwi", ".wiiwiiiwii."], { w: "#f2fcff", i: "#7fd0f7" });
+      if (has("ears")) { stamp2(tl - 3, top - 2, ["ee....", "epee..", ".eppe.", "..eee."], { e: "#b8783f", p: "#ffc9b8" }); stamp2(tr - 2, top - 3, ["..ee", ".epe", "epe.", "ee.."], { e: "#b8783f", p: "#ffc9b8" }); }
+      if (has("rednose")) { let nx = ex; for (const c of at("b").concat(at("d"))) if (c[1] >= ey && c[1] <= ey + 2) nx = Math.max(nx, c[0]); box(nx - 1, ey, 3, 3, "#ff2a2a"); set(nx - 1, ey, "#ffb3a8"); }
+      if (has("stache")) { box(ex + 1, ey + 2, 3, 1, "#5b3216"); box(ex, ey + 3, 4, 1, "#5b3216"); set(ex - 1, ey + 4, "#5b3216"); set(ex, ey + 4, "#5b3216"); }
+      if (has("aviators")) { box(hl + 3, ey - 1, ex - hl, 1, GOLD); box(ex - 3, ey - 1, 5, 1, GOLD); box(ex - 3, ey, 5, 1, "#1b2230"); box(ex - 2, ey + 1, 3, 1, "#1b2230"); set(ex + 1, ey + 1, b); box(ex - 2, ey, 2, 1, "#8ec7ff"); if (e2 > ey + 1) set(ex, e2, b); }
+      if (has("pinkshades")) { box(ex - 3, ey, 6, 2, "#ff4fa3"); box(ex - 2, ey, 2, 1, "#ffc2e0"); if (e2 > ey + 1) box(ex - 1, e2, 3, 1, b); box(hl + 3, ey, ex - hl - 6, 1, "#14141c"); }
+      if (has("robo")) { box(ex - 2, ey - 2, 4, 5, "#c9d2dc"); box(ex - 2, ey + 2, 4, 1, "#8793a3"); box(ex - 1, ey - 1, 3, 3, "#1b2230"); box(ex, ey, 1, 1, "#ff2a2a"); set(ex + 1, ey, "#ff2a2a"); }
+      if (has("band")) { const y = Math.max(top + 2, ey - 3); box(hl, y, ex - hl + 2, 2, RED); for (let i = hl + 1; i < ex + 1; i += 3) set(i, y + (i % 2), WHITE); set(hl - 1, y + 1, RED); set(hl - 2, y + 2, RED); set(hl - 3, y + 2, RED); set(hl - 4, y + 3, "#b81a20"); set(hl - 1, y + 3, RED); set(hl - 2, y + 4, RED); set(hl - 2, y + 5, "#b81a20"); }
+      if (has("doe")) { box(ex - 1, ey - 1, 3, 4, "#14141c"); box(ex, ey - 1, 1, 2, "#ffffff"); set(ex - 2, ey - 1, "#14141c"); set(ex + 2, ey - 2, "#14141c"); }
+      if (has("wideeye")) { box(ex - 1, ey - 1, 3, 4, "#ffffff"); box(ex, ey, 1, 2, "#14141c"); }
+      if (has("headset")) { box(hl + 2, top, 1, 4, "#23262f"); box(hl + 1, ey, 3, 3, "#23262f"); set(hl + 2, ey + 1, "#6de07a"); set(hl + 3, ey + 3, "#23262f"); box(hl + 4, ey + 4, 4, 1, "#23262f"); set(hl + 8, ey + 4, "#e8262b"); }
+      if (has("vr")) { box(hl, ey, ex - hl, 2, "#eef2f7"); box(ex - 2, ey - 2, 6, 5, "#23262f"); box(ex - 1, ey, 5, 1, "#55e0ff"); set(ex + 3, ey - 1, "#55e0ff"); box(ex - 2, ey - 2, 6, 1, "#59606e"); }
+      if (has("mullet") && !lie) { box(hl, ey + 2, 3, 3, "#7a4a22"); box(hl - 1, ey + 4, 3, 3, "#7a4a22"); set(hl - 2, ey + 6, "#7a4a22"); }
+      if (has("bullseye")) stamp2(hl + 1, top + 1, [".www.", "wrrrw", "wrwrw", "wrrrw", ".www."], { w: WHITE, r: RED });
+      if (has("angry")) { set(ex - 2, ey - 2, "#14141c"); set(ex - 1, ey - 2, "#14141c"); set(ex, ey - 1, "#14141c"); set(ex + 1, ey - 1, "#14141c"); }
+      if (has("ghost") && !lie) ["..www..", ".wwwww.", ".wkwkw.", ".wwwww.", ".w.w.w."].forEach((r, y) => { for (let x = 1; x < 6; x++) if (r[x] !== ".") set(x - 1, 5 + y + P.hy, r[x] === "k" ? "#14141c" : "#f0f4ff"); });
+    }
+  }
+
+  // art: {key, look, idle, action, hands, hd} turns the painter on. Without it
+  // (the crowd, the little flyers) the flat map is drawn as before. The painted
+  // canvas is bigger than the w/h physics box: draw it at +ox,+oy.
+  function buildSpecies(spec, jersey, helmet, scale, rampage, art) {
     const [b, d, l] = spec.body;
     const pal = {
       b: rampage ? "#6d4520" : b,
@@ -804,13 +1077,24 @@
     const mirrorRows = (rows) => rows.map((row) => row.map(([a, b]) => [wpx - b, wpx - a]).reverse());
     const out = { R: [], L: [], mask: { R: [], L: [] }, w: wpx, h: hpx, n: spec.frames.length };
     for (const map of spec.frames) {
-      const cR = makeCanvas(wpx, hpx);
+      const fi = out.R.length, u = art ? art.hd || Math.min(3, scale) : scale, cw = art ? CELLS * u : wpx, ch = art ? cw : hpx;
+      const cR = makeCanvas(cw, ch);
       const rctx = cR.getContext("2d");
-      drawMap(rctx, map, pal, scale, 0, 0);
+      if (art) {
+        const k = art.look || {};
+        // soles on the same line the flat maps stood on, centred on the box
+        out.ox = Math.round((wpx - cw) / 2); out.oy = Math.round(hpx * 15 / 16 - GROUND * u);
+        const face = BUDS[art.key].head, ky = face[2].findIndex((r) => r.includes("k"));
+        out.eye = [out.ox + (PAD + face[0] + face[2][ky].indexOf("k")) * u, out.oy + (PAD + face[1] + ky) * u];
+        paintDino(rctx, u, {
+          key: art.key, jersey, helmet, rampage, skin: k.skin, feats: k.feats, small: k.small, legend: k.legend,
+          action: art.action, fi, idle: art.idle, hand: art.hands && art.hands[fi],
+        });
+      } else drawMap(rctx, map, pal, scale, 0, 0);
       out.R.push(cR);
-      const cL = makeCanvas(wpx, hpx);
+      const cL = makeCanvas(cw, ch);
       const g = cL.getContext("2d");
-      g.translate(wpx, 0); g.scale(-1, 1);
+      g.translate(cw, 0); g.scale(-1, 1);
       g.drawImage(cR, 0, 0);
       out.L.push(cL);
       const rows = maskRows(map);
@@ -1867,7 +2151,12 @@
     const flip = (point) => point ? { x: width - point.x, y: point.y } : null;
     return { ball: flip(anchor.ball), contact: flip(anchor.contact), hands: anchor.hands.map(flip) };
   }
-  function buildCompactActionPack(spec, jersey, helmet, key, action, scale, rampage) {
+  function lazy(obj, name, make) {
+    Object.defineProperty(obj, name, { enumerable: true, configurable: true, get() {
+      const v = make(); Object.defineProperty(obj, name, { value: v, enumerable: true }); return v;
+    } });
+  }
+  function buildCompactActionPack(spec, jersey, helmet, key, action, scale, rampage, look) {
     const frames = [], rawAnchors = [];
     // Quetz frame 2+ is intentionally wings-open flight art. Grounded action
     // packs (catch, tackle, celebrate, etc.) may only be authored from its
@@ -1883,16 +2172,19 @@
       const authored = compactActionFrame(source, key, action, fi, count);
       frames.push(authored.map); rawAnchors.push(authored.anchor);
     }
-    const pack = buildSpecies({ body: spec.body, accent: spec.accent, frames }, jersey, helmet, scale, rampage);
+    const pack = buildSpecies({ body: spec.body, accent: spec.accent, frames }, jersey, helmet, scale, rampage,
+      BUDS[key] && { key, look, action, hands: rawAnchors.map((a) => a.hands && a.hands[0] && { x: a.hands[0].x + .5, y: a.hands[0].y + .5 }) });
     const right = rawAnchors.map((anchor) => scaleActionAnchor(anchor, scale));
     pack.action = action;
     pack.compact = true;
     pack.anchor = { R: right, L: right.map((anchor) => mirrorActionAnchor(anchor, pack.w)) };
     return pack;
   }
-  function buildCompactActions(spec, jersey, helmet, key, scale, rampage) {
+  function buildCompactActions(spec, jersey, helmet, key, scale, rampage, look) {
+    // each pack is painted the first time somebody plays it, so a kickoff does
+    // not wait on 13 species x 13 actions x 2 teams of art nobody may see
     const actions = {};
-    for (const action of COMPACT_ACTION_KEYS) actions[action] = buildCompactActionPack(spec, jersey, helmet, key, action, scale, rampage);
+    for (const action of COMPACT_ACTION_KEYS) lazy(actions, action, () => buildCompactActionPack(spec, jersey, helmet, key, action, scale, rampage, look));
     return actions;
   }
 
@@ -1923,22 +2215,25 @@
     const out = {};
     // Every action pack is built from the matching compact species map. The
     // renderer selects `sheet[species].actions[action]` when an action is live.
-    for (const k of SPECIES_KEYS) {
-      const base = buildSpecies(SPECIES[k], jersey, helmet, scale, false);
-      base.actions = buildCompactActions(SPECIES[k], jersey, helmet, k, scale, false);
+    const whole = (k, look, sc, rampage) => {
+      const spec = SPECIES[k], base = buildSpecies(spec, jersey, helmet, sc, rampage, BUDS[k] && { key: k, look });
+      base.actions = buildCompactActions(spec, jersey, helmet, k, sc, rampage, look);
       // Dedicated idle pack (an additive property): [stand, breath, blink].
       // The gameplay selector prefers it only when a dino is standing still,
       // so formations breathe and blink instead of strobing their walk legs.
-      if (IDLE_MAPS[k]) {
-        base.idle = buildSpecies({ body: SPECIES[k].body, accent: SPECIES[k].accent, frames: IDLE_MAPS[k] }, jersey, helmet, scale, false);
-      }
-      out[k] = base;
-    }
-    out.rampage = buildSpecies(SPECIES.trex, jersey, helmet, scale * 2, true);
-    out.rampage.actions = buildCompactActions(SPECIES.trex, jersey, helmet, "trex", scale * 2, true);
-    if (IDLE_MAPS.trex) {
-      out.rampage.idle = buildSpecies({ body: SPECIES.trex.body, accent: SPECIES.trex.accent, frames: IDLE_MAPS.trex }, jersey, helmet, scale * 2, true);
-    }
+      if (IDLE_MAPS[k]) lazy(base, "idle", () => buildSpecies({ body: spec.body, accent: spec.accent, frames: IDLE_MAPS[k] }, jersey, helmet, sc, rampage, { key: k, look, idle: true }));
+      return base;
+    };
+    for (const k of SPECIES_KEYS) lazy(out, k, () => whole(k, null, scale, false));
+    lazy(out, "rampage", () => whole("trex", null, scale * 2, true));
+    // one man's own look (a quarterback, a legend, your career dino): same
+    // maps, masks and anchors as his species, his own skin and gear
+    const looks = {};
+    Object.defineProperty(out, "dressed", { value: (k, look) => {
+      if (!look || !(BUDS[k] || k === "rampage")) return out[k];
+      const id = k + JSON.stringify(look);
+      return looks[id] || (looks[id] = k === "rampage" ? whole("trex", look, scale * 2, true) : whole(k, look, scale, false));
+    } });
     return out;
   }
 
@@ -1950,10 +2245,10 @@
   // first frame held the main thread for ~26 SECONDS. Chrome drops the canvas
   // (grey screen), the Web Audio scheduler starves (music stutters in and
   // out) and every input queues behind it. This builds ~1/60th of that.
-  function buildSpeciesSprites(key, jersey, helmet, scale) {
+  function buildSpeciesSprites(key, jersey, helmet, scale, look, hd) {
     const spec = SPECIES[key];
     if (!spec) return null;
-    return buildSpecies(spec, jersey, helmet, scale || 2, false);
+    return buildSpecies(spec, jersey, helmet, scale || 2, false, BUDS[key] && { key, look, hd });
   }
 
   function buildBall(scale) {
@@ -1981,7 +2276,7 @@
     return c;
   }
 
-  window.DinoSprites = {
+  window.DinoSprites = { CELLS, GROUND,
     buildTeamSprites, buildSpeciesSprites, buildFanSprites, buildBall, buildSnowball, drawMap, makeCanvas,
     SPECIES_KEYS, FAN_SPECIES_KEYS, COMPACT_ACTION_KEYS,
   };

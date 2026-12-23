@@ -384,7 +384,10 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
     for (const [label, fr] of settled) {
       if (bodyMass(fr) < standMass * 0.80) massLoss.push(k + " " + label + " " +
         Math.round(100 * bodyMass(fr) / standMass) + "% (" + bodyMass(fr) + "/" + standMass + ")");
-      if (headMass(fr) < standHead) headLoss.push(k + " " + label + " " + headMass(fr) + "/" + standHead);
+      // Near-white is no longer ONLY the helmet: the redraw added claws, teeth
+      // and a face mask, which a fold may tuck under. 10% covers those pixels;
+      // the defect this guards lost HALF the head.
+      if (headMass(fr) < standHead * 0.9) headLoss.push(k + " " + label + " " + headMass(fr) + "/" + standHead);
     }
   }
   // THRESHOLD, NOT EQUALITY. The fold helpers have always shed a few pixels
@@ -453,7 +456,7 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
   //   E4     grounded pose-chain links keep proneT so replays stay truthful
   //   E5     a dive that misses does not stack a second rotation on a flat cel
   //   E6     the catch cue cannot overwrite a contact/grounded cel (LESSON #2)
-  //   E7     accessories baseline against the STANDING pack, not a grounded one
+  //   E7     personal gear is painted into the cel, not laid over it
   //   E8     no frame index is clamped to `% 2` while 4-cel walks exist
   // ---------------------------------------------------------------------------
   check("E1 a tackled carrier is handed a prone->getup rise chain (LESSON #3)",
@@ -465,10 +468,12 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
     /if \(e\.pose === "dive"\) \{ e\.pose = ""; e\.poseT = 0; playPose\(e, "prone", e\.proneT\); \}/.test(SRC));
   check("E6 the catch cue skips a downed or mid-contact dino",
     /const cueOk = \(e\) =>/.test(SRC) && /cueOk\(recCue\.e\)/.test(SRC) && /cueOk\(defCue\.e\)/.test(SRC));
-  check("E7 frameBobDy baselines against a supplied standing pack",
-    /function frameBobDy\(pack, dirKey, fi, basePack\)/.test(SRC) &&
-    /const t0 = maskTopRow\(base, dirKey, 0\)/.test(SRC) &&
-    /frameBobDy\(artPack, e\.dir >= 0 \? "R" : "L", spriteFrame\.fi, spr\)/.test(SRC));
+  // Redefined with the redraw: QB, legend and career gear used to be rectangles
+  // laid over the sprite and nudged by frameBobDy. It is painted into every cel
+  // now, so there is no overlay left that could drift off the body.
+  check("E7 personal gear is part of the cel, never an overlay",
+    !/drawQBFeature|drawBlingAt|frameBobDy/.test(SRC) && /artSheet\(sheet, ramping \? "rampage" : e\.species, lookFor\(e\)\)/.test(SRC) &&
+    /artSheet\(sheet, e\.ramp \? "rampage" : e\.sp, e\.look\)/.test(SRC));
   check("E8 no walk-cel index is hard-clamped to `% 2`",
     !/\(\(performance\.now\(\) \/ 1[034]0\) \| 0\) % 2/.test(SRC), "a % 2 cel clamp survives");
 
@@ -698,15 +703,13 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
       const losYd0 = g.losYd;
       key(" ");
       if (g.state !== "live") continue;
-      const everBlocked = new Map();
       const frozenStreak = new Map();
       const lastPos = new Map();
-      let carrier = null, tackler = null, lastX = null, fit = 0;
+      let carrier = null, tackler = null, tacklerBlocked = false, lastX = null, fit = 0;
       while (g.state === "live" && g.playT < 12) {
         step(16.7);
         for (const e of g.players) {
           if (e.team !== "def") continue;
-          if (e.blockedBy) everBlocked.set(e, true);
           // LESSON #1 / P0-2: a block must cost a defender ground and tempo, not
           // weld him in place. A previous batch measured 35-59% of STALK-CONTACT
           // frames at exactly vx===0 && vy===0, worst unbroken pin 94 frames
@@ -731,6 +734,10 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
             frozenStreak.set(e, 0); lastPos.set(e, e.x + "," + e.y);
             continue;
           }
+          // 2026-12-22: blockers are now ASSIGNED at the snap, so a linebacker
+          // reads as stalked while he waits at his spot for the handoff with
+          // nobody near him. That is not a weld; count from the handoff on.
+          if (g.phase !== "carry") { frozenStreak.set(e, 0); lastPos.set(e, e.x + "," + e.y); continue; }
           contactFrames++;
           const posKey = e.x + "," + e.y;
           if (lastPos.get(e) === posKey) {
@@ -745,11 +752,13 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
         const c = g.carrier;
         if (c) lastX = c.x;
         if (c && g.phase === "carry") {
-          if (!tackler) {
-            const hit = g.players.find((pl) => pl.team === "def" &&
-              Math.hypot(pl.x - c.x, pl.y - c.y) < bodyRange(pl, c, 2));
-            if (hit) tackler = hit;
-          }
+          // WHO FINISHES IT, blocked or not at that moment. This used to take the
+          // first man to touch him and ask whether he had EVER been blocked.
+          // With the linebackers blocked too, the first touch is usually a
+          // lineman reaching out of his block, which only slows the back now.
+          const hit = g.players.filter((pl) => pl.team === "def" && pl.grapT > 0 && pl.grappling === c)
+            .sort((p, q) => Math.hypot(p.x - c.x, p.y - c.y) - Math.hypot(q.x - c.x, q.y - c.y))[0];
+          if (hit) { tackler = hit; tacklerBlocked = !!hit.blockedBy || hit.stalkT > 0; }
           // THE CREASE: the widest y-interval ahead of him that no body occupies,
           // measured against his 26px body DIAMETER and only counted within 60px
           // of his own line, because a hole he cannot reach is not a hole. This is
@@ -772,7 +781,7 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
       carriesRun++;
       gains.push(ydAtX(lastX) - losYd0);
       creaseFits.push(fit);
-      if (tackler) blockedTackler.push(everBlocked.get(tackler) ? 1 : 0);
+      if (tackler) blockedTackler.push(tacklerBlocked ? 1 : 0);
     }
     const med = (xs) => {
       const a = xs.slice().sort((x, y) => x - y);
@@ -897,8 +906,10 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
     check("J3 a cut only beats a CLOSE and CLOSING defender",
       SRC.includes("if (gap >= CUT_BEAT_RANGE) continue;") &&
       SRC.includes("if (closing <= CUT_BEAT_CLOSING) continue;"));
+    // The base went 0.34 -> CUT_BEAT_STAGGER (0.6): at 0.34 the beaten man was
+    // back in the tackle at once and a won cut was worth about a yard.
     check("J4 how badly he is beaten scales with AGILITY",
-      SRC.includes('0.34 + Math.max(0, ((e.agi || 75) - (df.agi || 75))) / 240'));
+      SRC.includes('CUT_BEAT_STAGGER + Math.max(0, ((e.agi || 75) - (df.agi || 75))) / 240'));
     // …and it costs something, ramped back rather than snapped. It used to be
     // a flat 0.95 — a 5% tax nobody could feel, on a mechanic that never ran.
     check("J5 the cut costs speed and the cost RAMPS back",

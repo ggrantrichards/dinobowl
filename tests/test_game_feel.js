@@ -147,6 +147,9 @@ const LIVE_DRAW_CODE = GAME.slice(GAME.indexOf("function drawPlayers"), GAME.ind
     g.state = "live"; g.phase = "carry"; g.carrier = stalledRunner;
     g.ball = { mode: "held", holder: stalledRunner, x: stalledRunner.x, y: stalledRunner.y, z: 12 };
     g.playT = 15.99;
+    // The whistle now spares a runner still gaining ground, so say outright that
+    // this one has not: no headway since the snap.
+    g.headway = { who: stalledRunner, play: g.playNo, px: stalledRunner.x, t: 0 };
     // The AA presentation pass gives deep catches an impactMoment beat; the
     // freeze left over from the catch scene above must not steal this staged
     // step (LESSON #9: slow-mo steals test time).

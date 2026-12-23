@@ -159,3 +159,88 @@ before touching physics, animation, clock, or audio code.
     of screen time. Forced-fumble terms run at roughly HALF their v1 values
     (base 0.005, hardHit fresh 0.07); goal fork is ±30px with makes threading
     MID±8 — snug like the reference.
+
+## Offense payoff pass (2026-12-22)
+
+24. **A receiver must keep the gear he was thrown open in.** Routes now reach a
+    top gear upfield (`strideGear`). The first cut dropped the target back to
+    1.06x when the ball left the hand, so every ball led for his real speed beat
+    him to the spot: 39 of 63 perfectly aimed deep balls were intercepted in one
+    matchup, 1 of 66 once he kept the gear. If route speed changes, change the
+    ball-in-the-air speed with it. Guarded by `tests/test_offense_payoff.js`.
+25. **A player's velocity is rewritten every frame; impulses on it do nothing.**
+    `doJuke` set `e.vy` and the steering code overwrote it one frame later, so a
+    juke froze the tackler and then ran into him. Player moves go through
+    `cutT`/`cutDir`. Rewards for won moves (`CARRIER_HOLD`, `wrapGrit`,
+    `strideGear`) are larger for a human offense on purpose: given equally, the
+    CPU doubled its passing yards and the player gained little.
+
+26. **A block has to act on the man's own tick.** Downfield blocks halved the
+    defender's `vx`, and his `pursue()` rewrote it in the same frame, so every
+    linebacker and corner ran at full speed through his blocker for months. Put
+    the effect on a timer the defender reads when he picks his speed (`stalkT`).
+27. **Measure runs with a mixed play history.** A bench that runs every down
+    teaches `cpuChooseDef` to stack the box and reads about a yard low.
+    `tests/test_run_game.js` pins `G.recentOff`. Targets: 3-5.5 yd hands-off,
+    4-7 with well-timed cuts. Cutting must always beat doing nothing.
+28. **Long plays are sped up, not shortened.** `openFieldRate()` runs the whole sim
+    faster only while nobody can reach the carrier. Never raise player speed to
+    fix pace (LESSON #5).
+29. **Out-of-game screens are built from one kit** (`uiPage`, `panel`, `uiButton`,
+    `uiDino`, `uiIcon`, `uiFoot`). No flat dark boxes, no emoji in labels: emoji
+    render tiny or blank in the pixel font. Every screen needs a dinosaur or a
+    team colour, one obvious gold button, and a BACK a finger can hit
+    (`uiHeaderBtns`). `tests/test_menus.js` checks the taps.
+30. **Dinosaurs are BIG HEADS** (owner's pick of four concepts). Upright, huge
+    round helmet, tiny body, pink cheek, two-cell eye, flat colour, one ink ring.
+    Each species has its own head AND body in `BUDS` (`sprites.js`). A full
+    "make them fiercer" redraw was rejected outright: when the owner flags three
+    dinos, change those three. What reads as a DUCK: orange bills, orange feet,
+    a thin pointed snout, a stubby white tail. Every QB wears one signature you
+    can match to his nickname in `QB_ID`; keep the two in step.
+31. **The maps are the physics; `BUDS` and `poseOf` are the picture.** Masks,
+    timing and ball anchors come from the 16x16 maps. The painted canvas is bigger
+    than the `w`/`h` physics box, so every draw adds `pack.ox`/`pack.oy`. Personal
+    looks are data: `QB_LOOK` and `LEGEND_LOOK` in `game.js`, a hide plus gear, no
+    two alike. Gear is stamped into each cel; never lay it over the sprite, where
+    it drifts off in dives and falls.
+32. **An injured starter keeps his job; a cut, traded or benched one does not**
+    (owner's rule). The rule also covers the replacement: when a starter is cut,
+    the spot goes to whoever was NAMED next, even if he is hurt now and a third
+    man is playing. Starters live in `qb_starters.py`, not in the stat cache.
+    A QB look needs one thing you can name at 40 px (a fire hat, antlers,
+    a dumbbell), on him or in his hand. Props parked behind him, speed lines and
+    a blindfold all read as noise. A clock on the head was "weird".
+33. **Judge coverage by the receiver, not the landing spot** (owner: "too
+    unlikely to be picked... not a lot you can do"). The receiver is led onto the
+    spot, so "defender closer to the ball" was almost never true: corners 16px
+    away were not counted and blind heaves completed 94%. `hipPlay` gives a man
+    within reach one swipe, worse on floaters, and both jumps move it. Targets
+    from staged throws: open 80-85% caught, deep heave 63% (80% with a timed
+    jump), 9-16% picked. CPU against you: about 75% hands off, 60% played well.
+    A controlled defender with no input must keep playing; standing still was a
+    penalty for picking him. Guarded by `tests/test_coverage.js`.
+34. **A seeded test repeated is one sample.** G5 passed 20 of 20 on the old code
+    and failed every time on the new, which looked like a regression. Over 16
+    different seeds both builds failed 4. Before blaming or clearing a change,
+    vary the seed on BOTH builds. (The bug was real and old: a pursuer standing
+    on his intercept point froze until the back arrived. Fixed in `pursue`.)
+35. **Check the pilot before you believe a red zone problem.** qa_botgame calls
+    card 1 every snap and never steers, so its touchdown count (8 to 2 over 12
+    games) looked like broken scoring. A pilot that picks passes and runs and
+    steers scores on about 4 of 5 trips from inside the 18. What was wrong was
+    the SHEET: the sneak on 56% of deals from the 9, and deep calls with no
+    field left. In close, `relevantOffense` scores by yards to the goal line
+    and deals `inClose` passes; no odds were changed.
+36. **A QB power is a condition, not a die roll.** `QB_POWERS`: 11 small edges
+    shared by 32 starters, both sides, nickname pops up when it fires. Anything
+    that changes flight time must go through `qbFlight`, because the aim ring,
+    the CPU's lead and the throw all have to agree. `tests/test_qb_powers.js`.
+37. **Season depth lives on `G.szn` and prices everything in one currency.**
+    Bones buy players, coaches, buildings and care; `depthBtns()` is the one
+    list that draws, taps and keys each screen. New fields are filled in by
+    `depth(z)`, so old saves open. `roster()` applies the moves to BOTH teams
+    and the team overall follows. Simulate three seasons before touching a
+    price: the first one let you replace all 16 starters in a year, and energy
+    that recovered by a flat amount pinned low-stamina players at the floor.
+    `tests/test_season_depth.js`.

@@ -444,6 +444,15 @@ async function drive(opts) {
     } catch (e) { }
     scene("hub(" + tm + ",played)", () => { g.state = "hub"; });
     scene("upgrade(" + tm + ")", () => { g.state = "upgrade"; });
+    // season depth: the squad, the office, and every weekly question
+    scene("squad(" + tm + ")", () => { D.openSquad(); });
+    scene("office(" + tm + ")", () => { g.szn.market = null; D.openOffice(); });
+    const long = D.starters().slice().sort((a, b) => b.name.length - a.name.length)[0].name;
+    D.EVENTS.forEach((e, i) => scene("week(" + tm + "," + e.id + ")", () => {
+      g.szn.report = { won: i % 2 === 0, tied: false, my: 34, them: 31, opp: g.szn.schedule[i % 17].opp, pay: [["GAME PLAYED", 4], ["HOME CROWD", 4], ["PACKED STANDS", 1], ["GOAL MET", 3]],
+        goal: "HOLD THEM TO 14 OR LESS", met: i % 2 === 0, f0: 60, f1: 65, moved: [[long.toUpperCase(), "NO CATCHES", false]], ev: e.id, who: e.who ? long : null, done: false };
+      g.state = "week";
+    }));
     const rk = (n, pos, from) => ({ name: n, pos: pos, role: pos, spd: 88, hands: 84, str: 79,
       jump: 81, agi: 86, arm: 90, acc: 87, tkl: 72, stats: {}, fromTeam: from });
     scene("offseason(draft," + tm + ")", () => {

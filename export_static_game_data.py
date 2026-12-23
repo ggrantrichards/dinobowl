@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 import app
+import qb_starters
 
 MADDEN = Path(__file__).parent / "data" / "madden_ratings.json"
 # Madden attribute -> game attribute (only overwrite when Madden has a value)
@@ -97,6 +98,8 @@ def main():
             team["ovr"] = round(sum(ovrs) / len(ovrs))
     for p in data.get("players", []):
         apply_madden(p, idx)
+
+    qb_starters.apply(data)   # who really starts this week
 
     out = Path(__file__).parent / "static" / "game"
     out.mkdir(parents=True, exist_ok=True)

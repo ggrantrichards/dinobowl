@@ -16,6 +16,11 @@
   // rare traffic jams or an abandoned user input sequence; normal passes,
   // runs, returns, tackles, and bounds checks all end much sooner.
   const MAX_LIVE_PLAY_T = 16;
+  // ...but never on a man who is still getting somewhere. 70 yards at a dino's
+  // pace takes longer than 16s, so this used to whistle breakaways dead near the
+  // goal line, untackled and in bounds (and at 0:00 it ended the quarter).
+  // Headway = a yard toward his goal in STALL_T. The hard cap still ends anything.
+  const STALL_T = 1.5, HARD_LIVE_PLAY_T = 45;
   const FIELD_X0 = 10 * YPX;            // x of the left goal line
   // Retro Bowl-style pacing: short quarters + a RUNNING clock (the clock
   // ticks through the huddle and presnap; stoppages freeze it until the snap)
@@ -64,6 +69,9 @@
     dig: (s) => ({ pts: [[12, 0], [13, -100 * s]], end: "stop" }),
     out: (s) => ({ pts: [[6, 0], [7, -80 * s]], end: "stop" }),
     comeback: { pts: [[11, 0], [10, 12]], end: "stop" },
+    fade: (s) => ({ pts: [[2, 0], [9, 16 * s]], end: "go" }),
+    pop: { pts: [[1, 0], [7, -30]], end: "go" },
+    whip: (s) => ({ pts: [[3, -26 * s], [4, 70 * s]], end: "go" }),
     block: { pts: [], end: "block" },
   };
   // slots: WR1 (top wide), WR3 (top slot), TE (bottom tight), WR2 (bottom wide), RB
@@ -97,6 +105,11 @@
     { name: "HB COUNTER", type: "run", tags: ["run", "draw"], lane: 1, draw: true },
     { name: "HB OPTION ▼", type: "run", tags: ["trick", "medium"], lane: 1, hbPass: true, sweepPass: true },
     { name: "HB TOSS ▲", type: "run", tags: ["run", "medium"], lane: -1 },
+    // GOAL-LINE PASSES: every route breaks inside the 10-15 yards that are
+    // left. Only dealt in close (see relevantOffense).
+    { name: "PYLON FADE", type: "pass", tags: ["goalline"], inClose: true, primary: "WR1", routes: { WR1: R.fade(-1), WR3: R.flat(1), TE: R.drag(-1), WR2: R.fade(1), RB: R.block } },
+    { name: "TE POP", type: "pass", tags: ["goalline"], inClose: true, primary: "TE", routes: { WR1: R.fade(-1), WR3: R.flat(-1), TE: R.pop, WR2: R.go, RB: R.flat(1) } },
+    { name: "WHIP OUT", type: "pass", tags: ["goalline"], inClose: true, primary: "WR3", routes: { WR1: R.go, WR3: R.whip(-1), TE: R.corner(-1), WR2: R.whip(1), RB: R.block } },
   ];
   const PASS_PLAYS = OFF_PLAYS.filter((p) => p.type === "pass");
   const RUN_PLAYS = OFF_PLAYS.filter((p) => p.type === "run");
@@ -146,6 +159,19 @@
     const late = G.quarter >= 4 && (G.score.A - G.score.B) < 0; // trailing late → pass
     const scored = OFF_PLAYS.map((p) => {
       let s = Math.random() * 0.6;
+      if (goal && G.losYd >= 86) {
+        // IN CLOSE. This was one rule for every yard line, so 1st and goal from
+        // the 9 dealt the QB sneak on 56% of sheets and, because 8+ to go reads
+        // as "long", stacked the rest with deep calls that have no field to run in.
+        const near = deep <= 3;
+        if (p.inClose) s += 2.4;
+        else if (p.tags.includes("deep")) s -= 1.2;
+        if (p.qbKeep) s += near ? 3 : deep <= 5 ? 1 : -1.5;
+        if (p.tags.includes("run")) s += near ? 1.4 : 1;
+        if (p.type === "pass" && !p.inClose && !p.tags.includes("deep")) s += 0.9;
+        return { p, s };
+      }
+      if (p.inClose) return { p, s: -9 };
       if (goal || G.losYd >= 96) { if (p.tags.includes("goalline")) s += 3; if (p.tags.includes("run")) s += 1.2; if (p.tags.includes("quick")) s += 0.8; }
       if (toGain <= 3) { if (p.tags.includes("run") || p.tags.includes("short")) s += 1.6; if (p.tags.includes("quick")) s += 1; }
       else if (toGain >= 8) { if (p.tags.includes("deep")) s += 2; if (p.tags.includes("medium")) s += 1.2; if (p.tags.includes("run")) s -= 0.4; }
@@ -161,7 +187,7 @@
   function ensureMix(sheet) {
     if (sheet.length < 3 || new Set(sheet.map((p) => p.type)).size > 1) return;
     const want = sheet[0].type === "pass" ? "run" : "pass";
-    const alt = OFF_PLAYS.filter((p) => p.type === want && !sheet.includes(p))
+    const alt = OFF_PLAYS.filter((p) => p.type === want && !p.inClose && !sheet.includes(p))
       .sort((a, b) => (b.tags.includes(G.toGain <= 3 ? "short" : G.toGain >= 8 ? "deep" : "medium") ? 1 : 0) - (a.tags.includes(G.toGain <= 3 ? "short" : G.toGain >= 8 ? "deep" : "medium") ? 1 : 0))[0];
     if (alt) sheet[1] = alt;
   }
@@ -267,6 +293,49 @@
     TEN: ["Tony Pollard", "truck"], WAS: ["Jayden Daniels", "escape"],
   };
   const passiveOf = (abbr) => (RAMPAGERS[abbr] || [null, "truck"])[1];
+
+  // ---------------------------------------------------------- QB POWERS
+  // Every starter plays like his nickname. A power is a small edge with a
+  // condition you can see and cause; none of them is a dice roll. Both sides
+  // get them, and his nickname pops over his head when it fires.
+  const QB_POWERS = {
+    cannon: "Reaches 6 yards deeper, and throws of 18+ get there faster.",
+    onrun: "Throws on the move keep full range and arrive faster.",
+    quick: "Throws under 10 yards get out in a hurry.",
+    moon: "On bombs of 20+ yards, tight coverage bothers him far less.",
+    ice: "With a rusher in his face, tight coverage bothers him far less.",
+    clutch: "3rd down, 4th down or late and behind: coverage bothers him less.",
+    touch: "Hits receivers in stride: a burst of speed after the catch.",
+    hot: "3 completions in a row and his throws speed up until he misses.",
+    speed: "Takes off faster than anyone once he tucks it.",
+    slip: "Once a quarter, slips the first sack if he is moving.",
+    truck: "Bounces off the first tackler when he runs.",
+  };
+  const QB_POWER = {
+    ARI: "hot", ATL: "cannon", BAL: "speed", BUF: "cannon", CAR: "slip", CHI: "ice", CIN: "touch", CLE: "clutch",
+    DAL: "cannon", DEN: "clutch", DET: "ice", GB: "moon", HOU: "touch", IND: "truck", JAX: "moon", KC: "onrun",
+    LA: "moon", LAC: "cannon", LV: "slip", MIA: "speed", MIN: "clutch", NE: "onrun", NO: "truck", NYG: "quick",
+    NYJ: "hot", PHI: "truck", PIT: "quick", SEA: "ice", SF: "touch", TB: "hot", TEN: "cannon", WAS: "moon",
+  };
+  const qbHome = (p, ab) => p && p.added ? p.fromTeam || "ROOK" : ab;
+  const qbPowerOf = (home, name) => QB_POWER[home] || Object.keys(QB_POWERS)[seedHash(name || "") % 11];
+  const qbMoving = (q) => Math.hypot(q.vx, q.vy) > q.spd * 0.35;
+  const qbStreak = (q) => (G.qbHot && G.qbHot.name === q.name ? G.qbHot.n : (G.qbHotO && G.qbHotO.name === q.name ? G.qbHotO.n : 0));
+  // flight-time multiplier: the aim ring, the CPU's leads and the throw share it
+  function qbFlight(q, d) {
+    if (!q || !q.qp) return 1;
+    return q.qp === "cannon" && d >= 18 * YPX ? 0.86 : q.qp === "onrun" && qbMoving(q) ? 0.86 :
+      q.qp === "quick" && d <= 10 * YPX ? 0.82 : q.qp === "hot" && qbStreak(q) >= 3 ? 0.88 : 1;
+  }
+  // does this throw shrug off tight coverage? decided at release
+  function qbCool(q, d) {
+    if (!q || !q.qp) return false;
+    if (q.qp === "moon") return d >= 20 * YPX;
+    if (q.qp === "ice") return G.players.some((e) => e.team === "def" && e.proneT <= 0 && dist(e, q) < 58);
+    const us = G.drive === "A" ? G.score.A : G.score.B, them = G.drive === "A" ? G.score.B : G.score.A;
+    return q.qp === "clutch" && (G.down >= 3 || (G.quarter >= 4 && us < them));
+  }
+  function qbShout(q) { if (q.qpName) G.gainTag = { x: q.x, y: q.y - 34, text: q.qpName + "!", t: 0.9 }; }
 
   // ------------------------------------------------------------------- audio
   // Master SFX trim (owner: match Retro Bowl's restraint — quiet accents)
@@ -779,14 +848,15 @@
   // win condition (threshold crossed = the RUSHER sheds and runs free).
   const BLK_FEED_BASE = 100;      // work units/sec from a str-75 rusher
   const BLK_FEED_PER_PT = 0.020;  // +2% feed per str point over 75
+  const BLK_ANCHOR_BASE_PASS = 215;  // pass sets hold longer, so a deep route has time to exist
   const BLK_ANCHOR_BASE = 130;    // work units a blk-75 blocker absorbs
   const BLK_ANCHOR_PER_PT = 3.0;  // +3 units per blk point over 75
   // per-SNAP dice, rolled ONCE at latch — the source's own irandom(3..5) on
   // my_tackle_limit (±~18%). Never per-frame (LESSONS #15).
   const BLK_JITTER_LO = 0.82, BLK_JITTER_HI = 1.18;
-  const BLK_RUN_ANCHOR_MULT = 1.45;   // drive blocking holds longer
+  const BLK_RUN_ANCHOR_MULT = 2;   // drive blocking holds longer
   const BLK_HOLD_FLOOR = 0.55;        // no instant sheds
-  const BLK_HOLD_CEIL_PASS = 2.0, BLK_HOLD_CEIL_RUN = 2.6;
+  const BLK_HOLD_CEIL_PASS = 3.0, BLK_HOLD_CEIL_RUN = 2.6;
   const BLK_TECH_FEED = { spin: 1.30, speed: 1.12, bull: 1.00 };
   const BLK_APEX_FEED = 1.18;         // QB HUNTER / WALL pour harder — no coinflip
   // the tether: a block also ends when the BATTLE ITSELF drifts this far from
@@ -797,9 +867,15 @@
   // a weak rusher (negative push) never does — first 6-game run at base 34
   // measured only 2-5% tether fires (dead code), this brings it to the
   // designed 15-30% share
-  const BLK_TETHER_BASE = 28;
+  const BLK_TETHER_BASE = 28, BLK_TETHER_BASE_PASS = 40;
   const BLK_TETHER_TECH = { bull: 0.70, speed: 1.00, spin: 1.10 };
   const BLK_TETHER_RUN_MULT = 1.35;
+  const POCKET_COLLAPSE_T = 3.6;      // a held ball still gets the pocket caved in
+  // TOP GEAR. At 3.8 yd/s a receiver was ~9 yards deep when the old pocket gave
+  // way, so no 20-yard window could exist. Upfield stems open up after the
+  // release; the corner turns and runs a beat late (see case "cover").
+  const STRIDE_T0 = 0.7, STRIDE_RAMP = 0.6, STRIDE_MAX = 0.24, STRIDE_MAX_CPU = 0.1, STRIDE_COVER = 0.88, STRIDE_COVER_CPU = 1.15;
+  const strideGear = () => 1 + (offenseIsUser() ? STRIDE_MAX : STRIDE_MAX_CPU) * clamp((G.playT - STRIDE_T0) / STRIDE_RAMP, 0, 1);
   const BLK_COLLAPSE_LEFT = 0.18;     // pocket-collapse leaves this much grind
   // --- RUN LANE: the designed hole, MAINTAINED (ROADMAP S4/S5).
   // The hole has to be held open every frame, not opened once at the snap: an
@@ -905,7 +981,7 @@
   // The stiff-arm costs less because you are extending an arm, not changing
   // direction, but it still costs something: you are not pumping that arm.
   // Both ramp back linearly rather than snapping, so the recovery reads.
-  const JUKE_PLANT_T = 0.38, JUKE_PLANT_SPEED = 0.55;
+  const JUKE_PLANT_T = 0.30, JUKE_PLANT_SPEED = 0.72;
   const STIFF_PLANT_T = 0.22, STIFF_PLANT_SPEED = 0.82;
   // THE PLAYER-DRIVEN DODGE CUT (W/S, or a vertical flick of the stick).
   // Every ball carrier gets it — QB, RB, TE, WR — and the cost is the same
@@ -915,7 +991,13 @@
   const CUT_BURST = 2.1;              // lateral multiple of run speed
   const CUT_T = 0.16;                 // how long the burst lasts
   const CUT_CD = 0.34;                // before another cut is available
-  const CUT_SLOW_T = 0.30, CUT_SLOW_SPEED = 0.78;
+  const CUT_SLOW_T = 0.30, CUT_SLOW_SPEED = 0.86;
+  const JUKE_CUT_T = 0.24;            // a juke travels further sideways than a cut
+  // A MAN WHO IS BEATEN STAYS BEATEN. At a 0.34s stagger the defender was back
+  // at full pursuit speed almost at once and a won move was worth about a yard.
+  // He loses the beat below, then has to rebuild his stride to catch up.
+  const CUT_BEAT_STAGGER = 0.6;
+  const BEATEN_T = 1.1, BEATEN_SPEED = 0.84;
   const CUT_BEAT_RANGE = 26;          // a cut only beats a COMMITTED man
   const CUT_BEAT_CLOSING = 30;
   // A SPIN OFF A BLOCK ALWAYS MAKES PROGRESS. See the SHIFT handler.
@@ -951,6 +1033,61 @@
     if (!r.blockedBy || !r.blockFeed) return 0;
     return Math.max(0, (r.blockShedAt - (r.blockAcc || 0)) / r.blockFeed);
   }
+  // RUN ASSIGNMENTS. The front was blocked and the hole opened, and then an
+  // unassigned linebacker stood in it: first contact on 43 of 60 traced carries.
+  // At the snap the spare lineman, the tight end and the slot each get a man at
+  // the second level, nearest the ball first. That leaves a safety free, and he
+  // is the one you have to beat.
+  function assignRunBlocks() {
+    if (!(G.curPlay && G.curPlay.type === "run")) return;
+    const lane = runLaneY(), los = xAtYd(G.losYd);
+    const D = G.players.filter((p) => p.team === "def"), O = G.players.filter((p) => p.team === "off");
+    const line = O.filter((p) => p.state === "block" && p.role === "OL");
+    for (const ru of D.filter((p) => p.state === "rush")) {
+      line.sort((a, b) => dist(a, ru) - dist(b, ru));
+      line.shift();
+    }
+    const free = line.concat(O.filter((p) => p.state === "runblock" && (p.role === "TE" || p.role === "WR3")));
+    const men = D.filter((p) => (p.role === "LB" || p.role === "S") && p.state !== "rush" && p.x < los + 200)
+      .sort((a, b) => (Math.abs(a.y - lane) + Math.max(0, a.x - los) * 0.5) - (Math.abs(b.y - lane) + Math.max(0, b.x - los) * 0.5));
+    for (const m of men) {
+      if (!free.length) break;
+      free.sort((a, b) => dist(a, m) - dist(b, m));
+      const b = free.shift();
+      b.block = m; b.climbTo = m;
+    }
+  }
+
+  // A man with a blocker on him can only reach out an arm: he slows the back, he
+  // does not bring him down like a free tackler.
+  const ARM_TACKLE = 0.2, ARM_ANCHOR = 0.3;
+  const blockedMan = (e) => !!e.blockedBy || e.stalkT > 0;
+  // The CPU's back gets the same rules at a smaller size: at full strength he
+  // broke more long ones than a player could.
+  const CPU_READ = 0, CPU_STALK_LEGS = 0.7, CPU_ARM_TACKLE = 0.7;
+  const WON_CUT_T = 0.9, WON_CUT_SPEED = 1.3;
+  const CLIMB_TOP = 125;
+  const RUN_BURST = 1.2;
+  const CLIMB_BURST = 1.7, STALK_DRIVE = 2.6;
+  const STALK_LEGS = 0.25;   // a man being blocked downfield still moves, just not freely
+
+  // RUN READ. Every man behind the line used to know it was a run on the frame
+  // of the handoff, so six or seven of them met the back two yards downfield on
+  // every carry (max 5.3 yd in 1,000 human carries, no matter what you did with
+  // the stick). They now have to read it, front to back, unless the ball gets
+  // close or the call was a run stuff. Times are fixed: no roll (LESSON #19).
+  const RUN_READ = { LB: 0.45, CB: 0.9, S: 1.1 }, RUN_READ_NEAR = 54;
+  function readingRun(e, dt) {
+    const c = G.carrier;
+    if (!c || c.team !== "off" || c.role !== "RB" || c.catchT != null || G.phase !== "carry" ||
+      !(G.curPlay && G.curPlay.type === "run") || e.runStuff) return false;
+    if (e.runSeen === G.playNo) return false;
+    if ((c.carryT || 0) >= (RUN_READ[e.role] || 0) * (offenseIsUser() ? 1 : CPU_READ) || dist(e, c) < RUN_READ_NEAR) { e.runSeen = G.playNo; return false; }
+    // flat-footed but never frozen: he creeps up and slides with the ball
+    moveToward(e, { x: e.x - 14, y: c.y }, e.spd * 0.3, dt);
+    return true;
+  }
+
   // The run lane: the y the football is actually travelling on. Pre-handoff the
   // back is not the carrier yet, so his alignment stands in for it — which is
   // also the ROADMAP's definition ("derived from RB alignment"). Returns null on
@@ -1889,30 +2026,21 @@
     const base = rosterBase(abbr);
     const f = loadFranchise ? loadFranchise() : null;
     let r2 = base, cloned = false;
-    if (f && f.team === abbr && G.szn) {
+    if (G.szn && teamMoved(abbr, f)) {
       r2 = JSON.parse(JSON.stringify(base)); cloned = true;
-      const agePen = Math.min(4, f.aged || 0);
-      for (const p2 of r2.offense) p2.spd = Math.max(58, (p2.spd || 75) - agePen);
-      for (const a of (f.adds || [])) {
-        const slotPos = a.pos === "FB" ? "RB" : a.pos;
-        const group = r2.offense.filter((p2) => p2.pos === slotPos);
-        if (group.length && ["QB", "RB", "WR", "TE"].includes(slotPos)) {
-          // the newcomer replaces the weakest current option at his position
-          let worst = group[0];
-          for (const g2 of group) if ((g2.spd + (g2.hands || 70)) < (worst.spd + (worst.hands || 70))) worst = g2;
-          const idx = r2.offense.indexOf(worst);
-          r2.offense[idx] = Object.assign({}, a, { role: worst.role });
-        } else if (r2.defense && r2.defense.length) {
-          r2.defense[r2.defense.length - 1] = Object.assign({}, a);
-        }
+      if (f && f.team === abbr && G.szn.team === abbr) {
+        const agePen = Math.min(4, f.aged || 0);
+        for (const p2 of r2.offense) p2.spd = Math.max(58, (p2.spd || 75) - agePen);
       }
+      applyMoves(r2, abbr, f);
     }
     // in-season development: hot streaks raise a player's ratings, slumps
     // drop them — earned game by game over the year (Retro Bowl style)
-    if (G.szn && G.szn.team === abbr && ((G.szn.dev && Object.keys(G.szn.dev).length) || (G.szn.devF && Object.keys(G.szn.devF).length))) {
-      if (!cloned) { r2 = JSON.parse(JSON.stringify(r2)); cloned = true; }
+    if (G.szn && G.szn.team === abbr) {
       const applyDev = (p2) => {
-        const d = (G.szn.dev || {})[p2.name];
+        // ...and a fired-up dino plays above himself, a grumpy one below
+        const d = ((G.szn.dev || {})[p2.name] || 0) + moodAdj(moodOf(G.szn, p2.name));
+        const was = playerOvr(p2), shown = ovrOf(p2);
         if (d) for (const f2 of ["spd", "hands", "agi", "acc", "arm", "tkl", "str"]) {
           if (p2[f2] != null) p2[f2] = clamp(p2[f2] + d, 55, 99);
         }
@@ -1921,9 +2049,16 @@
         if (df2) for (const [f3, amt] of Object.entries(df2)) {
           p2[f3] = clamp((p2[f3] || 70) + amt, 40, 99);
         }
+        p2.ovr = clamp(shown + playerOvr(p2) - was, 40, 99);
       };
       r2.offense.forEach(applyDev);
       (r2.defense || []).forEach(applyDev);
+    }
+    // the team number moves with the men on it; it used to be frozen all year
+    if (cloned) {
+      let up = 0;
+      for (const side of ["offense", "defense"]) (r2[side] || []).forEach((p2, i) => { if (base[side][i]) up += ovrOf(p2) - ovrOf(base[side][i]); });
+      r2.ovr = Math.round(clamp((base.ovr || 80) + up / 18 * 1.6, 50, 99));
     }
     return r2;
   };
@@ -2068,7 +2203,7 @@
   }
   const genStaff = () => ({ hc: mkCoach("HC"), oc: mkCoach("OC"), dc: mkCoach("DC") });
 
-  function newSeason(team) {
+  function newSeason(team, keep) {
     const rivals = DIVISIONS[divisionOf(team)].filter((t) => t !== team);
     const others = ABBRS.filter((t) => t !== team && !rivals.includes(t)).sort(() => Math.random() - 0.5);
     const opps = rivals.concat(rivals, others.slice(0, 11)).sort(() => Math.random() - 0.5);
@@ -2083,6 +2218,8 @@
       records, results: [], seasonStats: {}, playoffs: null, champion: null,
       staff: genStaff(), dev: {},
     };
+    Object.assign(G.szn, keep || {});   // bones, buildings, coaches and training outlive the year
+    depth(G.szn);
     saveSeason();
   }
   function saveSeason() { if (G.szn) lsSet("dinobowl_season", JSON.stringify(G.szn)); }
@@ -2132,7 +2269,7 @@
       if (s.side !== "A") continue;
       const score = s.passYds * 0.4 + s.passTd * 25 - s.passInt * 20 + s.rushYds * 0.8 + s.rushTd * 20 +
         s.recYds * 0.8 + s.recTd * 20 + s.rec * 3 + s.tkl * 5 + s.sacks * 20 + s.defInt * 30 + s.ff * 20;
-      const touches = s.att + s.car + s.rec + s.tkl + s.sacks;
+      const touches = s.att + s.car + s.rec;   // three tackles is an honest day, not a slump
       let delta = 0;
       if (score >= 90) delta = 1;                       // a genuinely big game
       else if (score < 22 && touches >= 3) delta = -1;  // heavily involved, produced nothing
@@ -2163,8 +2300,11 @@
       if (s2.side !== "A") continue;
       const st = stamOf(s2.name, s2.pos);
       const drop = rnd(8, 20) - (st - 75) * 0.5;
-      G.szn.condition[s2.name] = Math.round(clamp(100 - Math.max(0, drop), 78, 100));
+      setEnergy(G.szn, s2.name, -Math.max(0, drop));   // it adds up now; it used to reset every week
     }
+    depth(G.szn);
+    for (const n2 of Object.keys(G.szn.condition)) setEnergy(G.szn, n2, (100 - energyOf(G.szn, n2)) * (0.4 + 0.1 * (G.szn.fac.spa - 1)));   // rest gives back a share, so nobody sticks at the bottom
+    depthAfterGame(won, tied, G.szn.phase === "regular" ? !!G.szn.schedule[G.szn.week - 1].home : !!(G.szn.playoffs && G.szn.playoffs.seed <= 2));
     careerXpAfterGame();
     if (G.szn.phase === "regular") {
       const sched = G.szn.schedule[G.szn.week - 1];
@@ -2180,6 +2320,7 @@
     } else if (G.szn.phase === "playoffs") {
       advancePlayoffs(won);
     }
+    depthSeasonDone();
     saveSeason();
   }
 
@@ -2289,7 +2430,7 @@
   function startCareerFlow() {
     const saved = loadCareer();
     const szn = loadSeason();
-    if (saved && szn) { G.mode = "career"; G.career = saved; G.szn = szn; G.state = "hub"; return; }
+    if (saved && szn) { G.mode = "career"; G.career = saved; G.szn = szn; goHub(); return; }
     G.mode = "career";
     G.cflow = {
       step: "create", row: 0, first: (Math.random() * NAME_FIRST.length) | 0,
@@ -2315,6 +2456,7 @@
         if (c.row === 2) c.posIdx = (c.posIdx + dirn + CAREER_POS.length) % CAREER_POS.length;
         if (c.row === 3) c.accIdx = (c.accIdx + dirn + ACCESSORIES.length) % ACCESSORIES.length;
       }
+      if (k === "escape") { G.state = "menu"; G.menuIdx = 0; return; }
       if (k === "enter") { G.state = "career_quiz"; c.quiz = { i: 0, t: 14, score: 0 }; }
       return;
     }
@@ -2433,12 +2575,13 @@
   }
 
   function drawCareer() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
+    ensureSheets();
+    uiPage(G.state === "career_create" ? "CREATE YOUR DINO" : G.state === "career_draft" ? "THE DINO DRAFT" : "THE DINO COMBINE", G.state === "career_create" ? "ARROWS TO EDIT  ·  ENTER = TAKE THE DINOLICK" : null);
     cx.textAlign = "center";
     const c = G.cflow;
     if (G.state === "career_create") {
-      cx.font = PF(18); cx.fillStyle = "#ffd23f";
-      cx.fillText("CREATE YOUR DINO", W / 2, 60);
+      panel(40, 110, 520, 320, "WHO ARE YOU?");
+      panel(590, 110, 330, 320); cx.fillStyle = "#2f8f45"; cx.fillRect(596, 116, 318, 308); cx.fillStyle = "#277d3b"; cx.fillRect(596, 340, 318, 84);
       const rows = [
         ["FIRST NAME", NAME_FIRST[c.first]],
         ["LAST NAME", NAME_LAST[c.last]],
@@ -2447,32 +2590,28 @@
       ];
       rows.forEach(([label, val], i) => {
         const sel = c.row === i;
-        cx.font = PF(10); cx.fillStyle = sel ? "#ffd23f" : "#9db0a4";
-        cx.fillText(label, W / 2 - 160, 150 + i * 50);
-        cx.fillStyle = sel ? "#f4f6f1" : "#9db0a4";
-        cx.fillText((sel ? "◀ " : "") + val + (sel ? " ▶" : ""), W / 2 + 120, 150 + i * 50);
+        const y = 146 + i * 68;
+        chunk(56, y, 488, 56, sel ? UI.hi : UI.lo);
+        if (sel) { cx.strokeStyle = UI.gold; cx.lineWidth = 3; cx.strokeRect(58, y + 2, 484, 52); }
+        cx.textAlign = "left"; cx.font = PF(8); cx.fillStyle = UI.sage; cx.fillText(label, 74, y + 22);
+        cx.fillStyle = sel ? UI.gold : UI.chalk; fitText(val, 74, y + 43, 400, 13, 8);
+        if (sel) { cx.textAlign = "right"; cx.font = PF(10); cx.fillText("< >", 528, y + 34); }
       });
+      cx.textAlign = "center";
       // preview sprite + selected bling
-      const sheet = G.sheets.A;
-      if (sheet) {
-        const spr = sheet[CAREER_POS[c.posIdx][1]];
-        const t = performance.now() / 200 | 0;
-        cx.drawImage(spr.R[t % 2], W / 2 - 48, 360, 96, 96);
-        if (ACCESSORIES[c.accIdx] !== "NONE") drawBlingAt(ACCESSORIES[c.accIdx], W / 2 - 48, 360, 96, 96, 1);
-      }
-      cx.font = PF(9); cx.fillStyle = "#9db0a4";
-      cx.fillText("ARROWS TO EDIT · ENTER = TAKE THE DINOLICK", W / 2, 500);
+      uiDino(CAREER_POS[c.posIdx][1], "KC", 755, 392, 224, { ms: 200, look: Object.assign({}, blingLook(ACCESSORIES[c.accIdx]), { skin: null }) });
       return;
     }
     if (G.state === "career_quiz") {
       const qz = c.quiz, item = DINOLICK[Math.min(qz.i, DINOLICK.length - 1)];
       cx.font = PF(14); cx.fillStyle = "#ffd23f";
-      cx.fillText("THE DINOLICK — Q" + (qz.i + 1) + "/6", W / 2, 60);
+      panel(60, 84, 840, 420); cx.fillStyle = UI.gold;
+      cx.fillText("THE DINOLICK — Q" + (qz.i + 1) + "/6", W / 2, 120);
       cx.font = PF(10); cx.fillStyle = "#f4f6f1";
-      wrapText(item.q, W / 2, 130, 700, 22);
+      wrapText(item.q, W / 2, 160, 760, 22);
       item.a.forEach((ans, i) => {
-        cx.font = PF(10); cx.fillStyle = "#9db0a4";
-        cx.fillText("[" + (i + 1) + "]  " + ans, W / 2, 250 + i * 40);
+        chunk(W / 2 - 360, 224 + i * 48, 720, 40, UI.hi);
+        cx.fillStyle = UI.chalk; fitText((i + 1) + ".  " + ans, W / 2, 249 + i * 48, 690, 10, 8);
       });
       // timer bar
       cx.fillStyle = "#0d2519"; cx.fillRect(W / 2 - 200, 430, 400, 14);
@@ -2485,45 +2624,41 @@
     if (G.state === "career_drill") {
       const d = c.drill;
       if (d.idx === 0) {
-        cx.font = PF(14); cx.fillStyle = "#ffd23f"; cx.fillText("40-YARD DASH", W / 2, 80);
-        cx.font = PF(10); cx.fillStyle = "#f4f6f1"; cx.fillText("MASH SPACE!!", W / 2, 130);
+        cx.font = PF(14); cx.fillStyle = "#ffd23f"; panel(W / 2 - 300, 90, 600, 330); cx.font = PF(14); cx.fillStyle = UI.gold; cx.fillText("40-YARD DASH", W / 2, 130);
+        cx.font = PF(10); cx.fillStyle = "#f4f6f1"; cx.fillText(G.touch ? "TAP AS FAST AS YOU CAN!!" : "MASH SPACE!!", W / 2, 166);
         cx.font = PF(26); cx.fillStyle = "#69be28"; cx.fillText(String(d.presses), W / 2, 240);
         cx.fillStyle = "#0d2519"; cx.fillRect(W / 2 - 200, 300, 400, 16);
         cx.fillStyle = "#e8622c"; cx.fillRect(W / 2 - 200, 300, 400 * Math.max(0, d.t / 3.5), 16);
       } else if (d.idx === 1) {
-        cx.font = PF(14); cx.fillStyle = "#ffd23f"; cx.fillText("CATCH DRILL — CLICK THE BALLS", W / 2, 60);
+        cx.font = PF(14); cx.fillStyle = "#ffd23f"; cx.fillText("CATCH DRILL — CLICK THE BALLS", W / 2, 104);
         for (const b of d.balls) cx.drawImage(G.ballSpr, b.x - 8, b.y - 5);
         cx.font = PF(11); cx.fillStyle = "#69be28"; cx.fillText("CAUGHT " + d.caught + "/6", W / 2, H - 60);
       } else {
-        cx.font = PF(14); cx.fillStyle = "#ffd23f"; cx.fillText("STRENGTH — STOP AT THE TOP (" + d.strTries + "/3)", W / 2, 80);
+        cx.font = PF(14); cx.fillStyle = "#ffd23f"; cx.fillText("STRENGTH — STOP AT THE TOP (" + d.strTries + "/3)", W / 2, 110);
         const v = 50 + 50 * Math.sin(d.barT * 5);
         cx.fillStyle = "#0d2519"; cx.fillRect(W / 2 - 40, 140, 80, 280);
         cx.fillStyle = v > 84 ? "#69be28" : "#e8622c";
         cx.fillRect(W / 2 - 40, 140 + 280 * (1 - v / 100), 80, 280 * (v / 100));
         cx.strokeStyle = "#f4f6f1"; cx.strokeRect(W / 2 - 40, 140, 80, 280);
-        cx.font = PF(9); cx.fillStyle = "#9db0a4"; cx.fillText("SPACE TO SLAM", W / 2, 460);
+        cx.font = PF(9); cx.fillStyle = "#9db0a4"; cx.fillText(G.touch ? "TAP TO SLAM" : "SPACE TO SLAM", W / 2, 460);
       }
       return;
     }
     if (G.state === "career_draft") {
       const p = G.career;
-      cx.font = PF(16); cx.fillStyle = "#ffd23f";
-      cx.fillText("THE DINO DRAFT", W / 2, 70);
-      cx.font = PF(12); cx.fillStyle = TEAMS[p.team][2];
+      panel(80, 92, 800, 380); cx.fillStyle = TEAMS[p.team][1]; cx.fillRect(86, 210, 788, 132); cx.fillStyle = TEAMS[p.team][2]; cx.fillRect(86, 336, 788, 6); cx.textAlign = "center";
+      cx.font = PF(12); cx.fillStyle = UI.gold;
       cx.fillText("ROUND " + p.round + " — THE " + TEAMS[p.team][0].toUpperCase() + " SELECT…", W / 2, 140);
       cx.font = PF(15); cx.fillStyle = "#f4f6f1";
       cx.fillText(p.name.toUpperCase() + " · " + p.pos, W / 2, 190);
       const sheet = G.sheets.A;
       if (sheet) {
-        const spr = sheet[p.species];
-        cx.drawImage(spr.R[0], W / 2 - 56, 220, 112, 112);
-        if (p.acc && p.acc !== "NONE") drawBlingAt(p.acc, W / 2 - 56, 220, 112, 112, 1);
+        uiDino(p.species, p.team, W / 2, 334, 112, { still: true, look: Object.assign({}, blingLook(p.acc), { skin: null }) });
       }
       cx.font = PF(9); cx.fillStyle = "#9db0a4";
-      cx.fillText("SPD " + p.ratings.spd + " · HANDS " + p.ratings.hands + " · STR " + p.ratings.tkl +
-        " · ACC " + p.ratings.acc + " · DINOLICK " + p.iq + "/6 · OVR " + p.ovr, W / 2, 370);
-      cx.font = PF(11); cx.fillStyle = Math.sin(performance.now() / 300) > 0 ? "#ffd23f" : "#8a6";
-      cx.fillText("ENTER = SIGN THE CONTRACT", W / 2, 430);
+      fitText("SPD " + p.ratings.spd + " · HANDS " + p.ratings.hands + " · STR " + p.ratings.tkl +
+        " · ACC " + p.ratings.acc + " · DINOLICK " + p.iq + "/6 · OVR " + p.ovr, W / 2, 376, 760, 9, 7);
+      uiButton(W / 2 - 180, 402, 360, 46, { label: "ENTER = SIGN THE CONTRACT", hot: true, size: 11 });
       return;
     }
   }
@@ -2564,6 +2699,7 @@
     G.homeAbbr = opts.home === false ? G.opp : G.my;
     G.sheets.A = DinoSprites.buildTeamSprites(TEAMS[G.my][1], TEAMS[G.my][2]);
     G.sheets.B = DinoSprites.buildTeamSprites(TEAMS[G.opp][1], TEAMS[G.opp][2]);
+    G.qbHot = G.qbHotO = G.qbSlipped = G.qbSlippedO = null;
     G.score = { A: 0, B: 0 }; G.quarter = 1; G.clock = (G.qlen || QUARTER_LEN); G.ot = false;
     G.rampage = { A: 0, B: 0 }; G.ramp = null;
     G.rampUsed = { A: 0, B: 0 };   // holds the half-number it was spent in
@@ -2613,6 +2749,7 @@
     G.homeAbbr = G.my;
     G.sheets.A = DinoSprites.buildTeamSprites(TEAMS[G.my][1], TEAMS[G.my][2]);
     G.sheets.B = DinoSprites.buildTeamSprites(TEAMS[G.opp][1], TEAMS[G.opp][2]);
+    G.qbHot = G.qbHotO = G.qbSlipped = G.qbSlippedO = null;
     G.score = { A: 0, B: 0 }; G.quarter = 1; G.clock = 900; G.ot = false;
     G.rampage = { A: 100, B: 100 }; G.ramp = null;
     G.stadium = makeStadium(G.my); G.stadium.dome = false; G.stadium.time = "day";
@@ -2684,8 +2821,8 @@
       const tm = TEAMS[teamAbbrOf(G.drive)][0].toUpperCase();
       // online, this card is replicated to BOTH screens, so it is written from
       // nobody's seat: the teams, not "you" — and nobody is passing a device
-      if (G.mode === "online") banner(tm + " BALL", tm + " on offense · " + TEAMS[teamAbbrOf(other(G.drive))][0].toUpperCase() + " call the defense", 1.9);
-      else banner(who + " — " + tm + " BALL", "Pass the device · you're on offense", 1.9);
+      if (G.mode === "online") banner(tm + " BALL", tm + " on offense · " + TEAMS[teamAbbrOf(other(G.drive))][0].toUpperCase() + " call the defense", 1.9, { tier: "card" });
+      else banner(who + " — " + tm + " BALL", "Pass the device · you're on offense", 1.9, { tier: "card" });
       G.state = "dead"; G.deadT = 2.0; G.deadNext = askOffense; return;
     }
     askOffense();
@@ -2702,7 +2839,7 @@
       ensureMix(sheet);
       G.callsheet = sheet;
       G.callFor = G.drive;
-      if (G.coachMode) { G.state = "playcall"; return; }
+      if (G.coachMode) { G.state = "playcall"; openCallScreen(); return; }
       // FAST FLOW: line up immediately with the top situational call — the
       // routes drawn on the turf ARE the play call; cycle at the line.
       G.playIdx = 0;
@@ -2734,7 +2871,7 @@
     G.score[cpuSide] += points;
     G.clock = Math.max(0, G.clock - rnd(30, 65));   // the possession costs clock
     banner(TEAMS[teamAbbrOf(cpuSide)][0].toUpperCase() + " DRIVE: " + result,
-      plays + " plays · " + Math.max(0, yds) + " yds", 1.7);
+      plays + " plays · " + Math.max(0, yds) + " yds", 1.7, { tier: "card" });
     if (points >= 6) { sfx.td(); crowdAww(0.9); }
     else if (points === 3) { sfx.kick(); crowdAww(0.5); }
     else crowdCheer(0.35);   // your defense (simulated) got the stop
@@ -2745,13 +2882,21 @@
       enterPlaycall();
     };
   }
+  // The call screen owns the display: the last play's banner has said its piece,
+  // and the lens belongs on this snap (after a kick it was still at the far end
+  // of an empty field). Near moves glide in update(); a far one cuts.
+  const losCamX = () => clamp(xAtYd(G.losYd) - 300, 0, FIELD_LEN - W);
+  function openCallScreen() {
+    if (G.banner && G.banner.t < 90) G.banner = null;
+    if (Math.abs(losCamX() - G.camX) > W * 0.6) G.camX = losCamX();
+  }
   function askDefense() {
     // a human calls the defensive scheme only in single-player while defending;
     // in 2-player the defense is CPU-run (alternating offensive possessions)
     if (defenseIsHuman()) {
       G.callsheet = relevantDefense(4);
       G.callFor = other(G.drive);
-      if (G.coachMode) { G.state = "defcall"; return; }
+      if (G.coachMode) { G.state = "defcall"; openCallScreen(); return; }
       G.playIdx = 0;
       choosePlay(G.callsheet[0], true);
       return;
@@ -3569,6 +3714,9 @@
     G.camX = clamp((s.baseX || xAtYd(60)) - W * 0.45, 0, FIELD_LEN - W);
   }
 
+  // A route has to break in front of the back line: from the 3, a 15-yard post
+  // used to run (and draw) out of the end zone and off the screen.
+  const ROUTE_MAX_YD = 108;
   function buildPlayers() {
     const offAb = G.drive === "A" ? G.my : G.opp;
     const defAb = G.drive === "A" ? G.opp : G.my;
@@ -3597,6 +3745,8 @@
     }
     // QB: troodon
     const eqb = mkEnt("off", "troodon", qb.name, "QB", qb.spd, { acc: qb.acc, arm: qb.arm, agi: qb.agi, hands: 70, str: qb.str || 72, jump: qb.jump || 65, stam: qb.stam, stiff: qb.stiff });
+    eqb.homeAb = qbHome(qb, offAb);
+    eqb.qp = qbPowerOf(eqb.homeAb, qb.name); eqb.qpName = (QB_ID[eqb.homeAb] || ["THE ROOKIE"])[0];
     eqb.x = losX - 46; eqb.y = MID; P.push(eqb);
     // RB: carnotaurus
     const erb = mkEnt("off", "carno", rb.name, "RB", rb.spd, { hands: rb.hands, agi: rb.agi, str: rb.str || 78, jump: rb.jump || 70, stam: rb.stam, stiff: rb.stiff });
@@ -3763,7 +3913,7 @@
           if (e.role === "RB") e.rbRelease = 1.05;
           continue;
         }
-        e.path = rt.pts.map(([dyd, dy]) => ({ x: e.x + dyd * YPX + 10, y: clamp(e.y + dy, TOP + 10, BOT - 10) }));
+        e.path = rt.pts.map(([dyd, dy]) => ({ x: Math.min(e.x + dyd * YPX + 10, xAtYd(ROUTE_MAX_YD)), y: clamp(e.y + dy, TOP + 10, BOT - 10) }));
         e.endMode = rt.end; e.pathI = 0; e.state = "route";
       }
     } else {
@@ -3779,16 +3929,18 @@
     // apex rampager: mark the starter whose role matches the franchise pick,
     // and give it that franchise star's signature passive ability
     const offApex = APEX_ROLE[offAb], defApex = APEX_ROLE[defAb];
+    // ...unless somebody else has the job now (signed, drafted, or filling in)
+    const newMan = (n) => offR.offense.concat(defR.defense || []).some((p) => p.added && p.name === n);
     for (const e of P) {
       if (e.team === "off" && !APEX_DEF_ROLES.includes(offApex) && e.role === offApex) {
         e.apex = true; e.passive = passiveOf(offAb);
-        if (RAMPAGERS[offAb]) e.name = RAMPAGERS[offAb][0];   // the rampager IS the star
+        if (RAMPAGERS[offAb] && !newMan(e.name)) e.name = RAMPAGERS[offAb][0];   // the rampager IS the star
       }
       if (e.team === "def" && APEX_DEF_ROLES.includes(defApex) &&
         (e.role === defApex || (defApex === "EDGE" && e.role === "EDGE") || (defApex === "DL" && e.role === "DL"))) {
         if (!P.some((o) => o.apex && o.team === "def")) {
           e.apex = true; e.passive = passiveOf(defAb);
-          if (RAMPAGERS[defAb]) e.name = RAMPAGERS[defAb][0];
+          if (RAMPAGERS[defAb] && !newMan(e.name)) e.name = RAMPAGERS[defAb][0];
         }
       }
     }
@@ -3816,7 +3968,7 @@
       if ((mySide === "off") !== isDef) {
         const ent = P.find((e) => e.team === mySide && e.role === wantRole);
         if (ent) {
-          ent.name = G.career.name; ent.careerAcc = G.career.acc;
+          ent.name = G.career.name; ent.careerAcc = G.career.acc; ent.qp = null;   // your own dino, not the starter he replaced
           const r2 = G.career.ratings;
           ent.spd = spdPx(r2.spd); ent.hands = r2.hands; ent.agi = r2.agi;
           ent.acc = r2.acc; ent.arm = r2.arm; ent.tkl = r2.tkl;
@@ -3953,7 +4105,7 @@
     // latch resets where the play resets.
     clearCelebration();
     G.zeroBannerPlay = null;
-    for (const e of G.players) { e.punchedThisPlay = false; e.punchRolled = false; e.pressDone = false; e.fdCeleb = 0; e.hasThrown = false; e.canPass = false; e.pancakeDone = false; e.jukeConsidered = null; e.stiffConsidered = null; e.jukePlantT = 0; e.stiffPlantT = 0; e.qbRampT = null; }
+    for (const e of G.players) { e.punchedThisPlay = false; e.punchRolled = false; e.pressDone = false; e.fdCeleb = 0; e.hasThrown = false; e.canPass = false; e.pancakeDone = false; e.beatenT = 0; e.wonCutT = 0; e.stalkT = 0; e.climbTo = null; e.jukeConsidered = null; e.stiffConsidered = null; e.jukePlantT = 0; e.stiffPlantT = 0; e.qbRampT = null; }
     // The takedown ledger, the escape ledger and the per-play contact clock are
     // latches, so they reset where the play resets — LESSON #20, which is exactly
     // what the loop above already exists to honour.
@@ -3961,6 +4113,7 @@
       e.firstContactT = null; e.breakAcc = 0; e.wrapClock = 0; e.brokeFree = false;
       e.tackleAcc = 0; e.grappledT = 0; e.wrapTop = 0; e.wrapN = 0; e.wrapStampT = null;
     }
+    assignRunBlocks();
     G.qbImprov = false;
     if (offenseIsUser()) G.snapTaught = (G.snapTaught || 0) + 1;   // coach bubble fades after 3 snaps
     const qb = G.players.find((e) => e.role === "QB");
@@ -3987,13 +4140,18 @@
       G.phase = "handoff";
     } else if (G.curPlay.qbKeep) {
       becomeCarrier(qb);
-      if (G.curPlay.shed) qb.shedCharges = 2; // tush push: the herd shoves
+      if (G.curPlay.shed) qb.shedCharges = qb.qp === "truck" ? 3 : 2; // tush push: the herd shoves
     }
   }
 
   function becomeCarrier(e) {
+    e.fwdTapAt = null;
     e.carryT = 0;   // fresh legs through the hole (short burst)
-    if (e.role === "QB") e.qbRampT = 0;
+    if (e.role === "QB") {
+      e.qbRampT = 0;
+      if (e.qp === "truck" && !G.patMode && e.shedCharges == null) { e.shedCharges = 1; e.qpShed = true; }
+      if (e.qp === "speed") qbShout(e);
+    }
     G.carrier = e; G.ball.holder = e; G.ball.mode = "held";
     G.phase = "carry"; e.state = "carry";
     // teammates stop running routes and block for the man with the ball
@@ -4062,12 +4220,13 @@
     // player launch an unrealistic 40-yard bomb from a deep drop.
     const userQB = !!(qb && qb.controlled && qb.team === "off" && offenseIsUser());
     const cap = userQB ? 30 : 40;
-    let yds = clamp(12 + (arm - 60) * 0.8, 12, cap);
+    const big = qb && qb.qp === "cannon" ? 6 : 0;
+    let yds = clamp(12 + (arm - 60) * 0.8, 12, cap) + big;
     // ARM FATIGUE (RB source): every attempt saps a little range; a strong
     // stamina motor barely notices, a weak one fades late in games
     if (qb) yds -= Math.min(6, (qb.attCount || 0) * (99 - (qb.stam || 80)) * 0.012);
     // throwing on the run bleeds distance — set your feet for the deep ball
-    if (qb && Math.hypot(qb.vx, qb.vy) > qb.spd * 0.35) yds *= 0.72;
+    if (qb && qb.qp !== "onrun" && qbMoving(qb)) yds *= 0.72;
     return yds * YPX;
   }
   function clampThrowRange(qb, to) {
@@ -4121,7 +4280,10 @@
     // rarely erases the catch anymore (box-out at the catch point), so he
     // should not scare the QB off the throw the way a defender closing from
     // in FRONT of the catch point does.
-    if (defender && spot.x > qb.x + 40 && dfFutureX < projected.x - 8) risk = Math.max(0, risk - 0.10);
+    // That stops at arm's length: a man ON the hip plays the ball now
+    // (hipPlay), so the discount fades out as he gets into reach.
+    if (defender && spot.x > qb.x + 40 && dfFutureX < projected.x - 8)
+      risk = Math.max(0, risk - 0.10 + 0.16 * clamp((HIP_REACH + 14 - separation) / 28, 0, 1));
     return {
       risk, separation, placement, defender,
       label: risk < 0.24 ? "OPEN WINDOW" : risk < 0.56 ? "TIGHT WINDOW" : "DANGER — DEFENDER"
@@ -4150,7 +4312,8 @@
     // the CPU's lead math was computed for ITS chosen receiver — honor it
     const rec = forceRec || pickPassTarget(to);
     const d = dist(qb, to);
-    let T = 0.55 + d / 470;
+    const zip = qbFlight(qb, d);
+    let T = (0.55 + d / 470) * zip;
     // wind pushes the landing spot
     to.x += G.weather.wind.x * T * 1.6; to.y += G.weather.wind.y * T * 1.6;
     // accuracy scatter: throws land close to where they were aimed — a weak
@@ -4170,15 +4333,18 @@
     // ONE gesture controls everything: a short pull throws a flat, quick
     // dart; a long pull floats the deep rainbow (Retro Bowl model)
     const pull = G.slingPull == null ? 0.7 : G.slingPull;
-    T = (0.55 + dist(qb, to) / 470) * (0.8 + 0.28 * pull);
+    T = (0.55 + dist(qb, to) / 470) * (0.8 + 0.28 * pull) * zip;
+    const cool = qbCool(qb, dist(qb, to));
     const read = assessPassWindow(qb, rec, to, T);
     resetJumpFlags();
-    G.ball = { mode: "air", kind: "lob", from: { x: qb.x, y: qb.y }, to, t: 0, T, x: qb.x, y: qb.y, z: 12, holder: null, target: rec, read, pull };
+    G.ball = { mode: "air", kind: "lob", from: { x: qb.x, y: qb.y }, to, t: 0, T, x: qb.x, y: qb.y, z: 12, holder: null, target: rec, read, pull, cool };
+    if (cool || zip < 1) qbShout(qb);
     G.qbImprov = false;   // nobody is improvising once the ball is gone (see the man-coverage rally)
     qb.attCount = (qb.attCount || 0) + 1;
     G.phase = "air"; G.aim = null; G.slingAnchor = null; qb.state = "idle"; qb.throwT = 0.3; playPose(qb, "throw", 0.32);
     controlIntendedReceiver(to, rec);
     if (G.carrier === qb) { G.carrier = null; qb.canPass = false; qb.hasThrown = true; }
+    handToBallHawk(to, T);
     G.playPass = { passer: qb }; addStat(qb, "att");
     sfx.throw();
   }
@@ -4212,7 +4378,7 @@
     // That floor was a systematic 1.2-1.7 yard miss on exactly the short throws
     // the game leans on, and it is why a stationary or decelerating receiver
     // watched the ball sail past his upfield shoulder.
-    const leadT = rec ? Math.min(0.75, dist(qb, rec) / 430) * 0.9 : 0;
+    const leadT = rec ? Math.min(0.75, dist(qb, rec) / 430 * qbFlight(qb, dist(qb, rec))) * 0.9 : 0;
     const tgt = rec ? { x: rec.x + rec.vx * leadT, y: rec.y + rec.vy * leadT } : { x: G.aim.x, y: G.aim.y };
     const userThrow = qb.controlled && offenseIsUser();
     let err = userThrow
@@ -4222,14 +4388,16 @@
     if (Math.random() > 0.01) tgt.y = clamp(tgt.y, TOP + 10, BOT - 10);   // stays in play
     tgt.x = clamp(tgt.x, xAtYd(-8), xAtYd(108));
     clampThrowRange(qb, tgt);
-    const d = dist(qb, tgt), T = d / 430;
+    const d = dist(qb, tgt), zip = qbFlight(qb, d), T = d / 430 * zip, cool = qbCool(qb, d);
     const read = assessPassWindow(qb, rec, tgt, T);
     resetJumpFlags();
-    G.ball = { mode: "air", kind: "bullet", from: { x: qb.x, y: qb.y }, to: tgt, t: 0, T, x: qb.x, y: qb.y, z: 14, holder: null, target: rec, read };
+    G.ball = { mode: "air", kind: "bullet", from: { x: qb.x, y: qb.y }, to: tgt, t: 0, T, x: qb.x, y: qb.y, z: 14, holder: null, target: rec, read, cool };
+    if (cool || zip < 1) qbShout(qb);
     G.qbImprov = false;
     G.phase = "air"; G.aim = null; G.slingAnchor = null; qb.state = "idle"; qb.throwT = 0.3; playPose(qb, "throw", 0.32);
     controlIntendedReceiver(tgt, rec);
     if (G.carrier === qb) { G.carrier = null; qb.canPass = false; qb.hasThrown = true; }
+    handToBallHawk(tgt, T);
     G.playPass = { passer: qb }; addStat(qb, "att");
     sfx.bullet();
   }
@@ -4245,6 +4413,20 @@
       resetJumpFlags();
       setControlledFor(netDuel() ? G.drive : mySide(), rec);
     }
+  }
+  // The offense is handed the receiver when a pass goes up. The defense kept
+  // whoever it had, usually a man with no way of getting there.
+  function handToBallHawk(to, T) {
+    const side = other(G.drive);
+    if (!isHuman(side) || G.practice || G.ball.away) return;
+    const cur = G.players.find((p) => p.team === "def" && p.controlled && (!p.ctrlSide || p.ctrlSide === side));
+    const reach = (e) => dist(e, to) / Math.max(1, e.spd || 1);
+    if (cur && !cur.blockedBy && cur.proneT <= 0 && (cur.soarT > 0 || reach(cur) <= T + 0.15)) return;
+    const best = G.players.filter((p) => p.team === "def" && p.role !== "DL" && !p.blockedBy && p.proneT <= 0 && p.staggerT <= 0)
+      .sort((a, b2) => reach(a) - reach(b2))[0];
+    if (!best || best === cur) return;
+    setControlledFor(side, best);
+    best.hawkT = 0.35;   // he breaks on it himself first, so a held key cannot run him away
   }
   function timedJump(e, quiet) {
     if (e.jumpT > 0) return;
@@ -4313,7 +4495,7 @@
     G.ball = { mode: "held", holder: recoverer, x: recoverer.x, y: recoverer.y, z: 12 };
     G.score[scoringSide] += 6;
     G.rampage[scoringSide] = clamp(G.rampage[scoringSide] + 25, 0, 100);
-    banner("FUMBLE RETURN TD!", lastName(recoverer.name) + " falls on it for six", 2.4);
+    banner("FUMBLE RETURN TD!", lastName(recoverer.name) + " falls on it for six", 2.4, { tier: "mega" });
     announce("td", recoverer.name); sfx.td();
     // WHAT WAS BROKEN: a scoop-and-score is six points and it got a banner and
     // a cheer — no confetti, no flash, no lens punch, no hit-stop — while an
@@ -4343,6 +4525,43 @@
   }
 
   // ------------------------------------------------------------- catch logic
+  // TIGHT COVERAGE PLAYS THE BALL. WHAT WAS BROKEN: a throw counted as covered
+  // only if a defender stood closer to the landing spot than the receiver, and
+  // the receiver is led onto that spot, so he almost never did. On the median
+  // "uncontested" catch the corner was 16px away: touching him. Heaving it to
+  // the deepest man regardless of coverage completed 91-99%, and no input on
+  // defense moved the CPU off 96-99%. Now a man within reach of the RECEIVER
+  // gets one swipe through his hands. Two steps of separation is still a catch,
+  // full stop, and timing your jump is the counter on both sides of the ball.
+  const HIP_REACH = 30;        // px between the two bodies; contact is ~16
+  const HIP_BASE = 0.07, HIP_CLOSE = 0.10, HIP_HANG = 0.32, HIP_MAX = 0.75;
+  const HIP_PICK = 0.15;       // share of won swipes that are picks, not swats
+  const BALL_DIVE_REACH = 38, BALL_DIVE_P = 0.6;   // laying out for the ball itself: a gamble, he is on the turf if he misses
+  function hipPlay(rec, defs, b, spot, noIntZone, shortThrow, dScale) {
+    let h = null, gap = HIP_REACH;
+    for (const d of defs) {
+      // a corner arriving at full tilt rakes through the arms from a step away
+      const dx = rec.e.x - d.e.x, dy = rec.e.y - d.e.y, m = Math.hypot(dx, dy) || 1;
+      const closing = ((d.e.vx - rec.e.vx) * dx + (d.e.vy - rec.e.vy) * dy) / m;
+      const q = m - clamp(closing * 0.12, 0, 11);
+      if (q < gap) { gap = q; h = d; }
+    }
+    // laying out: he does not need the receiver's hip, only the ball
+    const diver = defs.find((d) => d.e.diveT > 0 && d.e.controlled && d.d < BALL_DIVE_REACH);
+    if (diver) return Math.random() < BALL_DIVE_P ? { e: diver.e, out: "dive" } : null;
+    if (!h) return null;
+    const e = h.e, hang = clamp((b.T - 0.45) / 1.1, 0, 1);   // a floated ball gives him time to find it
+    const p = (HIP_BASE + HIP_CLOSE * clamp((HIP_REACH - gap) / 14, 0, 1) + HIP_HANG * hang +
+      ((e.jump || 70) - 75) * 0.003 - ((rec.e.hands || 75) - 75) * 0.003 +
+      (e.controlled && e.jumpTimed ? 0.24 : e.jumpTimed ? 0.08 : e.jumpMistimed ? -0.10 : 0) -
+      (rec.e.controlled && rec.e.jumpTimed ? 0.12 : rec.e.jumpTimed ? 0.05 : 0) +
+      (rec.e.jumpMistimed ? 0.12 : 0)) * (1 - dScale * 2) * (b.cool ? 0.55 : 1);
+    if (Math.random() >= clamp(p, 0.03, HIP_MAX)) return null;
+    const pick = noIntZone ? 0 : (HIP_PICK + 0.45 * hang * hang + ((e.hands || 70) - 70) * 0.003 +
+      (e.controlled && e.jumpTimed ? 0.03 : 0)) * (shortThrow ? 0.5 : 1) *
+      (offenseIsUser() ? 1 : 0.55);   // the CPU throws into more coverage than you do: swats, mostly
+    return { e, out: Math.random() < pick ? "pick" : "swat" };
+  }
   function resolveArrival() {
     const b = G.ball;
     if (G.qaTele) G.qaTele.push({ tag: "arrive:" + (G.patMode ? "pat" : "reg") + ":" + (G.playPass ? "pp" : "nopp"), drive: G.drive });
@@ -4424,7 +4643,9 @@
       who.catchT = G.playT;   // fresh catches are vulnerable to a big hit
       who.catchX = who.x;
       becomeCarrier(who);
-      if (G.playPass) { G.playPass.receiver = who; addStat(G.playPass.passer, "cmp"); addStat(who, "rec"); }
+      if (G.playPass) { G.playPass.receiver = who; addStat(G.playPass.passer, "cmp"); addStat(who, "rec"); qbRhythm(G.playPass.passer, true);
+        if (G.playPass.passer.qp === "touch" && !G.patMode) { who.strideT = 1.3; qbShout(G.playPass.passer); G.gainTag.x = who.x; G.gainTag.y = who.y - 34; }
+      }
       // a deep strike or a contested high-point SOUNDS bigger than a checkdown
       const bigGrab = throwDepth > 14 * YPX || highPoint;
       sfx.catch(bigGrab);
@@ -4538,6 +4759,19 @@
       if (lurkHasBall && df.d < w) { qaT("int:lurk"); intercepted(df.e, spot); return; }
       if (!rec || df.d < rec.d - 4) { qaT("swat:lurk"); incomplete(spot); return; }
     }
+    // --- covered at arm's length, or a defender laying out: see hipPlay
+    if (rec && rec.d < recR) {
+      const hip = hipPlay(rec, defs, b, spot, noIntZone, shortThrow, dScale);
+      if (hip) {
+        hip.e.jumpT = Math.max(hip.e.jumpT || 0, 0.4);
+        if (hip.out === "pick") { qaT("int:hip"); intercepted(hip.e, spot); return; }
+        qaT("swat:" + (hip.out === "dive" ? "dive" : "hip"));
+        if (hip.out !== "dive") playPose(hip.e, b.kind === "lob" ? "catchHigh" : "catchLow", 0.4);
+        impactMoment(0.03, 0.12, 0.5);
+        if (hip.e.controlled) G.gainTag = { x: hip.e.x, y: hip.e.y - 34, text: "PASS DEFENSED!", t: 0.9 };
+        incomplete(spot, "BROKEN UP!"); return;
+      }
+    }
     // --- solo receiver: RB tip model — an uncontested ball in the window is
     // CAUGHT. Full stop. A drop needs a cause the camera already showed:
     // a defender beating you to the landing spot (pressure tip), a leap you
@@ -4579,7 +4813,16 @@
     qaT("inc:none");
     incomplete(spot);
   }
+  // completions in a row, per passer (one slot a side)
+  function qbRhythm(q, ok) {
+    if (!q || q.role !== "QB") return;
+    const k = G.drive === "A" ? "qbHot" : "qbHotO";
+    if (!G[k] || G[k].name !== q.name) G[k] = { name: q.name, n: 0 };
+    G[k].n = ok ? G[k].n + 1 : 0;
+    if (ok && G[k].n === 3 && q.qp === "hot") qbShout(q);
+  }
   function incomplete(spot, reason) {
+    if (G.playPass) qbRhythm(G.playPass.passer, false);
     G.ball.mode = "dead"; G.ball.x = spot.x; G.ball.y = spot.y; G.ball.z = 0;
     playDead(reason || "INCOMPLETE", null, true);
   }
@@ -4598,7 +4841,7 @@
     defender.catchT = G.playT; defender.catchX = defender.x;
     G.carrier = defender;
     G.ball = { mode: "held", holder: defender, x: defender.x, y: defender.y, z: 12 };
-    if (G.playPass) addStat(G.playPass.passer, "passInt");
+    if (G.playPass) { addStat(G.playPass.passer, "passInt"); qbRhythm(G.playPass.passer, false); }
     addStat(defender, "defInt");
     playDead("INTERCEPTED!", { turnover: true, spotYd: clamp(ydAtX(spot.x), 1, 99), by: defender.name });
   }
@@ -4727,7 +4970,7 @@
       ["TACKLED", "SACKED!", "FLATTENED!", "DIVE", "OUT OF END ZONE"].includes(reason)) {
       const defT = G.drive === "A" ? "B" : "A";
       G.score[defT] += 2;
-      banner("SAFETY!", "Two points!", 2);
+      banner("SAFETY!", "Two points!", 1.6, { tier: "mega" });
       G.deadT = 1.4; G.deadNext = () => { changePossession(30); enterPlaycall(); };
       return;
     }
@@ -4786,7 +5029,7 @@
 
     if (info.turnover) {
       G.returnPlay = null;
-      banner(reason, info.by ? (info.fumbleRec ? "Recovered by " : "Picked off by ") + lastName(info.by) : "", 1.8);
+      banner(reason, info.by ? (info.fumbleRec ? "Recovered by " : "Picked off by ") + lastName(info.by) : "", 1.5, { tier: "mega" });
       G.deadT = 1.2;   // the pick/scoop was just watched live — no replay tax
       G.deadNext = () => { changePossession(100 - spotYd); enterPlaycall(); };
       return;
@@ -4841,7 +5084,7 @@
       G.toGain = Math.max(1, fdLine - G.losYd);
       G.down += 1;
       if (G.down > 4) {
-        banner("TURNOVER ON DOWNS", "", 1.8);
+        banner("TURNOVER ON DOWNS", "", 1.5, { tier: "mega" });
         // WHAT WAS BROKEN: a fourth-down stop IS a turnover — same swing as a
         // pick — and this branch handed the ball over with no payoff of any
         // kind: no lens, no shake, no crowd, no ticker. Compare the pick
@@ -5685,7 +5928,7 @@
       const spr = sheet.trex, fi = ((performance.now() / 140) | 0) % spr.R.length;
       cx.fillStyle = "rgba(0,0,0,.28)";
       cx.fillRect(h.px - G.camX - 8, h.py + 2, 16, 4);
-      cx.drawImage(spr.R[fi], h.px - G.camX - spr.w / 2, h.py - spr.h + 6);
+      cx.drawImage(spr.R[fi], h.px - G.camX - spr.w / 2 + spr.ox, h.py - spr.h + 6 + spr.oy);
     }
     const title = h.kind === "snack"
       ? "🌭 SNACK SCRAMBLE — " + Math.ceil(Math.max(0, h.t)) + "s — " + h.score + " SNACKS"
@@ -5704,14 +5947,14 @@
       withFont(PF(12), () => cx.measureText(title).width),
       withFont(PF(8), () => cx.measureText(hint).width)) + 24);
     cx.fillStyle = "rgba(5,12,8,.72)";
-    cx.fillRect(Math.round(W / 2 - bw / 2), 36, Math.round(bw), 44);
+    cx.fillRect(Math.round(W / 2 - bw / 2), 54, Math.round(bw), 40);
     cx.textAlign = "center"; cx.fillStyle = "#ffd23f";
-    fitText(title, W / 2, 52, bw - 16, 12, 9);
+    fitText(title, W / 2, 70, bw - 16, 12, 9);
     cx.fillStyle = "rgba(5,12,8,.8)"; cx.fillRect(W - 122, 10, 108, 30);
     cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(W - 122, 10, 108, 30);
     cx.font = PF(9); cx.fillStyle = "#ffd23f"; cx.fillText("SKIP ▶", W - 68, 30);
     cx.fillStyle = "#9db0a4";
-    fitText(hint, W / 2, 72, bw - 16, 8, 7);
+    fitText(hint, W / 2, 87, bw - 16, 8, 7);
   }
   function drawHalfFG() {
     const h = G.half;
@@ -5722,7 +5965,7 @@
     const sheet = G.sheets.A;
     const kx = xAtYd(78 - h.fgd + 61) - G.camX;   // spot scales with distance
     const sx = xAtYd(108 - h.fgd) - G.camX;
-    if (sheet && sheet.troodon) cx.drawImage(sheet.troodon.R[0], sx - 16, MID - 26);
+    if (sheet && sheet.troodon) cx.drawImage(sheet.troodon.R[0], sx - 16 + sheet.troodon.ox, MID - 26 + sheet.troodon.oy);
     cx.drawImage(G.ballSpr, sx + 4, MID - 6);
     // ball flight
     if (h.fly) {
@@ -5775,7 +6018,7 @@
       const spr = sheet.carno, fi = ((performance.now() / 100) | 0) % spr.R.length;
       cx.fillStyle = "rgba(0,0,0,.28)";
       cx.fillRect(h.px - G.camX - 8, MID + 2, 16 - h.jumpZ * 0.1, 4);
-      cx.drawImage(spr.R[fi], h.px - G.camX - spr.w / 2, MID - spr.h + 6 - h.jumpZ);
+      cx.drawImage(spr.R[fi], h.px - G.camX - spr.w / 2 + spr.ox, MID - spr.h + 6 - h.jumpZ + spr.oy);
     }
     drawHalfFrame("🏃 DINO DASH — " + Math.max(0, Math.round(ydAtX(h.px))) + " YDS — " + Math.ceil(Math.max(0, h.t)) + "s",
       "TAP/SPACE = HURDLE THE ROCKS · FACEPLANTS KILL YOUR SPEED · GO GO GO");
@@ -5796,12 +6039,12 @@
         G.drive = G.openingDrive === "A" ? "B" : "A"; G.losYd = 25; G.down = 1; G.toGain = 10; enterPlaycall();
       };
       if (G.halftimeShow) {
-        banner("HALFTIME", "Mascot minigame time — four shows in the rotation!", 2.0);
+        banner("HALFTIME", "Mascot minigame time — four shows in the rotation!", 2.0, { tier: "card" });
         deadBeat(2.0);
         G.deadNext = () => startHalftimeShow(secondHalf);
       } else {
         // Retro Bowl style: a beat on the score, straight into the 3rd
-        banner("HALFTIME", G.score.A + " — " + G.score.B, 1.6);
+        banner("HALFTIME", G.score.A + " — " + G.score.B, 1.6, { tier: "card" });
         deadBeat(1.6); G.deadNext = secondHalf;
       }
     } else if (G.quarter >= 4) {
@@ -5820,14 +6063,14 @@
         const otBall = Math.random() < 0.5 ? "A" : "B";
         G.drive = otBall; G.losYd = 25; G.down = 1; G.toGain = 10; G.hashY = MID;
         banner(otNo > 1 ? "OVERTIME " + otNo + "!" : "OVERTIME!",
-          TEAMS[teamAbbrOf(otBall)][0].toUpperCase() + " wins the toss — next score wins", 2.2);
+          TEAMS[teamAbbrOf(otBall)][0].toUpperCase() + " wins the toss — next score wins", 2.2, { tier: "card" });
         deadBeat(2.2); G.deadNext = enterPlaycall;
       } else {
         gameOver();
       }
     } else {
       G.quarter += 1; G.clock = (G.qlen || QUARTER_LEN);
-      banner("END OF Q" + (G.quarter - 1), "", 1.6);
+      banner("END OF Q" + (G.quarter - 1), "", 1.6, { tier: "card" });
       deadBeat(1.6); G.deadNext = enterPlaycall;
     }
   }
@@ -6400,7 +6643,7 @@
       camX: G.camX,
       ball: { x: G.ball.x, y: G.ball.y, z: G.ball.z || 0, held: G.ball.mode === "held" },
       ents: G.players.map((e) => ({
-        x: e.x, y: e.y, dir: e.dir, sp: e.species, side: sideOf(e),
+        x: e.x, y: e.y, dir: e.dir, sp: e.species, look: lookFor(e), side: sideOf(e),
         ramp: !!(G.ramp && G.ramp.ent === e), prone: e.proneT > 0, anim: e.animT,
         // action states so the replay shows the TACKLE, the FLIGHT, the DIVE,
         // the throw and the spin — not just dinos gliding around
@@ -6759,7 +7002,7 @@
     for (const e of list) {
       const sheet = G.sheets[e.side];
       if (!sheet) continue;
-      const spr = e.ramp ? sheet.rampage : sheet[e.sp];
+      const spr = artSheet(sheet, e.ramp ? "rampage" : e.sp, e.look);
       if (!spr) continue;
       const spriteFrame = selectReplayActionFrame(spr, e);
       const pose = spriteFrame.pose;
@@ -6789,13 +7032,13 @@
       const artY = Math.round(e.y - drawH + 6 - jump + poseY);
       if (e.prone && !["tackled", "shoved", "prone"].includes(pose)) { // laid-out aftermath
         cx.save(); cx.translate(e.x - G.camX, e.y); cx.rotate((e.dir >= 0 ? 1 : -1) * Math.PI / 2);
-        cx.drawImage(img, -drawW / 2, -drawH + 6); cx.restore();
+        cx.drawImage(img, -drawW / 2 + (artPack.ox || 0), -drawH + 6 + (artPack.oy || 0)); cx.restore();
       } else if (e.spin > 0) { // mid spin-move / juke rotation
         cx.save(); cx.translate(e.x - G.camX, e.y - drawH / 2 + 3 - jump);
         cx.rotate((1 - e.spin / 0.32) * Math.PI * 2 * (e.dir >= 0 ? 1 : -1));
-        cx.drawImage(img, -drawW / 2, -drawH / 2); cx.restore();
+        cx.drawImage(img, -drawW / 2 + (artPack.ox || 0), -drawH / 2 + (artPack.oy || 0)); cx.restore();
       } else {
-        cx.drawImage(img, artX, artY);
+        cx.drawImage(img, artX + (artPack.ox || 0), artY + (artPack.oy || 0));
       }
       if (f.ball.held && pose && Math.abs(f.ball.x - (e.x + (e.dir >= 0 ? 8 : -8))) < 18 && Math.abs(f.ball.y - e.y) < 12) {
         let bx = e.x - G.camX + (e.dir >= 0 ? 9 : -9), by = e.y - 15 - jump;
@@ -6868,6 +7111,7 @@
     if (G.paused) { G.paused = false; return; }   // tap = resume
     const S = G.state;
     if (S === "title") { leaveTitle(); return; }
+    if (uiHeaderTap()) return;
     if (S === "online_wait") { if (!G.online || G.online.phase !== "found") cancelMatch(); return; }
     if (S === "replay") { endReplay(); return; }   // tap anywhere skips the replay
     if (S === "kickfly") { flySkip(); return; }    // tap anywhere lands the kick
@@ -6878,7 +7122,7 @@
       return;
     }
     if (S === "menu" || S === "allmodes") { menuTapAt(mouse.x, mouse.y); return; }
-    if (S === "qbs") { G.state = "menu"; return; }
+    if (S === "qbs") { const q = qbCardAt(mouse.x, mouse.y); if (q >= 0) G.qbSel = q; return; }
     if (S === "settings") { settingsClick(); return; }
     if (S === "dead") { // timeout chip first; any other tap advances the beat
       // the hotspot only exists when the chip is actually DRAWN — an
@@ -6909,10 +7153,22 @@
       return;
     }
     if (S === "upgrade") { upgradeClick(); return; }
+    if (S === "week" || S === "squad" || S === "office") { depthTap(); return; }
     if (S === "standings" || S === "sznstats") { G.state = "hub"; return; }
     if (S === "select") { selectClick(); return; }
     if (S === "playcall" || S === "defcall") { playcallClick(); return; }
-    if (S === "career_drill") { careerDrillClick(); return; }
+    if (S === "career_drill") { if (G.cflow.drill.idx === 1) careerDrillClick(); else careerKey(" "); return; }
+    if (S === "career_create") {   // tap a row to pick it; its left or right half steps the value
+      const row = Math.floor((mouse.y - 146) / 68);
+      if (mouse.x >= 56 && mouse.x <= 544 && row >= 0 && row < 4) { G.cflow.row = row; careerKey(mouse.x < 300 ? "arrowleft" : "arrowright"); }
+      return;
+    }
+    if (S === "career_quiz") {
+      const a = Math.floor((mouse.y - 224) / 48);
+      if (a >= 0 && a < 4 && Math.abs(mouse.x - W / 2) <= 360) careerKey(String(a + 1));
+      return;
+    }
+    if (S === "career_draft") { careerKey("enter"); return; }
     if (S === "presnap") {
       // CHANGE PLAY chip (top-right): cycle the callsheet at the line
       if (!G.patMode && mouse.x > W - 200 && mouse.y > 40 && mouse.y < 86 &&
@@ -7063,13 +7319,14 @@
     const add = (id, label, key) => { b.push({ id, label, key, x: rx, y: ry, r: R }); ry += 64; };
     if (G.state === "presnap") {
       b.push({ id: "snap", label: "SNAP", key: " ", x: W / 2, y: H - 46, r: 38 });
-      add("audR", "AUD▶", "e"); add("audL", "◀AUD", "q");
+      // no audible buttons: the play chip up top is the tap target, and two more
+      // circles here sat on the end-zone routes
     } else if (G.state === "live") {
       // ball in the air: ONE button matters — time the leap
       if (G.phase === "air" && G.ball.mode === "air" && !G.ball.away) {
         b.push({ id: "jump", label: "JUMP!", key: " ", x: W - 64, y: H - 84, r: 40 });
       } else if (iAmOnOffense()) {
-        if (G.phase === "drop") { add("bullet", "BULLET", " "); add("away", "THRWAWY", "x"); }
+        if (G.phase === "drop") { add("bullet", "BULLET", " "); add("away", "AWAY", "x"); }
         else if (G.phase === "carry") { add("juke", "JUKE", "shift"); add("stiff", "STIFF", "f"); add("dive", "DIVE", "e"); add("lat", "LATRL", "q"); if (rampAvail("A")) add("ramp", "🦖", "r"); }
       } else {
         add("switch", "SWITCH", "tab"); add("jump", "JUMP", " "); add("dive", "DIVE", "e"); add("punch", "PUNCH", "f"); add("soar", "SOAR", "shift"); if (rampAvail("A")) add("ramp", "🦖", "r");
@@ -7103,7 +7360,7 @@
     for (const btn of touchButtons()) {
       cx.fillStyle = "rgba(5,12,8,.6)"; cx.strokeStyle = "rgba(255,210,63,.8)"; cx.lineWidth = 2;
       cx.beginPath(); cx.arc(btn.x, btn.y, btn.r, 0, Math.PI * 2); cx.fill(); cx.stroke();
-      cx.fillStyle = "#ffd23f"; cx.font = PF(btn.label.length > 5 ? 7 : 8); cx.textAlign = "center"; cx.textBaseline = "middle";
+      cx.fillStyle = "#ffd23f"; cx.font = PF(btn.r > 30 ? 12 : btn.label.length > 5 ? 8 : btn.label.length > 4 ? 9 : 11); cx.textAlign = "center"; cx.textBaseline = "middle";
       cx.fillText(btn.label, btn.x, btn.y);
       cx.textBaseline = "alphabetic";
     }
@@ -7207,7 +7464,10 @@
     if (S === "online_wait") { if (k === "escape") cancelMatch(); return; }
     if (S === "title" && (k === "enter" || k === " ")) { leaveTitle(); return; }
     if (S === "menu" || S === "allmodes") { menuKey(k); return; }
-    if (S === "qbs") { if (k === "escape" || k === "enter" || k === " ") { G.state = "menu"; } return; }
+    if (S === "qbs") {
+      const mv = { arrowleft: -1, a: -1, arrowright: 1, d: 1, arrowup: -8, w: -8, arrowdown: 8, s: 8 }[k];
+      if (mv) { G.qbSel = ((G.qbSel || 0) + mv + 32) % 32; return; }
+      if (k === "escape" || k === "enter" || k === " ") { G.state = "menu"; } return; }
     if (S === "tutorial") {
       if ((k === "enter" || k === " ") && (G.tut || 0) >= TUT_PAGES.length - 1) { leaveTutorial(); return; }
       if (k === "arrowright" || k === "d" || k === "enter" || k === " ") G.tut = Math.min(TUT_PAGES.length - 1, (G.tut || 0) + 1);
@@ -7222,6 +7482,7 @@
     if (S === "pregame" && (k === "enter" || k === " ")) { kickoffAfterPregame(); return; }
     if (S === "hub") { hubKey(k); return; }
     if (S === "standings" || S === "sznstats") { if (k === "enter" || k === "escape" || k === "b" || k === "s") G.state = "hub"; return; }
+    if (S === "week" || S === "squad" || S === "office") { depthKey(k); return; }
     if (S === "upgrade") { if (k === "escape" || k === "enter" || k === "u") G.state = "hub"; return; }
     if (S === "settings") { settingsKey(k); return; }
     if (S === "dead" && k === "t") { useTimeout(G.humanB ? G.drive : "A"); return; }
@@ -7247,7 +7508,7 @@
     if (S === "kick" && !G.kick.cpu && (k === " " || k === "enter")) { kickLocked(); return; }
     if (S === "over" && (k === "enter" || k === " ")) {
       G.showBox = false;
-      if (G.mode === "season" || G.mode === "career") { G.state = "hub"; }
+      if (G.mode === "season" || G.mode === "career") goHub();
       else { G.state = "menu"; G.menuIdx = 0; }
       return;
     }
@@ -7291,7 +7552,10 @@
       }
       // owner control model: forward-input on an offensive carrier IS the
       // dive — auto-run owns forward motion, so D/→ becomes the lunge
-      if ((k === "e" || k === "control" || ((k === "d" || k === "arrowright") && iAmOnOffense() &&
+      // ...as a DOUBLE-tap. It used to fire on the first press, and a dive ends
+      // the play, so anyone pressing "run forward" whistled himself dead (40 of
+      // 40 staged runs). E / CTRL stay the one-press dive.
+      if ((k === "e" || k === "control" || ((k === "d" || k === "arrowright") && forwardDoubleTap() && iAmOnOffense() &&
         !(G.carrier && G.carrier.canPass && G.curPlay && G.curPlay.hbPass && G.carrier.x < xAtYd(G.losYd) + 4))) &&
         G.carrier && G.controlled === G.carrier) doDive(G.carrier);
       // E is the dive button on defense too (click also dives)
@@ -7337,6 +7601,16 @@
     }
   }
 
+  // True on the second forward press inside the window. Kept on the carrier and
+  // on play time, so it is per seat online and can never outlive his carry.
+  const FWD_TAP_WINDOW = 0.32;
+  function forwardDoubleTap() {
+    const c = G.carrier;
+    if (!c || G.controlled !== c) return false;
+    const twice = c.fwdTapAt != null && G.playT - c.fwdTapAt <= FWD_TAP_WINDOW;
+    c.fwdTapAt = twice ? null : G.playT;
+    return twice;
+  }
   function doJuke(e) {
     if (e.jukeCd > 0 || e.proneT > 0) return;
     e.jukeT = 0.32; e.jukeCd = 2.1; e.spinT = 0.32; sfx.juke();
@@ -7344,8 +7618,25 @@
     // so both pay it. See JUKE_PLANT_T.
     e.jukePlantT = JUKE_PLANT_T;
     // the cut: snap velocity to the opposite lateral side (a real cutback)
-    const cutY = e.vy >= 0 ? -1 : 1;
+    let cutY = e.vy >= 0 ? -1 : 1;
+    if (e.controlled) {
+      // where you are steering, else away from the nearest man in front
+      const stick = kdir(e).y;
+      let near = null, nd = 90;
+      for (const d of G.players) {
+        if (d.team === e.team || d.proneT > 0 || (d.x - e.x) * e.dir < -8) continue;
+        const dd = dist(d, e);
+        if (dd < nd) { nd = dd; near = d; }
+      }
+      if (Math.abs(stick) > 0.35) cutY = stick > 0 ? 1 : -1;
+      else if (near) cutY = near.y > e.y ? -1 : 1;
+      if (e.y < TOP + 26) cutY = 1; else if (e.y > BOT - 26) cutY = -1;   // never out of bounds
+    }
     e.vy = cutY * Math.max(60, Math.abs(e.vy) + 40);
+    // A PLAYER-driven carrier has his velocity rewritten every frame from the
+    // cut state, so the line above never moved him: he froze the tackler and
+    // then ran straight into him. Hand the step to that same cut state.
+    if (e.controlled) { e.cutT = JUKE_CUT_T; e.cutDir = cutY; e.cutCd = CUT_CD; }
     // THE PLANT FOOT. Dust fires from where he actually pushed off — the side
     // he is cutting AWAY from — instead of from under his centre, so the cut
     // reads as a direction and not as a puff. A second, smaller burst trails a
@@ -7414,6 +7705,7 @@
     c.tackleAcc = 0; c.grappledT = 0; c.grappleRolled = false;   // fight reset
     e.grapT = 0; e.grappling = null;                             // wrap broken
     e.staggerT = Math.max(e.staggerT || 0, 0.7 + 0.4 * pw);
+    e.beatenT = e.staggerT + BEATEN_T;
     e.proneT = Math.max(e.proneT || 0, pw > 0.7 ? 0.3 : 0);
     e.tackleCd = 0.5;
     // A quick head snap, not a lingering drive: the strike is immediate and the
@@ -7427,7 +7719,8 @@
   function switchDefender() {
     const defs = G.players.filter((e) => e.team === "def" && e.role !== "DL");
     if (!defs.length) return;
-    const ref = G.carrier || G.ball;
+    // a ball in flight is judged by where it is GOING, not where it is
+    const ref = G.carrier || (G.ball.mode === "air" && G.ball.to && !G.ball.away ? G.ball.to : G.ball);
     defs.sort((a, b) => dist(a, ref) - dist(b, ref));
     const cur = defs.indexOf(G.controlled);
     setControlled(defs[(cur + 1) % defs.length]);
@@ -7463,44 +7756,41 @@
   }
   const menuIsGrid = () => G.state === "allmodes";
   const activeMenuOptions = () => (menuIsGrid() ? menuOptions() : homeOptions());
-  // the front door gets fewer, bigger cards; the grid keeps its three columns
-  const menuGrid = () => (menuIsGrid()
-    // chh was 88 and gapy 14. With the online modes present the grid is 13 or
-    // 14 cards, which is FIVE rows: 5 * (88 + 14) = 510px of card in the 444px
-    // between the title and the bottom edge. The last row's card ran to y=592
-    // on a 540px canvas, so the SETTINGS description was drawn 18px and 30px
-    // BELOW the screen -- invisible, and invisible to a checker that only ever
-    // measured width. 5 * (76 + 12) = 440 fits, with the mascot (44px), the
-    // title (y+32) and both description lines (y+52, y+64) all still inside.
-    ? { cols: 3, cw: 284, chh: 76, gapx: 18, gapy: 12 }
-    : { cols: 2, cw: 372, chh: 118, gapx: 22, gapy: 18 });
   function menuOptions() {
     const opts = [["EXHIBITION", "one game, any matchup"]];
     opts.push(["2-PLAYER VERSUS", "you vs a friend on one screen"]);
     if (window.DINO_BOWL_FIREBASE_CONFIG) {
-      opts.push(["QUICK MATCH", "auto-queue — get paired with a random player online"]);
-      opts.push(["ONLINE (LINK)", "host a private game, share the link with a friend"]);
+      opts.push(["QUICK MATCH", "get paired with a random player online"]);
+      opts.push(["ONLINE (LINK)", "send a friend a private link"]);
     }
-    opts.push(["PRACTICE", "free reps: passing, running, punch, flight, RAMPAGE"]);
+    opts.push(["PRACTICE", "free reps, no scoreboard"]);
     const sz = loadSeason(), cr = loadCareer();
     if (sz && cr) opts.push(["CONTINUE CAREER", cr.name + " · " + cr.pos + " · " + TEAMS[cr.team][0]]);
     else if (sz) opts.push(["CONTINUE SEASON", "pick up where the herd left off"]);
-    opts.push(["NEW SEASON", "17 games + playoffs + the DINO BOWL"]);
-    opts.push(["NEW CAREER", "create a dino, take the DINOLICK, get drafted"]);
-    opts.push(["MEET THE QBS", "all 32 starting quarterbacks, dino-fied"]);
-    opts.push(["TUTORIAL", "everything explained — even Cover 4 and Tampa 2"]);
-    opts.push(["SCOUTING", "every player ranked: speed, strength, jump…"]);
+    opts.push(["NEW SEASON", "17 weeks, playoffs, the DINO BOWL"]);
+    opts.push(["NEW CAREER", "create a dino and get drafted"]);
+    opts.push(["MEET THE QBS", "all 32 starters, dino-fied"]);
+    opts.push(["TUTORIAL", "the whole game, explained"]);
+    opts.push(["SCOUTING", "every player, ranked"]);
     opts.push(["PLAYBOOK LAB", "draw your own play, run it in games"]);
-    opts.push(["SETTINGS", "defense snaps · halftime shows · quarter length · flow"]);
+    opts.push(["SETTINGS", "difficulty, sound, flow"]);
     return opts;
   }
   function menuKey(k) {
     const opts = activeMenuOptions();
-    const cols = menuGrid().cols;   // was hard-coded 3, which stranded the cursor
-    if (k === "arrowright" || k === "d") G.menuIdx = (G.menuIdx + 1) % opts.length;
-    if (k === "arrowleft" || k === "a") G.menuIdx = (G.menuIdx + opts.length - 1) % opts.length;
-    if (k === "arrowdown" || k === "s") G.menuIdx = (G.menuIdx + cols) % opts.length;
-    if (k === "arrowup" || k === "w") G.menuIdx = (G.menuIdx + opts.length - cols) % opts.length;
+    // the cursor walks the layout: up/down along a list, left/right between lists
+    const n = opts.length, idx = G.menuIdx % n, grid = menuIsGrid();
+    const right = k === "arrowright" || k === "d", left = k === "arrowleft" || k === "a";
+    const down = k === "arrowdown" || k === "s", up = k === "arrowup" || k === "w";
+    if (!grid) {
+      if (right) G.menuIdx = (idx + 1) % n;
+      if (left) G.menuIdx = (idx + n - 1) % n;
+      if (down) G.menuIdx = [1, 2, 0, 0][idx];
+      if (up) G.menuIdx = [2, 0, 1, 1][idx];
+    } else if (right || left) {
+      const rs = menuCardRects(), me = rs[idx], col = (me.col + (right ? 1 : 2)) % 3;
+      G.menuIdx = rs.filter((r) => r.col === col).sort((a, b) => Math.abs(a.y - me.y) - Math.abs(b.y - me.y))[0].i;
+    } else if (down || up) G.menuIdx = (idx + (down ? 1 : n - 1)) % n;
     // ESC walks back out one layer at a time rather than all the way home
     if (k === "escape") { G.state = menuIsGrid() ? "menu" : "title"; G.menuIdx = 0; return; }
     if (k !== "enter" && k !== " ") return;
@@ -7529,7 +7819,7 @@
     } else if (pick === "PRACTICE") {
       startPractice();
     } else if (pick === "CONTINUE SEASON") {
-      G.mode = "season"; G.career = null; G.szn = loadSeason(); G.state = "hub";
+      G.mode = "season"; G.career = null; G.szn = loadSeason(); goHub();
     } else if (pick === "CONTINUE CAREER") {
       startCareerFlow();
     } else if (pick === "NEW SEASON") {
@@ -7539,7 +7829,7 @@
       clearCareer(); clearSeason(); G.szn = null;
       startCareerFlow();
     } else if (pick === "MEET THE QBS") {
-      G.qbCards = null;   // re-read the starters on every visit (season dev, franchise adds)
+      G.qbSel = Math.max(0, ABBRS.indexOf(G.my)); G.qbCards = null;   // re-read the starters on every visit (season dev, franchise adds)
       G.state = "qbs";
     } else if (pick === "TUTORIAL") {
       G.tut = 0; G.state = "tutorial";
@@ -7579,37 +7869,6 @@
       if (el && el.style) el.style.display = G.crt ? "block" : "none";
     } catch (_) { }
   }
-  function settingsKey(k) {
-    const rows = SETTINGS_ROWS();
-    const n = parseInt(k, 10);
-    if (n >= 1 && n <= rows.length) { rows[n - 1][2](); sfx.juke(); return; }
-    if (k === "escape" || k === "enter") { G.state = "menu"; }
-  }
-  const SET_Y0 = 108, SET_DY = 45;   // 9 rows must fit the 540px screen (last row ends at 490, hint at 508)
-  function settingsClick() {
-    const rows = SETTINGS_ROWS();
-    for (let i = 0; i < rows.length; i++) {
-      if (Math.abs(mouse.y - (SET_Y0 + i * SET_DY)) < 22) { rows[i][2](); sfx.juke(); return; }
-    }
-    if (mouse.y > H - 56) G.state = "menu";
-  }
-  function drawSettings() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center"; cx.font = PF(16); cx.fillStyle = "#ffd23f";
-    cx.fillText("⚙ SETTINGS", W / 2, 64);
-    const rows = SETTINGS_ROWS();
-    rows.forEach(([name, val], i) => {
-      const y = SET_Y0 + i * SET_DY;
-      cx.fillStyle = "rgba(13,37,25,.9)"; cx.fillRect(W / 2 - 330, y - 20, 660, 42);
-      cx.strokeStyle = "#1d4030"; cx.strokeRect(W / 2 - 330, y - 20, 660, 42);
-      cx.textAlign = "left"; cx.font = PF(10); cx.fillStyle = "#f4f6f1";
-      cx.fillText((i + 1) + ". " + name, W / 2 - 310, y - 2);
-      cx.font = PF(8); cx.fillStyle = "#69be28";
-      cx.fillText(val, W / 2 - 310, y + 14);
-    });
-    cx.textAlign = "center"; cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText("PRESS 1-" + rows.length + " / TAP A ROW TO CHANGE  ·  ESC = BACK", W / 2, H - 32);
-  }
   function menuTapAt(mx, my) {
     for (const r2 of menuCardRects()) {
       if (mx >= r2.x && mx <= r2.x + r2.w && my >= r2.y && my <= r2.y + r2.h) {
@@ -7636,6 +7895,8 @@
     if (k === "s") G.state = "standings";
     if (k === "t") G.state = "sznstats";
     if (k === "u") openUpgrade();
+    if (k === "r") openSquad();
+    if (k === "f") openOffice();
     if (k === "escape") { saveSeason(); G.state = "menu"; G.menuIdx = 0; }
   }
 
@@ -7683,14 +7944,6 @@
     }
     if (k === "escape") { if (G.selStep === 1) G.selStep = 0; else { G.state = "menu"; } }
   }
-  function teamCellAt(mx, my) {
-    const gx0 = 188, gy0 = 150, cw = 74, ch = 56;
-    for (let i = 0; i < 32; i++) {
-      const cxp = gx0 + (i % 8) * cw, cyp = gy0 + ((i / 8) | 0) * ch;
-      if (mx >= cxp && mx < cxp + cw - 8 && my >= cyp && my < cyp + ch - 8) return i;
-    }
-    return -1;
-  }
   function selectClick() {
     const i = teamCellAt(mouse.x, mouse.y);
     if (i >= 0) {
@@ -7722,9 +7975,9 @@
     // cw was 168, which could not hold a signature play name: IMMACULATE
     // RECEPTION is 200px at PF(10). Four cards at 196 plus three 16px gaps is
     // 832px of the 960px canvas, so the room was there.
-    const n = cards.length, cw = 196, gap = 16;
+    const n = cards.length, cw = 214, gap = 14;
     const total = n * cw + (n - 1) * gap, x0 = (W - total) / 2;
-    return cards.map((c, i) => ({ x: x0 + i * (cw + gap), y: 356, w: cw, h: 128, c }));
+    return cards.map((c, i) => ({ x: x0 + i * (cw + gap), y: 352, w: cw, h: 172, c }));
   }
   function playcallClick() {
     const cards = currentCards();
@@ -7755,6 +8008,27 @@
     G.slowT = Math.max(G.slowT || 0, slow || 0);
     G.slowScale = scale || 0.45;
   }
+  // OPEN FIELD. Once he is past everybody the play is decided, but at 4 yd/s a
+  // 60-yard run still took 15 seconds to finish. The whole sim (both teams and
+  // the clock) runs faster while nobody is near him and eases back to normal
+  // before anyone can make a play, so no contest is ever played at speed.
+  // The aim is a sprint on screen, not a multiplier: a runner this far gone is
+  // tired and down near 3 yd/s. 8 yd/s is half the pace LESSON #5 calls too fast.
+  const OPEN_FIELD_PXS = 8 * YPX, OPEN_FIELD_MAX = 2.6;
+  function openFieldRate(dt) {
+    let want = 1;
+    const c = G.carrier;
+    if (G.state === "live" && G.phase === "carry" && c && c.proneT <= 0 && !(c.grappledT > 0) && !Net.role) {
+      const fwd = c.team === "off" ? 1 : -1;
+      const clear = !G.players.some((p) => p.team !== c.team && !(p.proneT > 0) &&
+        dist(p, c) < ((p.x - c.x) * fwd > -8 ? 170 : p.controlled ? 60 : 26));
+      if (clear) want = clamp(OPEN_FIELD_PXS / Math.max(1, Math.abs(c.vx || 0)), 1, OPEN_FIELD_MAX);
+    }
+    const k = G.openRate || 1;
+    G.openRate = want > k ? Math.min(want, k + dt * 2) : Math.max(want, k - dt * 8);
+    return G.openRate;
+  }
+
   function loop(t) {
     const dt = Math.min(0.033, (t - lastT) / 1000 || 0.016);
     lastT = t;
@@ -7802,7 +8076,16 @@
     else if (!scalable) { G.freezeT = 0; G.slowT = 0; }
     let threw = false;
     try {
-      if (!G.qaStill) update(sdt);
+      if (!G.qaStill) {
+        const fast = openFieldRate(dt);
+        update(sdt);
+        // the extra time runs as its own ordinary-sized steps, so nothing moves
+        // further per tick than it does at normal speed
+        for (let more = fast - 1; more > 0.01 && G.state === "live" && sdt > 0; more -= 1) {
+          G.rdt = 0.0001; update(sdt * Math.min(1, more));
+        }
+        G.rdt = dt;
+      }
       // 12 fps state replication is smooth for this pixel-art game while
       // leaving enough database headroom for player input.
       if (Net.role === "host" && Net.db && Net.room && G.state !== "online_wait" && t - Net.lastFrame > 83) {
@@ -7952,6 +8235,7 @@
     updateParticles(dt);
 
     const S = G.state;
+    if (S === "playcall" || S === "defcall") G.camX += (losCamX() - G.camX) * Math.min(1, dt * 6);
     // PG responsiveness model: track how long this dead beat has been on
     // screen so any input can advance it past a short read-lockout
     if (S === "dead") {
@@ -8153,7 +8437,14 @@
     // No live play may silently run forever. At this point the ball has had
     // sixteen real seconds to cross a boundary, score, be caught, recovered,
     // or tackled; whistle its current spot and keep the game flowing.
-    if (G.playT >= MAX_LIVE_PLAY_T) { playDead("WHISTLE", null, false); return; }
+    const runner = G.phase === "carry" ? G.carrier : null;
+    if (runner) {
+      const px = runner.x * (runner.team === "off" ? 1 : -1);
+      const h = G.headway;
+      if (!h || h.who !== runner || h.play !== G.playNo || px > h.px + YPX) G.headway = { who: runner, play: G.playNo, px, t: G.playT };
+    }
+    const advancing = !!runner && G.playT - G.headway.t < STALL_T;
+    if (G.playT >= MAX_LIVE_PLAY_T && (!advancing || G.playT >= HARD_LIVE_PLAY_T)) { playDead("WHISTLE", null, false); return; }
     updateCamera(dt);
     snapshotFrame();
 
@@ -8261,8 +8552,8 @@
           e.rbRelease = null;
           const side = e.y >= MID ? 1 : -1;
           e.path = [
-            { x: e.x + 2 * YPX, y: clamp(e.y + side * 55, TOP + 12, BOT - 12) },
-            { x: e.x + 7 * YPX, y: clamp(e.y + side * 85, TOP + 12, BOT - 12) },
+            { x: Math.min(e.x + 2 * YPX, xAtYd(ROUTE_MAX_YD)), y: clamp(e.y + side * 55, TOP + 12, BOT - 12) },
+            { x: Math.min(e.x + 7 * YPX, xAtYd(ROUTE_MAX_YD)), y: clamp(e.y + side * 85, TOP + 12, BOT - 12) },
           ];
           e.endMode = "go"; e.pathI = 0; e.state = "route";
         }
@@ -8479,6 +8770,9 @@
       if (e.poseT <= 0) { e.poseT = 0; e.pose = ""; }
     }
     if (e.impactT > 0) e.impactT -= dt;
+    if (e.beatenT > 0) e.beatenT -= dt;
+    if (e.stalkT > 0) e.stalkT -= dt;
+    if (e.wonCutT > 0) e.wonCutT -= dt;
     tickTackleImpact(e, dt);
     if (e.coldT > 0) e.coldT = Math.max(0, e.coldT - dt);
     // a soaring quetzalcoatlus is UNSTOPPABLE mid-flight: blocks, jukes and
@@ -8534,6 +8828,8 @@
     }
 
     let passMod = 1;
+    if (e.qp === "speed" && e === G.carrier) passMod = 1.08;
+    if (e.strideT > 0) { e.strideT -= dt; if (e === G.carrier) passMod = 1.08; }
     if (e.apex) {
       if (e.passive === "escape" && e === G.carrier) passMod = 1.08;         // scrambling QB
       if ((e.passive === "sack" || e.passive === "wall") && e.state === "rush") passMod = 1.12;
@@ -8555,12 +8851,21 @@
     const yac = (e === G.carrier && e.catchT != null && e.catchX != null) ? Math.abs(e.x - e.catchX) / YPX : 0;
     const yacFade = clamp((yac - 6) * 0.006, 0, 0.18);
     const carryFade = Math.max(longCarryFade, yacFade);
-    const burst = (e === G.carrier && e.role !== "QB" && !G.playPass && (e.carryT || 0) < 1.2) ? 1.12 : 1;   // hitting the hole (backs only)
+    // hitting the hole (backs only), and he keeps it for as long as nobody has
+    // laid a hand on him: a back through the line used to be run down from behind
+    // by the linemen he had just passed
+    if (e === G.carrier && e.grappledT > 0) e.burstLost = G.playNo;
+    let burst = 1;
+    if (e === G.carrier && e.role !== "QB" && !G.playPass) {
+      const mine = offenseIsUser() && (e.role === "RB" || e.role === "FB");
+      if ((e.carryT || 0) < 1.2 || (mine && e.burstLost !== G.playNo)) burst = mine ? RUN_BURST : 1.12;
+      if (e.wonCutT > 0) burst *= WON_CUT_SPEED;
+    }
     // the line of scrimmage is the last place a forward pass is legal: the frame
     // a carrier crosses it he loses the throw, and any half-drawn aim is cancelled
     if (e === G.carrier && e.canPass && e.team === "off" && e.x > xAtYd(G.losYd) + 2) {
       e.canPass = false;
-      if (G.aim || G.slingAnchor) { G.aim = null; G.slingAnchor = null; G.gainTag = { x: e.x, y: e.y - 34, text: "PAST THE LINE", t: 0.8 }; }
+      if (G.aim || G.slingAnchor) { G.aim = null; G.slingAnchor = null; G.gainTag = { x: e.x, y: e.y - 52, text: "PAST THE LINE", t: 0.8 }; }
     }
     let qbRamp = 1;   // a scrambling QB was 90% legs in the pocket, 100% the frame he crossed — now a 1s build
     if (e.qbRampT != null) { e.qbRampT += dt; qbRamp = 0.9 + 0.1 * clamp(e.qbRampT, 0, 1); }
@@ -8626,7 +8931,7 @@
       // the engine's own marker for "this man received the ball on this play" —
       // the same field the gather ramp keys off — so the two corrections stay on
       // one switch instead of drifting apart.
-      const wrapGrit = e.catchT != null ? 0.36 : 1;
+      const wrapGrit = e.catchT != null ? (offenseIsUser() ? 0.55 : 0.36) : 1;
       wrapDrive = wrapGrit * clamp(0.86 + (legs - resist) / 150, 0.16, 0.92);
     }
     // THE PLANT. A cut or a thrown paw costs forward speed and then rebuilds it,
@@ -8677,7 +8982,16 @@
     // Your only input is TIMING THE JUMP (space/click as it arrives); the
     // sticks come back the instant he catches it.
     const receiverOnAuto = e.team === "off" && e !== G.carrier && G.ball.mode === "air" && !G.ball.away;
-    if (e.controlled && !receiverOnAuto && (e === G.carrier || e !== G.ball.holder) && (e.team === "def" ||
+    // Let go of the stick against the pass and your man keeps doing his job:
+    // he covers, then breaks on the ball. He used to stop dead. Steering takes
+    // him back at once.
+    if (e.hawkT > 0) e.hawkT -= dt;
+    let defenderOnAuto = false;
+    if (e.controlled && e.team === "def" && !G.carrier && (G.phase === "drop" || (G.phase === "air" && !G.ball.away && G.ball.kind !== "lateral"))) {
+      const kd = kdir(e);
+      defenderOnAuto = (!kd.x && !kd.y) || e.hawkT > 0;
+    }
+    if (e.controlled && !receiverOnAuto && !defenderOnAuto && (e === G.carrier || e !== G.ball.holder) && (e.team === "def" ||
       e.team === "off") && G.state === "live") {
       const d = kdir(e);
       // hands off the sticks? a controlled receiver keeps running his route
@@ -8739,7 +9053,9 @@
             const closing = (df.vx * (e.x - df.x) + df.vy * (e.y - df.y)) / Math.max(1, gap);
             if (closing <= CUT_BEAT_CLOSING) continue;
             df.staggerT = Math.max(df.staggerT || 0,
-              0.34 + Math.max(0, ((e.agi || 75) - (df.agi || 75))) / 240);
+              CUT_BEAT_STAGGER + Math.max(0, ((e.agi || 75) - (df.agi || 75))) / 240);
+            df.beatenT = df.staggerT + BEATEN_T;
+            if (!G.playPass) { e.cutSlowT = 0; e.wonCutT = WON_CUT_T; }   // he made a man miss: hit the gap
             G.shake = Math.max(G.shake || 0, 0.06);
           }
         }
@@ -8810,16 +9126,19 @@
           if (e === G.ball.target || (nearest === e && nd < 220) ||
             (e.controlled && dist(e, G.ball.to) < 260)) {
             const tgt = { x: G.ball.to.x, y: clamp(G.ball.to.y, TOP + 8, BOT - 8) };
-            moveToward(e, tgt, sp * (e === G.ball.target ? 1.06 : 1), dt); break;
+            // he keeps the gear he was thrown open in: the ball was led for it,
+            // and dropping to 1.06 at the release left him late to every deep ball
+            const gear = tgt.x - e.x > 24 ? strideGear() : 1;
+            moveToward(e, tgt, sp * Math.max(gear, e === G.ball.target ? 1.06 : 1), dt); break;
           }
         }
         if (!e.path || e.pathI >= e.path.length) {
-          if (e.endMode === "go" && e.x < xAtYd(106)) moveToward(e, { x: e.x + 100, y: e.y }, sp, dt);
+          if (e.endMode === "go" && e.x < xAtYd(106)) moveToward(e, { x: e.x + 100, y: e.y }, sp * strideGear(), dt);
           else { e.vx *= 0.8; e.vy *= 0.8; }
           break;
         }
         const wp = e.path[e.pathI];
-        moveToward(e, wp, sp * (G.curPlay && G.curPlay.deep ? 1.06 : 1), dt);
+        moveToward(e, wp, sp * (wp.x - e.x > 24 ? strideGear() : 1), dt);
         if (dist(e, wp) < 8) e.pathI++;
         break;
       }
@@ -8870,6 +9189,12 @@
         // and the threshold re-rolled each cycle (185/165/198/175/181 work units)
         // while the accumulator stayed pinned at 0. Run-only: heldPocket
         // latches-per-rep was already exactly 1.00 with sd 0 over 480 reps.
+        const cl = e.climbTo;
+        if (cl) {
+          if (!e.engaged && runLaneY() != null && cl.proneT <= 0 && !cl.blockedBy && !(cl.freeT > 0) && !(cl.soarT > 0) &&
+            !(G.carrier && cl.x < G.carrier.x - 12)) { e.block = cl; stalkBlock(e, cl, Math.min(sp * CLIMB_BURST, CLIMB_TOP), dt, runLaneY()); break; }
+          e.climbTo = null; e.block = null; e.blockHold = 0;
+        }
         const rushers = G.players.filter((p) => p.team !== e.team && p.state === "rush" && !p.blockedBy && !(p.freeT > 0) && !(p.staggerT > 0) && !(G.ramp && G.ramp.ent === p));
         rushers.sort((a, b) => dist(a, e) - dist(b, e));
         if (!rushers[0] || dist(rushers[0], e) > 120) {
@@ -8989,7 +9314,7 @@
             // and the bull-rush walk-back can break the tether first.
             const isRun = !!(G.curPlay && G.curPlay.type === "run");
             const feed = blockFeedRate(r0);
-            let anchor = BLK_ANCHOR_BASE + (((e.blk || e.str || 75) - 75) * BLK_ANCHOR_PER_PT);
+            let anchor = (isRun ? BLK_ANCHOR_BASE : BLK_ANCHOR_BASE_PASS) + (((e.blk || e.str || 75) - 75) * BLK_ANCHOR_PER_PT);
             anchor *= rnd(BLK_JITTER_LO, BLK_JITTER_HI);   // ONE roll per rep
             if (isRun) anchor *= BLK_RUN_ANCHOR_MULT;
             // auditable seconds bounds: no instant sheds, no welded blocks
@@ -8999,7 +9324,7 @@
             r0.engageT = anchor / feed;   // derived projection, read-only
             // the tether anchor: the world point where the grapple began
             r0.blockLatchX = r0.x; r0.blockLatchY = r0.y;
-            r0.blockTetherR = BLK_TETHER_BASE * (BLK_TETHER_TECH[r0.rushTech] || 1) *
+            r0.blockTetherR = (isRun ? BLK_TETHER_BASE : BLK_TETHER_BASE_PASS) * (BLK_TETHER_TECH[r0.rushTech] || 1) *
               (isRun ? BLK_TETHER_RUN_MULT : 1);
           }
         }
@@ -9017,7 +9342,7 @@
             // Let a cleanly won block breathe before pocket compression
             // begins.  A quarterback who holds the ball too long still gets
             // pressure, but no rusher sheds on the same beat he engages.
-            G.phase === "drop" && G.playT > 2.85;
+            G.phase === "drop" && G.playT > POCKET_COLLAPSE_T;
           // Pocket collapse: jump the accumulator so at most 0.18s of grind
           // remains — a hard guarantee (the sack flow depends on it), not a
           // feed multiplier.
@@ -9118,7 +9443,8 @@
       }
       case "read": { // linebackers: read-and-react — crash the run, wall the pass
         const tgt = G.carrier || (G.qbImprov ? G.ball.holder : null);
-        if (tgt) {
+        if (readingRun(e, dt)) { /* sorting out the run */ }
+        else if (tgt) {
           // run fit: trigger DOWNHILL hard while the back is still in the box
           // (a run-stuff call sends them downhill even harder)
           const qbSneak = tgt.role === "QB" && G.curPlay && G.curPlay.qbKeep;
@@ -9151,7 +9477,7 @@
       case "cover": { // man coverage
         if (G.ball.mode === "air" && breakOnBall(e, sp, dt)) break;
         if (G.ball.mode === "loose") { moveToward(e, G.ball, sp, dt); break; }
-        if (G.carrier) { pursue(e, G.carrier, sp * 1.0, dt); break; }
+        if (G.carrier) { if (!readingRun(e, dt)) pursue(e, G.carrier, sp * 1.0, dt); break; }
         // scramble rally: a man defender whose receiver has FINISHED his
         // route plasters off and closes on the improvising QB
         // THE FREEZE ON A LATE THROW (owner report 2026-09-09: "QB ran backwards
@@ -9207,13 +9533,15 @@
         // trails at a tier-set distance toward the QB. The VETERAN anchor was
         // deliberately WIDENED (22→28px effective) so most arrivals are clean
         // catches with the duel reserved for genuinely tight throws.
-        moveToward(e, { x: tgt.x - coverCushion(e, tgt), y: tgt.y }, sp * 0.99, dt);
+        // Against a man in top gear the corner opens up too, just not as far.
+        const turnRun = tgt.vx > 40 ? 1 + (strideGear() - 1) * (offenseIsUser() ? STRIDE_COVER : STRIDE_COVER_CPU) : 1;
+        moveToward(e, { x: tgt.x - coverCushion(e, tgt), y: tgt.y }, sp * 0.99 * turnRun, dt);
         break;
       }
       case "zone": {
         if (G.ball.mode === "air" && breakOnBall(e, sp, dt)) break;
         if (G.ball.mode === "loose") { moveToward(e, G.ball, sp, dt); break; }
-        if (G.carrier) { pursue(e, G.carrier, sp * 1.0, dt); break; }
+        if (G.carrier) { if (!readingRun(e, dt)) pursue(e, G.carrier, sp * 1.0, dt); break; }
         // scramble rally: underneath zones collapse on the improvising QB;
         // safeties keep the deep lid so the late bomb still gets punished
         if (G.qbImprov && G.ball.holder && e.role !== "S") { pursue(e, G.ball.holder, sp * 0.9, dt); break; }
@@ -9299,7 +9627,7 @@
         // on the SWEEP PASS the receivers sell the block... then sneak out deep
         if (G.curPlay && G.curPlay.sweepPass && G.playT > 0.9 && !e.leaked) {
           e.leaked = true; e.state = "route";
-          e.path = [{ x: e.x + 10 * YPX, y: clamp(e.y + (e.y < MID ? -40 : 40), TOP + 12, BOT - 12) }];
+          e.path = [{ x: Math.min(e.x + 10 * YPX, xAtYd(ROUTE_MAX_YD)), y: clamp(e.y + (e.y < MID ? -40 : 40), TOP + 12, BOT - 12) }];
           e.pathI = 0; e.endMode = "go";
           // the sold block WORKED: nearby DBs bit on the run and freeze a beat
           for (const d2 of G.players) {
@@ -9356,7 +9684,7 @@
           // or farther, so this removes the weld, not the block.
           // stalk blocks obey the trench rules too: strength decides how long
           // the pin lasts, and nothing stays blocked past 1.7 seconds
-          stalkBlock(e, b2, sp, dt);
+          stalkBlock(e, b2, e.climbTo === b2 ? Math.min(sp * CLIMB_BURST, CLIMB_TOP) : sp, dt, runLaneY());
         } else {
           moveToward(e, { x: e.x + 100, y: e.y }, sp * 0.9, dt);
         }
@@ -9469,7 +9797,7 @@
     const sheet = G.sheets && G.sheets[teamOf(e)];
     if (!sheet) return null;
     const ramping = G.ramp && G.ramp.ent === e;
-    const spr = ramping ? sheet.rampage : sheet[e.species];
+    const spr = artSheet(sheet, ramping ? "rampage" : e.species, lookFor(e));
     if (!spr || !spr.mask) return null;
     const wingsOpen = e.species === "quetz" &&
       (e.soarT > 0 || (G.soarAim && e === G.controlled));
@@ -9854,13 +10182,13 @@
     const side = b2.x > ref.x ? -bodyContactRange(e, b2, 1) : bodyContactRange(e, b2, 1);
     moveToward(e, { x: b2.x + side, y: b2.y }, sp * 0.95, dt);
     if (dist(e, b2) >= bodyContactRange(e, b2, 2)) return;
-    b2.vx *= 0.5; b2.vy *= 0.5;
+    b2.stalkT = 0.08;   // read by pursue(): halving b2.vx here did nothing, he re-aims on his own tick
     const shove = clamp(26 + ((e.str || 68) - (b2.str || 70)) * 0.6, 8, 46) * dt;
     const sdx = b2.x - e.x, sdy = b2.y - e.y, sm = Math.hypot(sdx, sdy) || 1;
     b2.x += (sdx / sm) * shove; b2.y += (sdy / sm) * shove;
     e.blockHold = (e.blockHold || 0) + dt;
     const cap = clamp(0.9 + ((e.str || 68) - (b2.str || 70)) / 40, 0.45, 1.7);
-    if (lane != null) driveOutOfLane(e, b2, lane, dt);
+    if (lane != null) driveOutOfLane(e, b2, lane, dt * STALK_DRIVE);
     if (e.blockHold > cap) {
       e.blockHold = 0; e.block = null; e.staggerT = 0.5;
       b2.staggerT = 0; b2.freeT = 1.0;   // the defender sheds and runs free
@@ -9883,11 +10211,16 @@
     const d = dist(e, c);
     const t = clamp(d / Math.max(60, sp), 0, 0.9);
     const lead = { x: c.x + c.vx * t * 0.85, y: clamp(c.y + c.vy * t * 0.85, TOP + 4, BOT - 4) };
+    // Already standing on the intercept point: step up to the man. moveToward
+    // stops dead inside 2px, so he used to freeze there until the back arrived.
+    if (d > 6 && dist(e, lead) < 3) { lead.x = c.x; lead.y = c.y; }
     // the closest pursuer to the carrier bears down a touch faster
     if (c === G.carrier) {
       let nearest = null, nd = 1e9;
       for (const p of G.players) { if (p.team === e.team && p.staggerT <= 0 && p.proneT <= 0) { const dd = dist(p, c); if (dd < nd) { nd = dd; nearest = p; } } }
       if (nearest === e) sp *= 1.08;
+      if (e.stalkT > 0) sp *= offenseIsUser() ? STALK_LEGS : CPU_STALK_LEGS;
+      if (e.beatenT > 0) sp *= BEATEN_SPEED;   // he bit; he is rebuilding his stride
     }
     // A safety pursues on foot by default. Straight-line flight is an
     // explicit player-controlled soar (hold/release or SHIFT), never an AI
@@ -10065,7 +10398,7 @@
       // the old shorter guess + 0.94 haircut aimed every ball ~0.7yd BEHIND
       // the receiver, forcing comebacks through the trail DB
       const d0 = dist(qb, rec);
-      const flight = (0.55 + d0 / 470) * 0.996;
+      const flight = (0.55 + d0 / 470) * 0.996 * qbFlight(qb, d0);
       const lead = {
         x: rec.x + rec.vx * flight,
         y: clamp(rec.y + rec.vy * flight, TOP + 10, BOT - 10),
@@ -10141,7 +10474,7 @@
       // RELEASE RE-GATE: the world moved since the board was built — if the
       // window degraded past playable, pump and re-read next tick
       const finalRead = assessPassWindow(qb, choice.rec, choice.lead,
-        (0.55 + dist(qb, choice.lead) / 470) * 0.996);
+        (0.55 + dist(qb, choice.lead) / 470) * 0.996 * qbFlight(qb, dist(qb, choice.lead)));
       if (finalRead.risk > playableLimit + 0.06 && !mustThrow) return;
       const savedAcc = qb.acc;
       if (elite) qb.acc = Math.max(qb.acc, 92);
@@ -10344,6 +10677,7 @@
           const inGrace = c.catchT != null && G.playT - c.catchT < 0.40 && e.diveT <= 0 && e.soarT <= 0;
           if (c.jukeT > 0) {
             e.staggerT = 0.8; e.grapT = 0; e.grappling = null;   // juked out of the wrap
+            e.beatenT = e.staggerT + BEATEN_T;
             c.tackleAcc = Math.max(0, (c.tackleAcc || 0) - 30);
             sfx.juke(); continue;
           }
@@ -10359,6 +10693,7 @@
           }
           if (c.shedCharges > 0) { // power backs bounce off the first hits
             c.shedCharges--; e.staggerT = 0.9; G.shake = 0.15; sfx.tackle();
+            if (c.qpShed) { c.qpShed = false; qbShout(c); }
             continue;
           }
           // YAC MONSTER: one agility-based chance to make the first tackler miss
@@ -10601,7 +10936,7 @@
           // against a defensive tackle.
           const WRAP_ANCHOR = { DL: 1.12, EDGE: 1.04, LB: 0.96, CB: 0.84, S: 0.82 };
           c.wrapTop = Math.max(c.wrapTop || 0,
-            (((e.str || 75) + (e.tkl || 75)) / 2) * (WRAP_ANCHOR[e.role] || 0.95));
+            (((e.str || 75) + (e.tkl || 75)) / 2) * (WRAP_ANCHOR[e.role] || 0.95) * (blockedMan(e) ? ARM_ANCHOR : 1));
           c.wrapN = (c.wrapN || 0) + 1;
           // HOW LONG THIS PLAY HAS BEEN IN CONTACT — and the guarantee that the
           // takedown cannot outrun LESSON #23's one-second screen-time budget.
@@ -10627,7 +10962,7 @@
           // diving tackler into a stationary carrier and expects the play over.
           const standUp = 1.9 - clamp(Math.hypot(c.vx, c.vy) / Math.max(1, c.spd), 0, 1) * 0.9;
           const pour = gang * roleFinish * ((e.str || 75) / 75) * (0.55 + clamp(p, 0.2, 1) * 0.6) * dt * 66 *
-            (e.diveT > 0 || e.soarT > 0 ? 3.8 : 1) * (e.controlled ? 1.15 : 1) * grindRamp * standUp;
+            (e.diveT > 0 || e.soarT > 0 ? 3.8 : 1) * (e.controlled ? 1.15 : 1) * grindRamp * standUp * (blockedMan(e) && !airborne ? (offenseIsUser() ? ARM_TACKLE : CPU_ARM_TACKLE) : 1);
           // THE HARD-HIT CHUNK, kept only where it is actually the play. The old
           // flat +46 was 46 of the 60 needed in ONE frame for any hard hit, which
           // is a takedown by fiat and is why the measured median grind was four
@@ -10652,7 +10987,12 @@
           // closer to when he is hit. A rating-shaped constant per position, not a
           // roll, and it reads correctly the other way too: this is why a fullback
           // is harder to put on the ground than a slot receiver.
-          const CARRIER_HOLD = { RB: 1, FB: 1.05, QB: 0.85, TE: 0.24, WR: 0.13, WR1: 0.13, WR2: 0.13, WR3: 0.13 };
+          // A PLAYER's receivers fight harder (0.13/0.24 made every won move after
+          // a catch worth nothing). The CPU's keep the old values: it never earns
+          // the move, and with both raised it broke a 20 on a quarter of its catches.
+          const CARRIER_HOLD = offenseIsUser()
+            ? { RB: 1, FB: 1.05, QB: 0.85, TE: 0.5, WR: 0.4, WR1: 0.4, WR2: 0.4, WR3: 0.4 }
+            : { RB: 1, FB: 1.05, QB: 0.85, TE: 0.24, WR: 0.13, WR1: 0.13, WR2: 0.13, WR3: 0.13 };
           const carrierHold = CARRIER_HOLD[c.role] == null ? 0.8 : CARRIER_HOLD[c.role];
           const takedownAt = (60 + ((c.str || 75) - 75) * 1.1 + ((c.apex && c.passive === "truck") ? 16 : 0)) * carrierHold;
           if (c.tackleAcc >= takedownAt) {
@@ -10736,6 +11076,12 @@
           const qbMoving = Math.hypot(qb.vx, qb.vy) > qb.spd * 0.42;
           if (qb.apex && qb.passive === "escape" && qbMoving && Math.random() < 0.18) {
             e.staggerT = 0.7; e.tackleCd = 0.6; sfx.juke(); continue;
+          }
+          // slips the first one each quarter, if his feet are moving
+          const slipKey = G.drive + (G.ot ? "ot" : G.quarter);
+          if (qb.qp === "slip" && qbMoving && G.qbSlipped !== slipKey && G.qbSlippedO !== slipKey) {
+            if (G.drive === "A") G.qbSlipped = slipKey; else G.qbSlippedO = slipKey;
+            e.staggerT = 0.8; e.tackleCd = 0.7; sfx.juke(); qbShout(qb); continue;
           }
           sfx.tackle();
           announce("sack", e.name);
@@ -11142,7 +11488,7 @@
   // ================================================================== RENDER
   // screen-level state changes get a fast fade instead of a hard cut —
   // match-internal flips (live/dead/playcall) never fade, they must be instant
-  const SHELL_STATES = { title: 1, menu: 1, select: 1, hub: 1, settings: 1, standings: 1, qbs: 1, tutorial: 1, scout: 1, editor: 1, offseason: 1, upgrade: 1, sznstats: 1, pregame: 1, over: 1, online_wait: 1 };
+  const SHELL_STATES = { title: 1, menu: 1, allmodes: 1, select: 1, hub: 1, settings: 1, standings: 1, qbs: 1, tutorial: 1, scout: 1, editor: 1, offseason: 1, upgrade: 1, week: 1, squad: 1, office: 1, sznstats: 1, pregame: 1, over: 1, online_wait: 1 };
   function render() {
     if (G._lastRState !== G.state) {
       if ((SHELL_STATES[G._lastRState] || SHELL_STATES[G.state]) && G._lastRState !== undefined) G.transT = 0.18;
@@ -11155,8 +11501,7 @@
     }
     if (G.paused) {
       cx.fillStyle = "rgba(4,10,7,.72)"; cx.fillRect(0, 0, W, H);
-      cx.fillStyle = "rgba(13,37,25,.95)"; cx.fillRect(W / 2 - 220, H / 2 - 64, 440, 128);
-      cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(W / 2 - 220, H / 2 - 64, 440, 128);
+      panel(W / 2 - 220, H / 2 - 64, 440, 128);
       cx.textAlign = "center"; cx.font = PF(20); cx.fillStyle = "#ffd23f";
       cx.fillText("PAUSED", W / 2, H / 2 - 18);
       cx.font = PF(9); cx.fillStyle = "#f4f6f1";
@@ -11227,6 +11572,9 @@
     if (S === "hub") { drawHub(); cx.restore(); return; }
     if (S === "standings") { drawStandings(); cx.restore(); return; }
     if (S === "upgrade") { drawUpgrade(); cx.restore(); return; }
+    if (S === "week") { drawWeek(); cx.restore(); return; }
+    if (S === "squad") { drawSquad(); cx.restore(); return; }
+    if (S === "office") { drawOffice(); cx.restore(); return; }
     if (S === "sznstats") { drawSznStats(); cx.restore(); return; }
     if (S === "select") { drawSelect(); cx.restore(); return; }
     if (["career_create", "career_quiz", "career_drill", "career_draft"].includes(S)) { drawCareer(); cx.restore(); return; }
@@ -11265,7 +11613,8 @@
     if (zoomed) cx.restore();
     if (S === "presnap") drawPresnapUI();
     if (S === "live") drawLiveUI();
-    if (S === "playcall" || S === "defcall") drawPlaycall();
+    // help and the box score are see-through panels: the cards read as noise behind them
+    if ((S === "playcall" || S === "defcall") && !G.help && !G.showBox) drawPlaycall();
     if (S === "ptchoice") drawPTChoice();
     if (S === "kick") drawKickUI();
     // tapped-player info card (name + unique ratings)
@@ -11283,13 +11632,13 @@
       fitText("SPD " + Math.round((e2.spd / SPEED_SCALE - 96) / 1.9 + 60) + " STR " + (e2.str || 75) + " JMP " + (e2.jump || 70), cxp, cyp + 27, sc.w - 16, 7, 6);
       fitText("HND " + (e2.hands || 75) + " TKL " + (e2.tkl || 75) + " AGI " + (e2.agi || 75) + " STA " + (e2.stam || 82), cxp, cyp + 39, sc.w - 16, 7, 6);
     }
-    if (G.ticker && G.ticker.t > 0) {
+    if (G.ticker && G.ticker.t > 0 && !["playcall", "defcall", "presnap", "live"].includes(S)) {
       const a = Math.min(1, G.ticker.t * 2);
       cx.save(); cx.globalAlpha = a;
       cx.fillStyle = "rgba(4,10,7,.9)"; cx.fillRect(0, H - 32, W, 18);
       cx.fillStyle = "#ffd23f"; cx.fillRect(0, H - 32, 4, 18);
-      cx.font = PF(8); cx.textAlign = "left"; cx.fillStyle = "#f4f6f1";
-      cx.fillText(G.ticker.text, 12, H - 19);
+      cx.textAlign = "left"; cx.fillStyle = "#f4f6f1";
+      fitText(G.ticker.text, 12, H - 18, W - 24, 9, 7);
       cx.restore();
     }
     drawHUD();
@@ -11324,16 +11673,17 @@
 
   function drawPracticeTips() {
     const off = G.practiceSide === "A";
-    cx.fillStyle = "rgba(4,10,7,.82)"; cx.fillRect(0, 32, W, 18);
+    if (["playcall", "defcall"].includes(G.state)) return;   // the cards own the bottom
+    cx.fillStyle = "rgba(4,10,7,.82)"; cx.fillRect(0, H - 28, W, 22);
     cx.textAlign = "center"; cx.font = PF(7); cx.fillStyle = "#ffd23f";
     const tips = off
-      ? "OFFENSE DRILL — hold & PULL BACK=aim, release=throw · SPACE=bullet · SHIFT=juke · F=stiff-arm · Q=lateral · R=RAMPAGE"
+      ? "OFFENSE DRILL — PULL BACK=aim, release=throw · SPACE=bullet · W/S=cut · SHIFT=juke · F=stiff · Q=lateral · R=RAMPAGE"
       : "DEFENSE DRILL — TAB=switch · SPACE=jump · JUMP+F=punch · SHIFT=soar · R=RAMPAGE";
     // 151 characters at PF(7) is 1057px wide on a 960px canvas — the offence
     // line hung 48.5px off BOTH edges of the screen. The strip is already the
     // full width of the game, so size is the only lever left: the offence line
     // lands at PF(6) (906px), the defence line (791px) still fits at PF(7).
-    fitText(tips + "     [P] SWITCH DRILL · [ESC] QUIT", W / 2, 45, W - 24, 7, 6);
+    fitText(tips + "     [P] SWITCH DRILL · [ESC] QUIT", W / 2, H - 13, W - 24, 7, 6);
   }
 
   const PF = (s) => s + "px 'Press Start 2P', monospace";
@@ -11854,7 +12204,7 @@
       const sheet = G.sheets[teamOf(e)];
       if (!sheet) continue;
       const ramping = G.ramp && G.ramp.ent === e;
-      const spr = ramping ? sheet.rampage : sheet[e.species];
+      const spr = artSheet(sheet, ramping ? "rampage" : e.species, lookFor(e));
       // Wings-open art is reserved for an active or explicitly aimed safety
       // soar. Quetz ground frames stay in the normal walk cycle.
       const wingsOpen = e.species === "quetz" &&
@@ -11893,7 +12243,7 @@
       }
       if (e.proneT > 0 && !["tackled", "shoved", "prone"].includes(pose)) {
         cx.save(); cx.translate(e.x - G.camX, e.y); cx.rotate(e.dir * Math.PI / 2);
-        cx.drawImage(img, -drawW / 2, -drawH + 6); cx.restore();
+        cx.drawImage(img, -drawW / 2 + (artPack.ox || 0), -drawH + 6 + (artPack.oy || 0)); cx.restore();
       } else if (e.layQ && (pose === "tackled" || pose === "prone")) {
         // A body driven ACROSS the field lies across the field. The laid-out
         // cel is authored horizontal (head to the right in the R pack), so a
@@ -11906,34 +12256,14 @@
         // land off-body on a rotated cel.
         cx.save(); cx.translate(e.x - G.camX, e.y - drawH / 2 + 3);
         cx.rotate(e.layQ * Math.PI / 2);
-        cx.drawImage(img, -drawW / 2, -drawH / 2); cx.restore();
+        cx.drawImage(img, -drawW / 2 + (artPack.ox || 0), -drawH / 2 + (artPack.oy || 0)); cx.restore();
       } else if (e.spinT > 0) {
         // spin-move: a quick full rotation through the cut
         cx.save(); cx.translate(e.x - G.camX, e.y - spr.h / 2 + 3 - jump);
         cx.rotate((1 - e.spinT / 0.32) * Math.PI * 2 * e.dir);
-        cx.drawImage(img, -spr.w / 2, -spr.h / 2); cx.restore();
+        cx.drawImage(img, -spr.w / 2 + (artPack.ox || 0), -spr.h / 2 + (artPack.oy || 0)); cx.restore();
       } else {
-        cx.drawImage(img, x, y);
-        // accessories ride the current FRAME's pixels (see frameBobDy)
-        // baseline against the species' STANDING pack (`spr`) — the same body
-        // whose head fraction drawBling/drawQBFeature position against
-        const bobDy = frameBobDy(artPack, e.dir >= 0 ? "R" : "L", spriteFrame.fi, spr);
-        // career bling overlay — positioned dynamically off the sprite bounds so
-        // it lands on the head / chest of ANY dino species and faces the right way
-        if (e.careerAcc && e.careerAcc !== "NONE") drawBling(e, spr, x, y + bobDy);
-        // personalized dinos: QBs wear their gallery identity in-game, and
-        // apex rampagers carry their star's signature feature
-        if (!ramping) {
-          let featKind = null;
-          if (e.role === "QB") { const qf = QB_ID[teamAbbrOf(sideOf(e))]; if (qf && qf[1] !== "small") featKind = qf[1]; }
-          else if (e.apex) featKind = RAMP_FEAT[teamAbbrOf(sideOf(e))];
-          if (featKind) {
-            const mid0 = e.x - G.camX;
-            if (e.dir < 0) { cx.save(); cx.translate(2 * mid0, 0); cx.scale(-1, 1); }
-            drawQBFeature(featKind, x, y + bobDy, spr.w);
-            if (e.dir < 0) cx.restore();
-          }
-        }
+        cx.drawImage(img, x + (artPack.ox || 0), y + (artPack.oy || 0));
         // Compact species action cels own throws, catches, and contact.  The
         // old canvas stroke overlays drew humanoid white/orange arms over the
         // dinosaur sprites, so they are deliberately not used as a fallback.
@@ -11954,7 +12284,7 @@
       // The celebration cel owns the read. A very short tag confirms the
       // result without replacing the dinosaur's point-and-hop with text.
       if (!G.qaCapture && e.fdCeleb > 0 && e.fdCeleb < 0.62) {
-        const ax0 = e.x - G.camX, ay0 = e.y - jump - 18;
+        const ax0 = e.x - G.camX, ay0 = e.y - jump - 34;
         cx.fillStyle = Math.sin(performance.now() / 90) > 0 ? "#ffd23f" : "#fff";
         cx.font = PF(8); cx.textAlign = "center";
         cx.fillText("1ST!", ax0, ay0 - 22);
@@ -11974,17 +12304,17 @@
         const mine = e === G.controlled;
         cx.fillStyle = mine ? "#ffd23f" : "rgba(140,200,255,.6)";
         cx.font = PF(8); cx.textAlign = "center";
-        cx.fillText("▼", e.x - G.camX, y - 8);
+        cx.fillText("▼", e.x - G.camX, y - (ramping ? 24 : 18));
       }
       // apex rampager star
       if (e.apex && (G.state === "presnap" || (G.state === "live" && G.rampage[sideOf(e)] >= 100))) {
         cx.fillStyle = "#ff5533"; cx.font = PF(8); cx.textAlign = "center";
-        cx.fillText("★", e.x - G.camX, y - 18);
+        cx.fillText("★", e.x - G.camX, y - 28);
       }
       // ready to RAMPAGE: the apex dino's eyes glow red until he goes
       if (e.apex && !ramping && G.rampage[sideOf(e)] >= 100 && (G.state === "live" || G.state === "presnap")) {
         const pulse = 0.55 + 0.45 * Math.sin(performance.now() / 120);
-        const ex = e.dir >= 0 ? x + drawW - 7 : x + 5, ey = y + 3;
+        const ex = Math.round(x + (e.dir >= 0 ? artPack.eye[0] : drawW - artPack.eye[0] - 2)), ey = Math.round(y + artPack.eye[1]);
         cx.fillStyle = "rgba(255,60,40," + (0.28 * pulse) + ")"; cx.fillRect(ex - 2, ey - 2, 6, 6);
         cx.fillStyle = "rgba(255,90,60," + (0.7 + 0.3 * pulse) + ")"; cx.fillRect(ex, ey, 2, 2);
       }
@@ -12015,7 +12345,7 @@
     if (G.state === "live" && G.carrier && G.phase === "carry") {
       const gained = Math.round(ydAtX(G.carrier.x) - G.losYd);
       if (Math.abs(gained) >= 1) {
-        const tx = G.carrier.x - G.camX, ty = G.carrier.y - 42;
+        const tx = G.carrier.x - G.camX, ty = G.carrier.y - (G.ramp && G.ramp.ent === G.carrier ? 72 : 54);
         cx.font = PF(9); cx.textAlign = "center";
         cx.fillStyle = "rgba(4,10,7,.7)"; cx.fillText(gained + "y", tx + 1, ty + 1);
         cx.fillStyle = gained > 0 ? "#ffd23f" : "#ff8a5c"; cx.fillText(gained + "y", tx, ty);
@@ -12030,23 +12360,6 @@
     }
   }
 
-  // Accessories must ride the PIXELS, not the sprite rectangle: the 4-frame
-  // walk cycle bobs the whole body ±1 row, so anything drawn at a fixed
-  // fraction of the box visibly detaches (owner play-test 2026-08-07:
-  // "Lamar's headband stays in the same place"). frameBobDy reads the
-  // current frame's mask and returns how far the body sits from frame 0.
-  const bobCache = new WeakMap();
-  function maskTopRow(pack, dirKey, fi) {
-    if (!pack || !pack.mask) return null;
-    const frames = pack.mask[dirKey] || pack.mask.R;
-    const mask = frames && frames[fi % frames.length];
-    if (!mask) return null;
-    for (let sy = 0; sy < mask.h; sy++) {
-      const spans = mask.rows[sy];
-      if (spans && spans.length) return sy;
-    }
-    return null;
-  }
   // How far below the STANDING silhouette's top edge this cel's body starts.
   // `basePack` is the species' walk pack and is the baseline that matters: the
   // accessory draw positions off a head fraction of the upright body, so the
@@ -12055,57 +12368,7 @@
   // pack — every prone cel starts low — so bling and QB visors floated at the
   // upright head position, 9-11px above a laid-out body. Now far more visible,
   // because the prone cel plays on every tackle since the A-1 rise chain.
-  function frameBobDy(pack, dirKey, fi, basePack) {
-    if (!pack) return 0;
-    const base = basePack && basePack.mask ? basePack : pack;
-    let byPack = bobCache.get(pack);
-    if (!byPack || byPack.__base !== base) { byPack = { __base: base }; bobCache.set(pack, byPack); }
-    const key = dirKey + ":" + fi;
-    if (byPack[key] !== undefined) return byPack[key];
-    const t0 = maskTopRow(base, dirKey, 0), tf = maskTopRow(pack, dirKey, fi);
-    const dy = t0 == null || tf == null ? 0 : tf - t0;
-    byPack[key] = dy;
-    return dy;
-  }
 
-  // a filled pixel block with a dark outline, so bling pops on any body color
-  function pxBlock(bx, by, bw, bh, color) {
-    cx.fillStyle = "rgba(0,0,0,.85)"; cx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
-    cx.fillStyle = color; cx.fillRect(bx, by, bw, bh);
-  }
-  function drawBling(e, spr, x, y) {
-    drawBlingAt(e.careerAcc, x, y, spr.w, spr.h, e.dir >= 0 ? 1 : -1);
-  }
-  // draw accessory scaled to a sprite rectangle (works in-game and on menus)
-  function drawBlingAt(acc, x, y, w, h, dir) {
-    const k = w / 32;                                  // 32px = on-field sprite size
-    const P = (bx, by, bw, bh, c) => pxBlock(x + bx * k, y + by * k, Math.max(2, bw * k), Math.max(2, bh * k), c);
-    const headCX = w / 2 + dir * w * 0.20, headTop = h * 0.08;
-    const chestCX = w / 2 + dir * w * 0.10, chestY = h * 0.42;
-    const hcx = headCX / k, htp = headTop / k, ccx = chestCX / k, cty = chestY / k;
-    switch (acc) {
-      case "HEADBAND":
-        P(hcx - 9, htp, 18, 4, "#ff2d2d");
-        P(hcx - 9, htp + 1, 18, 1.5, "#ff7a6b");
-        P(hcx - dir * 10, htp + 1, 3, 3, "#ff2d2d");   // knot
-        P(hcx - dir * 14, htp + 3, 4, 2, "#d11");      // tail
-        break;
-      case "CHAIN":
-        P(ccx - 8, cty, 3, 2, "#ffd23f");
-        P(ccx - 4, cty + 2, 3, 2, "#ffe98a");
-        P(ccx + 1, cty + 2, 3, 2, "#ffe98a");
-        P(ccx + 5, cty, 3, 2, "#ffd23f");
-        P(ccx - 2, cty + 4, 4, 4, "#fff2b0");          // pendant
-        break;
-      case "SPIKES":
-        for (let s2 = 0; s2 < 4; s2++) P(hcx - 10 + s2 * 6, htp - 4 + (s2 % 2), 3, 6, "#ff3b2f");
-        break;
-      case "SHADES":
-        P(hcx - 8, htp + 3, 16, 4, "#0a0a0a");
-        P(hcx + dir * 2, htp + 4, 3, 1.5, "#8ec7ff");  // glint
-        break;
-    }
-  }
 
   function drawFootballAt(x, y) {
     const spr = G.ballSpr;
@@ -12811,46 +13074,572 @@
     cx.font = PF(8); cx.fillStyle = "rgba(157,176,164,.55)";
     cx.fillText("ENTER / TAP TO SKIP", W / 2, H - 16);
   }
+  // ============================================================ UI KIT
+  // One set of parts for every screen outside the field: a dusk stadium for
+  // the front door, bright turf behind the working screens, a header bar with
+  // tappable buttons, chunky bevelled buttons, framed panels, pixel icons and
+  // big dinosaurs. Backdrops are baked once; nothing here rolls dice.
+  const UI = { ink: "#07130e", panel: "#10291e", lo: "#0a1c14", hi: "#1f5a3d", edge: "#3c8a5e", gold: "#ffd23f", chalk: "#f4f6f1", sage: "#b9ccbf", green: "#7ddb3c" };
+  const uiArt = {};
+  function uiBake(key, w, h, fn) {
+    if (!uiArt[key]) { const c = DinoSprites.makeCanvas(w, h); fn(c.getContext("2d")); uiArt[key] = c; }
+    return uiArt[key];
+  }
+  // a rectangle with its corners knocked off, which is what makes it read as pixel art
+  function chunk(x, y, w, h, c, g) {
+    g = g || cx; g.fillStyle = c;
+    g.fillRect(x + 4, y, w - 8, h); g.fillRect(x, y + 4, w, h - 8);
+  }
+  const ICON_PAL = { w: "#f4f6f1", g: "#ffd23f", o: "#e8842c", b: "#8a4a1f", k: "#07130e", r: "#e23b2e", s: "#7ddb3c", l: "#4db4ff", d: "#5d7a6a" };
+  const ICONS = {
+    ball: ["............", "......bbbbb.", "....bbbbbww.", "...bbbbwbwb.", "..bbbbwbbbb.", ".bbbwwbbbbb.", ".bbbbwwbbbb.", ".bbwbbbbbb..", ".bwbbbbbb...", ".wwbbbbb....", ".bbbbb......", "............"],
+    trophy: ["............", "..gggggggg..", ".gggwgggggg.", ".g.gwgggg.g.", ".g.gwgggg.g.", ".ggggggggg..", "...gggggg...", "....gggg....", ".....gg.....", ".....gg.....", "...oooooo...", "..oooooooo.."],
+    versus: ["............", ".ll......rr.", ".lll....rrr.", "..lll..rrr..", "...llgrrr...", "....lggr....", "....rggl....", "...rrrlll...", "..rrr..lll..", ".rrr....lll.", ".rr......ll.", "............"],
+    globe: ["............", "....llll....", "..llssllll..", ".lssssllssl.", ".lsssslssss.", "llssslllsssl", "lllssllllssl", ".lllssllssl.", ".lllssllsll.", "..llllllll..", "....llll....", "............"],
+    link: ["............", ".......www..", "......w...w.", ".....w....w.", "....w.g...w.", "...w.g.g.w..", "..w.g.g.w...", ".w...g.w....", ".w....w.....", ".w...w......", "..www.......", "............"],
+    whistle: ["............", ".........gg.", "........g..g", "..ooooooog.g", ".oooooooog..", "oooookkooo..", "oookkkkoo...", "oookkkkoo...", "oooookkoo...", ".ooooooo....", "..ooooo.....", "............"],
+    calendar: ["............", "..w......w..", ".rwrrrrrrwr.", ".rrrrrrrrrr.", ".wwwwwwwwww.", ".wdwdwdwdww.", ".wwwwwwwwww.", ".wdwdwggwww.", ".wwwwwggwww.", ".wdwdwdwdww.", ".wwwwwwwwww.", "............"],
+    star: [".....gg.....", ".....gg.....", "....gggg....", "....gwgg....", "ggggwggggggg", ".gggwgggggg.", "..gggggggg..", "...gggggg...", "...gggggg...", "..ggg..ggg..", "..gg....gg..", "............"],
+    helmet: ["............", "...rrrrr....", "..rrwrrrrr..", ".rrwrrrrrrr.", ".rrrrrrrrrr.", ".rrrrrrkkkk.", ".rrrkrrwwwww", ".rrrrrrw..w.", "..rrrrwwwww.", "...rrr.w.w..", ".......www..", "............"],
+    book: ["............", ".wwww..wwww.", ".wddww.wddw.", ".wwwwwwwwww.", ".wddwwwwddw.", ".wwwwwwwwww.", ".wddwwwwddw.", ".wwwwwwwwww.", ".oooowwoooo.", ".....oo.....", "............", "............"],
+    lens: ["............", "...gggg.....", "..glllwg....", ".glllllwg...", ".gllllllg...", ".gllllllg...", ".glllllg....", "..gllllgg...", "...gggg.bb..", ".........bb.", "..........bb", "............"],
+    pencil: ["............", ".........rr.", "........grrr", ".......gggr.", "......gggg..", ".....gggg...", "....gggg....", "...gggg.....", "..wggg......", "..wwg.......", ".kww........", "............"],
+    gear: ["............", ".....ww.....", "..w.wwww.w..", "..wwwwwwww..", "...ww..ww...", ".www....www.", ".www....www.", "...ww..ww...", "..wwwwwwww..", "..w.wwww.w..", ".....ww.....", "............"],
+    grid: ["............", ".gggg..llll.", ".gwgg..lwll.", ".gggg..llll.", ".gggg..llll.", "............", "............", ".ssss..rrrr.", ".swss..rwrr.", ".ssss..rrrr.", ".ssss..rrrr.", "............"],
+  };
+  function uiIcon(name, x, y, s) {
+    const m = ICONS[name]; if (!m) return;
+    cx.drawImage(uiBake("icon:" + name, 12, 12, (g) => m.forEach((r, j) => {
+      for (let i = 0; i < r.length; i++) if (r[i] !== ".") { g.fillStyle = ICON_PAL[r[i]]; g.fillRect(i, j, 1, 1); }
+    })), Math.round(x), Math.round(y), s, s);
+  }
+  // hashes for baked scenery: same picture every load
+  const uiHash = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
+  // the front door: a stadium at dusk with a volcano smoking behind it
+  function uiScene() {
+    cx.drawImage(uiBake("scene", W, H, (g) => {
+      const sky = ["#1a1446", "#2e1a5a", "#4b2168", "#742c70", "#a33a6a", "#cf5257", "#ec7845", "#fba34a", "#ffc861"];
+      const bh = 38;
+      sky.forEach((c, i) => {
+        g.fillStyle = c; g.fillRect(0, i * bh, W, bh + 1);
+        if (i) for (let x = 0; x < W; x += 8) { g.fillRect(x, i * bh - 4, 4, 4); g.fillRect(x + 4, i * bh - 12, 4, 4); }
+      });
+      for (let i = 0; i < 46; i++) { g.fillStyle = "rgba(255,255,255,.65)"; g.fillRect((uiHash(i) * W) & ~1, (uiHash(i + 90) * 130) & ~1, 2, 2); }
+      const sx = 724, sy = 292;
+      for (let y = -84; y < 40; y += 4) {
+        const hw = Math.floor(Math.sqrt(84 * 84 - y * y) / 4) * 4;
+        g.fillStyle = y < -30 ? "#fff0b0" : "#ffe07a"; g.fillRect(sx - hw, sy + y, hw * 2, 4);
+      }
+      // volcano, lava running down it, and its smoke
+      for (let i = 0; i < 44; i++) {
+        const y = 132 + i * 4, hw = 24 + Math.floor(i * 1.15) * 4;
+        g.fillStyle = "#3a1c48"; g.fillRect(560 - hw, y, hw * 2, 4);
+        g.fillStyle = "#54285a"; g.fillRect(560 + 8, y, hw - 8, 4);
+      }
+      g.fillStyle = "#ff7a2e"; g.fillRect(536, 132, 48, 6); g.fillRect(548, 138, 10, 34); g.fillRect(570, 138, 8, 52); g.fillRect(552, 170, 6, 26);
+      g.fillStyle = "#ffd23f"; g.fillRect(540, 132, 40, 3); g.fillRect(551, 138, 4, 22);
+      for (let i = 0; i < 9; i++) { const r = 14 + i * 5; chunk(556 - r / 2 + i * 13, 112 - i * 12, r + 14, r * .7 + 6, "rgba(90,50,100,.75)", g); }
+      // jungle, then the bowl
+      g.fillStyle = "#2a1838";
+      for (let x = 0; x < W; x += 12) { const h2 = 16 + ((uiHash(x) * 34) & ~3); g.fillRect(x, 304 - h2, 12, h2 + 8); }
+      for (const [tx, dir] of [[70, 1], [880, -1]]) {
+        g.fillStyle = "#170f28"; g.fillRect(tx - 5, 150, 10, 170); g.fillRect(tx - 44, 118, 88, 40);
+        g.fillStyle = "#fff6cf"; for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) g.fillRect(tx - 38 + i * 20, 123 + j * 16, 14, 11);
+        g.fillStyle = "rgba(255,246,207,.07)"; for (let i = 0; i < 8; i++) g.fillRect(tx + (dir > 0 ? 0 : -(60 + i * 26)), 158 + i * 22, 60 + i * 26, 22);
+      }
+      g.fillStyle = "#1c1230"; g.fillRect(0, 306, W, 58);
+      const fans = ["#e23b2e", "#ffd23f", "#f4f6f1", "#4db4ff", "#7ddb3c", "#e8842c", "#8f6bd0"];
+      for (let r = 0; r < 5; r++) for (let x = (r % 2) * 5; x < W; x += 10) {
+        g.fillStyle = fans[(uiHash(r * 211 + x) * 7) | 0]; g.fillRect(x, 311 + r * 10, 6, 6);
+        g.fillStyle = "#0f0a1c"; g.fillRect(x, 317 + r * 10, 6, 3);
+      }
+      g.fillStyle = "#0b1f16"; g.fillRect(0, 362, W, 18); g.fillStyle = "#ffd23f"; g.fillRect(0, 362, W, 3);
+      // turf, mown in bands that widen toward you
+      let y = 380, i = 0;
+      while (y < H) { const h2 = 9 + i * 5; g.fillStyle = i % 2 ? "#2f8f45" : "#277d3b"; g.fillRect(0, y, W, h2); y += h2; i++; }
+      g.fillStyle = "rgba(255,255,255,.5)"; g.fillRect(0, 384, W, 3);
+      for (let k = -7; k <= 7; k++) for (let y2 = 388; y2 < H; y2 += 4) {
+        g.fillStyle = "rgba(255,255,255,.28)"; g.fillRect(Math.round((W / 2 + k * (70 + (y2 - 388) * .62)) / 4) * 4, y2, 4, 4);
+      }
+    }), 0, 0);
+    // camera flashes in the crowd
+    const ft = Math.floor(performance.now() / 140);
+    for (let i = 0; i < 6; i++) { cx.fillStyle = "#fff"; cx.fillRect(uiHash(ft + i * 17) * W | 0, 310 + (uiHash(ft * 3 + i) * 44 | 0), 4, 4); }
+  }
+  function uiTurf() {
+    cx.drawImage(uiBake("turf", W, H, (g) => {
+      for (let i = 0; i < 10; i++) { g.fillStyle = i % 2 ? "#1f6a3a" : "#1a5d32"; g.fillRect(i * 96, 0, 96, H); }
+      g.fillStyle = "rgba(255,255,255,.13)";
+      for (let i = 0; i <= 10; i++) g.fillRect(i * 96 - 1, 0, 3, H);
+      for (let x = 0; x < W; x += 19) for (const y of [190, 380]) g.fillRect(x, y, 3, 9);
+      for (let i = 0; i < 700; i++) { g.fillStyle = i % 2 ? "rgba(0,0,0,.10)" : "rgba(255,255,255,.05)"; g.fillRect((uiHash(i) * W) & ~1, (uiHash(i + 900) * H) & ~1, 4, 2); }
+      for (let i = 0; i < 8; i++) { g.fillStyle = "rgba(4,14,9,.08)"; g.fillRect(0, H - 20 * (i + 1), W, 20 * (i + 1)); }
+    }), 0, 0);
+  }
+  // header buttons: BACK everywhere, plus whatever the screen's main action is.
+  // One list draws them and hit-tests them, so a finger can do what a key does.
+  function uiHeaderBtns() {
+    const S = G.state, back = { label: "BACK", key: "escape", x: 14, w: 96 }, out = [];
+    if (S === "standings" || S === "upgrade" || S === "squad" || S === "office" || S === "sznstats" || S === "allmodes" || S === "settings" || S === "qbs") out.push(back);
+    if (S === "tutorial") {
+      const last = (G.tut || 0) >= TUT_PAGES.length - 1;
+      out.push({ label: G.tutFirst ? "SKIP" : "BACK", key: "escape", x: 14, w: 96 }, { label: last ? "DONE" : "NEXT", key: "enter", x: W - 134, w: 120, hot: true });
+      if (G.tut) out.push({ label: "PREV", key: "arrowleft", x: W - 238, w: 96 });
+    }
+    if (S === "scout" && G.scout) out.push(back, { label: G.scout.posFilter, key: "f", x: W - 134, w: 120, hot: true });
+    if (S === "editor") out.push(back, { label: "CLEAR", key: "x", x: W - 226, w: 100 }, { label: "SAVE", key: "enter", x: W - 118, w: 104, hot: true });
+    if (S === "select" && !(onlinePick() && Net.teamSent)) out.push(back, { label: onlinePick() ? "LOCK IN" : G.selStep === 0 && G.selectFor === "exh" ? "NEXT" : G.selStep === 1 ? "KICK OFF" : "START", key: "enter", x: W - 154, w: 140, hot: true });
+    if (S === "career_create") out.push(back, { label: "NEXT", key: "enter", x: W - 134, w: 120, hot: true });
+    for (const b of out) { b.y = 10; b.h = 38; }
+    return out;
+  }
+  function uiHeaderTap() {
+    const b = uiHeaderBtns().find((c) => mouse.x >= c.x && mouse.x <= c.x + c.w && mouse.y >= c.y && mouse.y <= c.y + c.h + 6);
+    if (!b) return false;
+    onKey(b.key); return true;
+  }
+  function uiPage(title, sub, ab) {
+    uiTurf();
+    const c = ab ? TEAMS[ab][1] : "#0d241a";
+    cx.fillStyle = c; cx.fillRect(0, 0, W, 60);
+    cx.fillStyle = "rgba(255,255,255,.10)"; cx.fillRect(0, 0, W, 4);
+    cx.fillStyle = ab ? TEAMS[ab][2] : UI.gold; cx.fillRect(0, 60, W, 5);
+    cx.fillStyle = "rgba(0,0,0,.35)"; cx.fillRect(0, 65, W, 5);
+    const btns = uiHeaderBtns();
+    const room = 2 * (W / 2 - Math.max(122, ...btns.map((b) => (b.x > W / 2 ? W - b.x : b.x + b.w) + 12)));
+    cx.textAlign = "center"; cx.fillStyle = ab ? onTeam(ab) : UI.gold;
+    fitText(title, W / 2, 39, room, 18, 9);
+    for (const b of btns) uiButton(b.x, b.y, b.w, b.h, { label: b.label, hot: b.hot, size: 9 });
+    if (sub) uiFoot(sub);
+  }
+  function uiFoot(txt) {
+    cx.fillStyle = "#08170f"; cx.fillRect(0, H - 26, W, 26);
+    cx.textAlign = "center"; cx.font = PF(8); cx.fillStyle = UI.sage;
+    fitText(txt, W / 2, H - 9, W - 40, 8, 7);
+  }
+  // o: {label, sub, icon, hot, color, size, subSize}
+  function uiButton(x, y, w, h, o) {
+    const d = h > 50 ? 6 : 4, lift = o.hot && h > 50 && Math.sin(performance.now() / 260) > 0 ? 2 : 0;
+    const face = o.hot ? UI.gold : o.color || "#1f6b45", ink = o.hot ? "#2a1a02" : UI.chalk;
+    chunk(x - 3, y - 3, w + 6, h + d + 6, UI.ink);
+    chunk(x, y + d, w, h, o.hot ? "#a8650f" : "#0f3a25");
+    y -= lift;
+    chunk(x, y, w, h, face);
+    cx.fillStyle = o.hot ? "#fff0a8" : "rgba(255,255,255,.22)"; cx.fillRect(x + 4, y, w - 8, 3);
+    let tx = x + w / 2, tw = w - 16;
+    if (o.icon) {
+      const s = Math.min(48, Math.floor((h - 16) / 12) * 12), pad = s + 14;
+      chunk(x + 8, y + (h - pad + 6) / 2, pad - 6, pad - 6, o.hot ? "#7a4708" : UI.lo);
+      uiIcon(o.icon, x + 12, y + (h - s) / 2, s);
+      tx = x + pad + 14; tw = w - pad - 24; cx.textAlign = "left";
+    } else cx.textAlign = "center";
+    const sz = o.size || 10, ss = o.subSize || 8;
+    cx.fillStyle = ink;
+    if (o.sub) {
+      const lines = withFont(PF(ss), () => wrapLines(o.sub, tw, 2)), lh = ss + 5;
+      const tot = sz + 8 + lines.length * lh - 5, y0 = y + (h - tot) / 2;
+      fitText(o.label, tx, y0 + sz + 1, tw, sz, 8);
+      cx.font = PF(ss); cx.fillStyle = o.hot ? "#5a3a06" : "#cfe3d5";
+      lines.forEach((l, i) => cx.fillText(l, tx, y0 + sz + 9 + ss + i * lh));
+    } else fitText(o.label, tx, y + h / 2 + sz / 2 + 1, tw, sz, 7);
+  }
+  // text with a hard pixel shadow, for headlines on scenery
+  function uiShout(txt, x, y, c, off) {
+    cx.fillStyle = UI.ink; cx.fillText(txt, x + (off || 3), y + (off || 3));
+    cx.fillStyle = c; cx.fillText(txt, x, y);
+  }
+  function uiLogo(x, y, size) {
+    cx.font = PF(size); cx.textAlign = "center";
+    const d = Math.max(4, Math.round(size / 9));
+    cx.strokeStyle = UI.ink; cx.lineWidth = 9; cx.lineJoin = "miter";
+    for (let i = 0; i <= d; i += d) cx.strokeText("DINO BOWL", x, y + i);
+    cx.fillStyle = "#c2410f"; for (let i = d; i > 0; i -= 2) cx.fillText("DINO BOWL", x, y + i);
+    cx.fillStyle = "#fff3b8"; cx.fillText("DINO BOWL", x, y - 2);
+    cx.fillStyle = UI.gold; cx.fillText("DINO BOWL", x, y);
+  }
+  // a big dinosaur standing on (x, footY); one cached sheet per team + species
+  function uiSheet(species, ab, hd, look) {
+    G.uiSheets = G.uiSheets || {};
+    const key = [species, ab, hd, look ? JSON.stringify(look) : ""].join(":"), t = TEAMS[ab];
+    return G.uiSheets[key] = G.uiSheets[key] || DinoSprites.buildSpeciesSprites(species, t[1], t[2], 2, look, hd);
+  }
+  function uiDino(species, ab, x, footY, size, o) {
+    o = o || {};
+    // `size` is the height he has to fit in; the art is painted at whole cells
+    const u = Math.max(1, Math.floor(size / 21)), side = DinoSprites.CELLS * u;
+    const look = o.look !== undefined ? o.look : species === starSpecies(ab) ? legendLook(ab) : null;
+    const spr = uiSheet(species, ab, u, look);
+    if (!spr) return;
+    const n = species === "quetz" ? 2 : spr.R.length;
+    const f = o.still ? 0 : Math.floor(performance.now() / (o.ms || 190)) % n;
+    cx.fillStyle = "rgba(0,0,0,.28)";
+    cx.fillRect(Math.round(x - size * .36), Math.round(footY - u * .8), Math.round(size * .72), Math.round(u));
+    cx.fillRect(Math.round(x - size * .26), Math.round(footY + u * .2), Math.round(size * .52), Math.round(u * .5));
+    cx.drawImage((o.left ? spr.L : spr.R)[f], Math.round(x - side / 2), Math.round(footY - DinoSprites.GROUND * u));
+  }
+  const starSpecies = (ab) => APEX_SPECIES[APEX_ROLE[ab] || "QB"] || "trex";
+  // the team-coloured name plate used under a hero dinosaur
+  function uiPlate(ab, x, y, w, h, sub) {
+    chunk(x - 3, y - 3, w + 6, h + 6, UI.ink); chunk(x, y, w, h, TEAMS[ab][1]);
+    cx.fillStyle = TEAMS[ab][2]; cx.fillRect(x + 4, y + h - 5, w - 8, 5);
+    cx.textAlign = "center"; cx.fillStyle = onTeam(ab);
+    fitText(TEAMS[ab][0].toUpperCase(), x + w / 2, y + (sub ? 19 : h / 2 + 4), w - 16, 12, 8);
+    if (sub) { cx.font = PF(8); fitText(sub, x + w / 2, y + 34, w - 12, 8, 7); }
+  }
+  function uiBar(x, y, w, h, v, c) {
+    cx.fillStyle = UI.ink; cx.fillRect(x - 2, y - 2, w + 4, h + 4);
+    cx.fillStyle = "#1a3a2b"; cx.fillRect(x, y, w, h);
+    cx.fillStyle = c || UI.green; cx.fillRect(x, y, Math.round(w * clamp(v, 0, 1)), h);
+    cx.fillStyle = "rgba(255,255,255,.25)"; cx.fillRect(x, y, Math.round(w * clamp(v, 0, 1)), 2);
+  }
+  const ovrBar = (o) => (o - 55) / 44;
+  // two teams on the front door: yours and the next opponent, or a passing show
+  function uiMatchup() {
+    const z = loadSeason();
+    if (z && TEAMS[z.team]) {
+      const nx = z.phase === "regular" ? z.schedule && z.schedule[z.week - 1] && z.schedule[z.week - 1].opp : z.playoffs && z.playoffs.curOpp;
+      return { a: z.team, b: nx && nx !== z.team ? nx : null, tag: z.phase === "regular" ? "WEEK " + z.week : z.phase === "playoffs" ? "PLAYOFFS" : "SEASON OVER" };
+    }
+    const PAIRS = [["KC", "BUF"], ["DAL", "PHI"], ["GB", "CHI"], ["SF", "SEA"], ["CIN", "BAL"], ["LV", "DEN"], ["MIA", "NYJ"], ["DET", "MIN"]];
+    const p = PAIRS[Math.floor(performance.now() / 6000) % PAIRS.length];
+    return { a: p[0], b: p[1], tag: null };
+  }
   function drawTitle() {
     // the cold open owns the first BOOT_LEN seconds of the title state
     if ((G.bootT || 0) < BOOT_LEN) { drawBoot(); return; }
-    // scrolling field backdrop
-    G.camX = (G.camX + 0.6) % (FIELD_LEN - W);
-    drawField();
-    cx.fillStyle = "rgba(5,12,8,.72)"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center";
-    cx.font = PF(58); cx.fillStyle = "#2a6e37";
-    cx.fillText("DINO BOWL", W / 2 + 4, 178);
-    cx.fillStyle = "#ffd23f"; cx.fillText("DINO BOWL", W / 2, 172);
-    cx.font = PF(13); cx.fillStyle = "#f4f6f1";
-    cx.fillText("8-BIT FOOTBALL · " + (G.season || "") + " ROSTERS (LIVE DATA) · 100% DINOSAURS", W / 2, 216);
-    if (G.sheets.A === undefined && G.rosters) {
-      const s = DinoSprites.buildTeamSprites("#e31837", "#ffb81c");
-      const s2 = DinoSprites.buildTeamSprites("#00338d", "#c60c30");
-      G.sheets.A = s; G.sheets.B = s2;
-    }
-    if (G.sheets.A) {
-      const t = performance.now() / 200 | 0;
-      cx.drawImage(G.sheets.A.trex.R[t % 2], W / 2 - 150, 260, 96, 96);
-      cx.drawImage(G.sheets.B.veloci.L[t % 2], W / 2 + 60, 260, 96, 96);
-    }
-    cx.font = PF(15); cx.fillStyle = Math.sin(performance.now() / 300) > 0 ? "#ffd23f" : "#8a6";
-    cx.fillText("PRESS ENTER TO START", W / 2, 420);
-    cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText("H = CONTROLS  ·  M = MUTE  ·  G = MEET THE HERD", W / 2, 456);
-    cx.fillText("D = DIFFICULTY: " + diff().name + "   ·   ALL-TIME " + G.record.w + "-" + G.record.l + (G.record.t ? "-" + G.record.t : ""), W / 2, 478);
-    if (G.msg) { cx.fillStyle = "#ff7a6b"; cx.fillText(G.msg, W / 2, 502); }
-    cx.textAlign = "right"; cx.font = PF(7); cx.fillStyle = "rgba(157,176,164,.7)";
-    cx.fillText("V" + BUILD, W - 14, H - 10);
-    cx.textAlign = "center";
+    ensureSheets();
+    uiScene();
+    const m = uiMatchup();
+    uiDino(starSpecies(m.a), m.a, 150, 506, 208, { ms: 150 });
+    if (m.b) uiDino(starSpecies(m.b), m.b, W - 150, 506, 208, { left: true, ms: 150 });
+    uiLogo(W / 2, 150, 76);
+    cx.font = PF(12); cx.textAlign = "center";
+    uiShout("THE PREHISTORIC FOOTBALL LEAGUE", W / 2, 196, UI.chalk, 2);
+    uiButton(W / 2 - 170, 398, 340, 60, { label: G.touch ? "TAP TO START" : "PRESS ENTER", hot: true, size: 18 });
+    if (G.msg) { cx.font = PF(9); cx.textAlign = "center"; uiShout(G.msg, W / 2, 490, "#ff9a8a", 2); }
+    uiFoot("H = CONTROLS  ·  M = MUTE  ·  G = MEET THE HERD  ·  D = " + diff().name + "  ·  ALL-TIME " + recStr(G.record) + "  ·  V" + BUILD);
     if (G.gallery) drawGallery();
+  }
+  // screens that show a whole herd need one before any game has built it
+  function ensureSheets() {
+    if (G.sheets.A) return;
+    G.sheets.A = DinoSprites.buildTeamSprites("#e31837", "#ffb81c");
+    G.sheets.B = DinoSprites.buildTeamSprites("#00338d", "#c60c30");
+  }
+  function drawIntro() {
+    uiTurf();
+    const t = G.intro ? G.intro.t : 0;
+    const half = 3.2;
+    if (t < half) drawIntroSide(G.my, G.sheets.A, t, false);
+    else drawIntroSide(G.opp, G.sheets.B, t - half, true);
+    uiFoot("TAP / ENTER TO SKIP");
+  }
+  function drawPregame() {
+    uiTurf();
+    const rA = roster(G.my), rB = roster(G.opp);
+    // ---- the two teams, each on its own colour, face to face
+    const side = (ab, r, left) => {
+      const t = TEAMS[ab], x = left ? 0 : W / 2;
+      cx.fillStyle = t[1]; cx.fillRect(x, 30, W / 2, 186);
+      cx.fillStyle = "rgba(0,0,0,.22)"; cx.fillRect(x, 168, W / 2, 48);
+      cx.fillStyle = t[2]; cx.fillRect(x, 210, W / 2, 6);
+      const dx = left ? 100 : W - 100;
+      uiDino(starSpecies(ab), ab, dx, 200, 144, { left: !left });
+      const tx = left ? 304 : W - 304;
+      cx.textAlign = "center"; cx.fillStyle = onTeam(ab);
+      fitText(t[0].toUpperCase(), tx, 92, 230, 24, 13);
+      cx.font = PF(8); cx.fillText((G.homeAbbr === ab ? "HOME" : "AWAY") + "  ·  " + divisionOf(ab), tx, 114);
+      cx.font = PF(26); cx.fillText(String(r.ovr), tx, 156);
+      uiBar(tx - 80, 184, 160, 10, ovrBar(r.ovr), UI.gold);
+    };
+    side(G.my, rA, true); side(G.opp, rB, false);
+    chunk(W / 2 - 37, 90, 74, 60, UI.ink); chunk(W / 2 - 33, 94, 66, 52, UI.gold);
+    cx.textAlign = "center"; cx.font = PF(20); cx.fillStyle = "#2a1a02"; cx.fillText("VS", W / 2, 131);
+    cx.fillStyle = "#08170f"; cx.fillRect(0, 0, W, 30);
+    cx.font = PF(10); cx.fillStyle = UI.gold;
+    cx.fillText("GAMEDAY  ·  " + (G.weather.month || "SEP") + "  ·  " + (G.stadium.dome ? "DOME" : (G.stadium.time || "day").toUpperCase()) +
+      "  ·  " + G.weather.type + (G.weather.temp != null ? "  ·  " + G.weather.temp + "°F" : ""), W / 2, 20);
+    // ---- the tale of the tape: position in the middle, a man either side
+    panel(262, 230, 436, 232);
+    const get = (r, pos, n) => r.offense.filter((p) => p.role === pos)[n];
+    const ov = (p, role) => p ? playerOvr({ role, spd: p.spd, hands: p.hands, agi: p.agi, arm: p.arm, acc: p.acc }) : 0;
+    [["QB", "QB", 0], ["RB", "RB", 0], ["WR", "WR1", 0], ["WR", "WR2", 1], ["TE", "TE", 0], ["DL", null, 0]].forEach(([pos, role, n], i) => {
+      const y = 240 + i * 37, a = role ? get(rA, pos, n) : rA.defense[0], b = role ? get(rB, pos, n) : rB.defense[0];
+      if (i % 2) { cx.fillStyle = UI.lo; cx.fillRect(268, y - 2, 424, 35); }
+      const oa = role ? ov(a, role) : 0, ob = role ? ov(b, role) : 0;
+      cx.textAlign = "center"; cx.font = PF(9); cx.fillStyle = UI.green; cx.fillText(role ? pos : "DEF", W / 2, y + 20);
+      if (oa) { cx.font = PF(12); cx.fillStyle = oa >= ob ? UI.gold : UI.sage; cx.fillText(oa, 292, y + 21); }
+      if (ob) { cx.font = PF(12); cx.fillStyle = ob >= oa ? UI.gold : UI.sage; cx.fillText(ob, W - 292, y + 21); }
+      cx.fillStyle = UI.chalk;
+      if (a) { cx.textAlign = "left"; fitText(lastName(a.name).toUpperCase(), 320, y + 20, 132, 9, 7); }
+      if (b) { cx.textAlign = "right"; fitText(lastName(b.name).toUpperCase(), W - 320, y + 20, 132, 9, 7); }
+    });
+    // ---- each team's rampager
+    const ramp = (ab, x) => {
+      const info = RAMPAGERS[ab] || ["Apex Dino", "truck"], pk = PASSIVES[info[1]];
+      panel(x, 230, 230, 232);
+      cx.fillStyle = "#c2410f"; cx.fillRect(x + 4, 234, 222, 26);
+      cx.textAlign = "center"; cx.font = PF(9); cx.fillStyle = UI.chalk; cx.fillText("RAMPAGER  ·  " + (APEX_ROLE[ab] || "QB"), x + 115, 252);
+      uiIcon("star", x + 97, 272, 36);
+      cx.fillStyle = UI.chalk; fitText(info[0].toUpperCase(), x + 115, 334, 210, 11, 8);
+      cx.fillStyle = UI.gold; fitText(pk.label, x + 115, 358, 210, 10, 8);
+      cx.font = PF(8); cx.fillStyle = UI.sage;
+      wrapLines(pk.desc, 206, 4).forEach((l, i) => cx.fillText(l, x + 115, 386 + i * 16));
+    };
+    ramp(G.my, 18); ramp(G.opp, W - 248);
+    uiButton(W / 2 - 160, 480, 320, 42, { label: G.touch ? "TAP TO KICK OFF" : "ENTER = KICK OFF", hot: true, size: 13 });
+  }
+  function drawTutorial() {
+    const pg = TUT_PAGES[G.tut || 0], n = TUT_PAGES.length;
+    uiPage(pg[0], G.tutFirst ? "ENTER = NEXT  ·  ESC = SKIP (IT LIVES UNDER MORE MODES)" : "ARROWS TURN THE PAGE  ·  ESC = BACK");
+    panel(28, 92, 664, 404);
+    let fs = 10; while (fs > 8 && withFont(PF(fs), () => pg[1].some((l) => cx.measureText(l).width > 628))) fs--;
+    cx.font = PF(fs); cx.textAlign = "left";
+    const lh = Math.min(34, Math.floor(360 / pg[1].length));
+    pg[1].forEach((l, i) => { cx.fillStyle = UI.chalk; fitText(l, 48, 126 + i * lh, 628, fs, 7); });
+    // the coach
+    panel(712, 92, 220, 404);
+    cx.fillStyle = "#2a7d42"; cx.fillRect(718, 98, 208, 222); cx.fillStyle = "#23703a"; cx.fillRect(718, 250, 208, 70);
+    uiDino(["trex", "troodon", "allo", "carno", "spino", "quetz", "veloci", "stego", "trike"][(G.tut || 0) % 9], "GB", 822, 304, 176);
+    cx.textAlign = "center"; cx.font = PF(10); cx.fillStyle = UI.gold; cx.fillText("COACH REX", 822, 352);
+    cx.font = PF(20); cx.fillStyle = UI.chalk; cx.fillText((G.tut || 0) + 1 + "/" + n, 822, 402);
+    for (let i = 0; i < n; i++) { cx.fillStyle = i <= (G.tut || 0) ? UI.gold : "#2a5a43"; cx.fillRect(822 - n * 10 + i * 20 + 3, 424, 14, 10); }
+  }
+  const MENU_ICONS = {
+    "PLAY GAME": "ball", "PLAY SEASON": "trophy", "MORE MODES": "grid", "SETTINGS": "gear",
+    "EXHIBITION": "ball", "2-PLAYER VERSUS": "versus", "QUICK MATCH": "globe", "ONLINE (LINK)": "link", "PRACTICE": "whistle",
+    "CONTINUE SEASON": "trophy", "CONTINUE CAREER": "star", "NEW SEASON": "calendar", "NEW CAREER": "star",
+    "MEET THE QBS": "helmet", "TUTORIAL": "book", "SCOUTING": "lens", "PLAYBOOK LAB": "pencil",
+  };
+  // MORE MODES reads as three short lists, not a wall of cards
+  const MENU_GROUPS = [
+    ["PLAY NOW", ["EXHIBITION", "2-PLAYER VERSUS", "QUICK MATCH", "ONLINE (LINK)", "PRACTICE"]],
+    ["FRANCHISE", ["CONTINUE SEASON", "CONTINUE CAREER", "NEW SEASON", "NEW CAREER"]],
+    ["THE LEAGUE", ["MEET THE QBS", "TUTORIAL", "SCOUTING", "PLAYBOOK LAB", "SETTINGS"]],
+  ];
+  function menuCardRects() {
+    const opts = activeMenuOptions();
+    if (!menuIsGrid()) {
+      const R = [[40, 172, 424, 92], [40, 284, 424, 84], [40, 388, 204, 62], [260, 388, 204, 62]];
+      return opts.map((o, i) => ({ o, i, x: R[i][0], y: R[i][1], w: R[i][2], h: R[i][3], col: i === 3 ? 1 : 0 }));
+    }
+    const n = [0, 0, 0];
+    return opts.map((o, i) => {
+      const col = Math.max(0, MENU_GROUPS.findIndex((g) => g[1].includes(o[0])));
+      return { o, i, col, x: 24 + col * 308, y: 118 + n[col]++ * 78, w: 296, h: 64 };
+    });
+  }
+  function drawOnlineWait() {
+    uiScene();
+    const o = G.online || {}, searching = o.phase !== "found";
+    const dots = ".".repeat(1 + ((performance.now() / 400 | 0) % 3));
+    panel(W / 2 - 330, 60, 660, 190);
+    cx.textAlign = "center"; cx.font = PF(22); cx.fillStyle = UI.gold;
+    cx.fillText(searching ? "FINDING AN OPPONENT" : "OPPONENT FOUND!", W / 2, 122);
+    cx.font = PF(10); cx.fillStyle = UI.chalk;
+    cx.fillText(searching ? "Queuing you into the next player online" + dots
+      : (o.role === "host" ? "You're the host — pick the teams…" : "Matched! Waiting for the host to pick teams" + dots), W / 2, 166);
+    cx.font = PF(8); cx.fillStyle = UI.sage;
+    const secs = Math.max(0, Math.round((performance.now() - (o.since || performance.now())) / 1000));
+    if (searching) fitText("NEAREST RATING TO " + (o.rating || myRating()) + "  ·  REGION " + (o.region || myRegion()) + "  ·  " + secs + "s", W / 2, 208, 620, 8, 7);
+    else if (o.oppRating) cx.fillText("OPPONENT RATING " + o.oppRating + "  ·  YOURS " + (o.rating || myRating()), W / 2, 208);
+    uiDino("trex", "KC", searching ? 150 + (performance.now() / 9) % 660 : 330, 460, 160, { ms: 120 });
+    if (!searching) uiDino("carno", "BUF", 630, 460, 160, { left: true, ms: 120 });
+    if (searching) uiButton(W / 2 - 100, H - 58, 200, 40, { label: "CANCEL", size: 12, color: "#a5311f" });
+  }
+  function drawMenu() {
+    // a moving mouse picks the button under it; a still one leaves the keys alone
+    if (G._menuMx !== mouse.x || G._menuMy !== mouse.y) {
+      if (G._menuMx !== undefined) for (const r of menuCardRects()) if (mouse.x >= r.x && mouse.x <= r.x + r.w && mouse.y >= r.y && mouse.y <= r.y + r.h) G.menuIdx = r.i;
+      G._menuMx = mouse.x; G._menuMy = mouse.y;
+    }
+    const rects = menuCardRects();
+    if (!menuIsGrid()) {
+      uiScene();
+      const m = uiMatchup();
+      uiDino(starSpecies(m.a), m.a, m.b ? 612 : 716, 452, m.b ? 192 : 240, { ms: 170 });
+      if (m.b) uiDino(starSpecies(m.b), m.b, 838, 452, 192, { left: true, ms: 170 });
+      if (m.b) {
+        uiPlate(m.a, 516, 460, 188, 40); uiPlate(m.b, 744, 460, 188, 40);
+        cx.textAlign = "center"; cx.font = PF(13); uiShout("VS", 724, 486, UI.gold, 2);
+      } else uiPlate(m.a, 616, 460, 200, 40);
+      if (m.tag) { cx.textAlign = "center"; cx.font = PF(12); uiShout(m.tag, 724, 206, UI.chalk, 2); }
+      uiLogo(W / 2, 108, 68);
+      for (const r of rects) {
+        const big = r.i < 2;
+        uiButton(r.x, r.y, r.w, r.h, { label: r.o[0], sub: big ? r.o[1] : null, icon: MENU_ICONS[r.o[0]], hot: r.i === G.menuIdx, size: r.i === 0 ? 20 : big ? 17 : 10, subSize: 8, color: r.i === 1 ? "#1c5c9c" : null });
+      }
+      uiFoot((G.touch ? "TAP A BUTTON" : "ARROWS + ENTER, OR CLICK  ·  ESC = TITLE") + "  ·  ALL-TIME " + recStr(G.record));
+      return;
+    }
+    uiPage("GAME MODES", G.touch ? "TAP A MODE" : "ARROWS + ENTER, OR CLICK  ·  ESC = MAIN MENU");
+    MENU_GROUPS.forEach((g, i) => { cx.textAlign = "left"; cx.font = PF(11); uiShout(g[0], 26 + i * 308, 102, UI.gold, 2); });
+    const FACE = ["#1f6b45", "#1c5c9c", "#6a3b94"];
+    for (const r of rects) uiButton(r.x, r.y, r.w, r.h, { label: r.o[0], sub: r.o[1], icon: MENU_ICONS[r.o[0]], hot: r.i === G.menuIdx, size: 10, color: FACE[r.col] });
+    // under the franchise list: who you are building
+    const low = Math.max(...rects.filter((r) => r.col === 1).map((r) => r.y + r.h)) + 22, z = loadSeason();
+    const ab = z && TEAMS[z.team] ? z.team : "KC";
+    panel(332, low, 296, 494 - low);
+    cx.fillStyle = TEAMS[ab][1]; cx.fillRect(338, low + 6, 284, 482 - low);
+    cx.fillStyle = "rgba(0,0,0,.2)"; cx.fillRect(338, 452, 284, 36);
+    const ds = Math.min(144, Math.floor((470 - low) / 16) * 16);
+    uiDino(starSpecies(ab), ab, 414, 480, ds);
+    cx.textAlign = "center"; cx.fillStyle = onTeam(ab);
+    const mid = (low + 494) / 2;
+    if (z) {
+      fitText(TEAMS[ab][0].toUpperCase(), 550, mid - 8, 132, 12, 8);
+      cx.font = PF(18); cx.fillText(recStr(z.records[ab]), 550, mid + 24);
+    } else { cx.font = PF(10); wrapLines("BUILD A DYNASTY", 130, 2).forEach((l, i) => cx.fillText(l, 550, mid + i * 18)); }
+  }
+  function panel(x, y, w, h, title) {
+    chunk(x - 3, y - 3, w + 6, h + 9, UI.ink);
+    chunk(x, y, w, h, UI.panel);
+    cx.fillStyle = UI.edge; cx.fillRect(x + 4, y, w - 8, 2);
+    if (title) {
+      cx.fillStyle = UI.hi; cx.fillRect(x + 4, y + 2, w - 8, 22);
+      cx.textAlign = "left"; cx.font = PF(8); cx.fillStyle = UI.gold; cx.fillText(title, x + 12, y + 18);
+    }
+  }
+  function drawTeamBand(ab, rec, sub) {
+    const t = TEAMS[ab];
+    cx.fillStyle = t[1]; cx.fillRect(0, 0, W, 96);
+    cx.fillStyle = "rgba(255,255,255,.10)"; cx.fillRect(0, 0, W, 4);
+    cx.fillStyle = "rgba(0,0,0,.2)"; cx.fillRect(0, 74, W, 16);
+    cx.fillStyle = t[2]; cx.fillRect(0, 90, W, 6);
+    cx.fillStyle = "rgba(0,0,0,.35)"; cx.fillRect(0, 96, W, 5);
+    uiDino(starSpecies(ab), ab, 66, 88, 88);
+    cx.textAlign = "left"; cx.fillStyle = onTeam(ab);
+    fitText(t[0].toUpperCase(), 126, 48, 560, 26, 14);
+    if (sub) { cx.font = PF(9); cx.fillStyle = onTeam(ab); fitText(sub, 126, 70, 620, 9, 7); }
+    if (rec) { cx.textAlign = "right"; cx.font = PF(32); cx.fillStyle = onTeam(ab); cx.fillText(rec, W - 28, 62); }
+  }
+  function drawChips(chips) {
+    for (const c of chips) uiButton(c.x, c.y, c.w, c.h, { label: c.label, hot: c.hot || c.glow, size: c.hot ? 11 : 9 });
+  }
+  // two columns: how it plays, and how it sounds
+  function settingsRects() {
+    return SETTINGS_ROWS().map((row, i) => ({ i, row, x: i < 5 ? 24 : 492, y: 112 + (i < 5 ? i : i - 5) * 80, w: 444, h: 68 }));
+  }
+  function settingsClick() {
+    for (const r of settingsRects()) {
+      if (mouse.x >= r.x && mouse.x <= r.x + r.w && mouse.y >= r.y && mouse.y <= r.y + r.h) { G.setIdx = r.i; r.row[2](); sfx.juke(); return; }
+    }
+  }
+  function settingsKey(k) {
+    const rows = SETTINGS_ROWS(), n = parseInt(k, 10);
+    if (n >= 1 && n <= rows.length) { G.setIdx = n - 1; rows[n - 1][2](); sfx.juke(); return; }
+    const i = G.setIdx || 0;
+    if (k === "arrowdown" || k === "s") G.setIdx = (i + 1) % rows.length;
+    if (k === "arrowup" || k === "w") G.setIdx = (i + rows.length - 1) % rows.length;
+    if (k === "arrowleft" || k === "a" || k === "arrowright" || k === "d") G.setIdx = i < 5 ? Math.min(rows.length - 1, i + 5) : i - 5;
+    if (k === "enter" || k === " ") { rows[i][2](); sfx.juke(); }
+    if (k === "escape") G.state = "menu";
+  }
+  function drawSettings() {
+    uiPage("SETTINGS", G.touch ? "TAP A SETTING TO CHANGE IT" : "ARROWS + ENTER, 1-9, OR CLICK TO CHANGE  ·  ESC = BACK");
+    cx.textAlign = "left"; cx.font = PF(11); uiShout("GAMEPLAY", 26, 98, UI.gold, 2); uiShout("SOUND + SCREEN", 494, 98, UI.gold, 2);
+    for (const { i, row: [name, val], x, y, w, h } of settingsRects()) {
+      panel(x, y, w, h);
+      if (i === (G.setIdx || 0) && !G.touch) { cx.strokeStyle = UI.gold; cx.lineWidth = 3; cx.strokeRect(x + 2, y + 2, w - 4, h - 4); }
+      const cut = val.indexOf(" — "), head = cut < 0 ? val : val.slice(0, cut), desc = cut < 0 ? "" : val.slice(cut + 3);
+      const vol = / VOLUME$/.test(name), sw = !vol && /^(ON|OFF)$/.test(head), rx = x + w - 16;
+      const nw = w - (sw ? 108 : 176);
+      cx.textAlign = "left"; cx.fillStyle = UI.chalk; fitText(name, x + 16, y + (desc ? 28 : 40), nw, 11, 8);
+      if (desc) { cx.font = PF(8); cx.fillStyle = UI.sage; wrapLines(desc, nw, 2).forEach((l, j) => cx.fillText(l, x + 16, y + 44 + j * 12)); }
+      if (sw) {
+        const on = head === "ON";
+        chunk(rx - 68, y + 19, 68, 30, UI.ink); chunk(rx - 65, y + 22, 62, 24, on ? "#4fae2a" : "#40564a");
+        chunk(on ? rx - 29 : rx - 63, y + 21, 26, 26, UI.chalk);
+        cx.textAlign = "center"; cx.font = PF(7); cx.fillStyle = on ? "#0c2a06" : UI.chalk; cx.fillText(head, on ? rx - 47 : rx - 20, y + 38);
+      } else if (vol) {
+        const p = head === "OFF" ? 0 : parseInt(head, 10) / 100;
+        for (let b = 0; b < 8; b++) { const bh = 8 + b * 4; cx.fillStyle = p > 0 && b / 8 < p - .02 ? UI.green : "#2b4a3b"; cx.fillRect(rx - 158 + b * 12, y + 52 - bh, 8, bh); }
+        cx.textAlign = "right"; cx.font = PF(9); cx.fillStyle = UI.gold; cx.fillText(head, rx, y + 40);
+      } else {
+        chunk(rx - 128, y + 17, 128, 34, UI.lo);
+        cx.textAlign = "center"; cx.fillStyle = UI.gold; fitText(head, rx - 64, y + 40, 112, 11, 7);
+      }
+    }
+    panel(492, 432, 444, 68);
+    uiDino("trex", "KC", 536, 494, 56);
+    cx.textAlign = "left"; cx.font = PF(9); cx.fillStyle = UI.sage; cx.fillText("ALL-TIME RECORD", 580, 472);
+    cx.textAlign = "right"; cx.font = PF(16); cx.fillStyle = UI.gold; cx.fillText(recStr(G.record), 920, 476);
+  }
+  const SEL = { x: 36, y: 262, cw: 112, ch: 62, w: 104, h: 52 };
+  function teamCellAt(mx, my) {
+    for (let i = 0; i < 32; i++) {
+      const x = SEL.x + (i % 8) * SEL.cw, y = SEL.y + ((i / 8) | 0) * SEL.ch;
+      if (mx >= x && mx < x + SEL.w && my >= y && my < y + SEL.h) return i;
+    }
+    return -1;
+  }
+  function drawSelect() {
+    const step = G.selStep, sel = step === 0 ? G.selA : G.selB, ab = ABBRS[sel], ros = roster(ab), t = TEAMS[ab];
+    const cta = onlinePick() ? "LOCK IT IN" : step === 0 && G.selectFor === "exh" ? "PICK THE OPPONENT" : step === 1 ? "KICK OFF" : "START";
+    uiPage(step === 0 || onlinePick() ? "PICK YOUR TEAM" : "PICK YOUR OPPONENT",
+      onlinePick() && Net.teamSent ? "TEAM LOCKED — WAITING FOR THE OTHER PLAYER…"
+        : (G.touch ? "TAP THE SAME TEAM AGAIN = " : "ARROWS / CLICK  ·  ENTER = ") + cta);
+    const half = (a, r, x, w, left) => {
+      const c = TEAMS[a];
+      cx.fillStyle = c[1]; cx.fillRect(x, 70, w, 178);
+      cx.fillStyle = "rgba(0,0,0,.2)"; cx.fillRect(x, 206, w, 42);
+      cx.fillStyle = c[2]; cx.fillRect(x, 242, w, 6);
+      uiDino(starSpecies(a), a, left ? x + 104 : x + w - 104, 234, 160, { left: !left });
+    };
+    if (step === 1) {
+      const me = ABBRS[G.selA], rm = roster(me);
+      half(me, rm, 0, W / 2, true); half(ab, ros, W / 2, W / 2, false);
+      for (const [a, r, x] of [[me, rm, 310], [ab, ros, W - 310]]) {
+        cx.textAlign = "center"; cx.fillStyle = onTeam(a);
+        fitText(TEAMS[a][0].toUpperCase(), x, 116, 220, 20, 12);
+        cx.font = PF(28); cx.fillText(String(r.ovr), x, 166);
+        cx.font = PF(8); cx.fillText("OVERALL", x, 184);
+      }
+      chunk(W / 2 - 33, 102, 66, 54, UI.ink); chunk(W / 2 - 30, 105, 60, 48, UI.gold);
+      cx.font = PF(18); cx.fillStyle = "#2a1a02"; cx.fillText("VS", W / 2, 138);
+      const d = rm.ovr - ros.ovr;
+      chunk(W / 2 - 150, 208, 300, 26, UI.ink);
+      cx.font = PF(9); cx.fillStyle = UI.gold; cx.fillText(d >= 4 ? "YOU ARE THE FAVOURITE" : d <= -4 ? "UNDERDOG STORY" : "EVEN MATCH. EARN IT.", W / 2, 226);
+    } else {
+      half(ab, ros, 0, W, true);
+      cx.textAlign = "left"; cx.fillStyle = onTeam(ab);
+      fitText(t[0].toUpperCase(), 210, 122, 370, 30, 16);
+      cx.font = PF(9); cx.fillText(divisionOf(ab), 210, 146);
+      cx.font = PF(26); cx.fillText(String(ros.ovr), 210, 194);
+      cx.font = PF(8); cx.fillText("OVERALL", 274, 178);
+      uiBar(276, 184, 200, 10, ovrBar(ros.ovr), UI.gold);
+      panel(600, 80, 336, 152);
+      const one = (r) => ros.offense.find((p) => p.role === r), kick = ros.kicker;
+      [["QB", one("QB")], ["RB", one("RB")], ["WR", one("WR") || one("WR1")], ["K", kick]].forEach(([pos, pl], i) => {
+        if (!pl) return;
+        const y = 104 + i * 35, s = pl.stats || {};
+        if (i % 2) { cx.fillStyle = UI.lo; cx.fillRect(606, y - 16, 324, 35); }
+        cx.textAlign = "left"; cx.font = PF(9); cx.fillStyle = UI.green; cx.fillText(pos, 616, y + 6);
+        cx.fillStyle = UI.chalk; fitText(lastName(pl.name).toUpperCase(), 652, y, 268, 9, 7);
+        cx.fillStyle = UI.gold;
+        fitText(pos === "QB" ? (QB_ID[ab] ? QB_ID[ab][0] : "THE STARTER") : pos === "K" ? "LEG " + pl.leg
+          : pos === "RB" && s.rushing_yards != null ? s.rushing_yards + " RUSH YDS" : pos === "WR" && s.receiving_yards != null ? s.receiving_yards + " REC YDS" : "OVR " + playerOvr(pl), 652, y + 14, 268, 8, 7);
+      });
+    }
+    G.qbSheetBudget = QB_SHEETS_PER_FRAME;
+    const other = step === 1 ? G.selA : -1;
+    for (let i = 0; i < 32; i++) {
+      const a = ABBRS[i], c = TEAMS[a], x = SEL.x + (i % 8) * SEL.cw, y = SEL.y + ((i / 8) | 0) * SEL.ch, on = i === sel;
+      chunk(x - (on ? 5 : 3), y - (on ? 5 : 3), SEL.w + (on ? 10 : 6), SEL.h + (on ? 10 : 6), on ? UI.gold : UI.ink);
+      chunk(x, y, SEL.w, SEL.h, c[1]);
+      cx.fillStyle = c[2]; cx.fillRect(x + 4, y + SEL.h - 6, SEL.w - 8, 6);
+      const sh = qbSheet(a);
+      if (sh && sh.troodon) cx.drawImage(sh.troodon.R[on ? Math.floor(performance.now() / 160) % sh.troodon.R.length : 0], x + 1, y + SEL.h - 56);
+      cx.textAlign = "center"; cx.fillStyle = onTeam(a); cx.font = PF(13); cx.fillText(a, x + 74, y + (i === other ? 24 : 30));
+      if (i === other) { cx.font = PF(7); cx.fillText("YOU", x + 74, y + 38); }
+    }
   }
 
   // player overall from ratings (offense) or spd/tkl (defense)
   function playerOvr(p) {
     if (p.role === "QB") return Math.round((p.arm * 1.2 + p.acc + (p.spd - 40) * 0.4) / 2.4);
     if (p.role === "RB") return Math.round((p.spd + p.agi + p.hands * 0.6) / 2.6);
-    if (["WR1", "WR2", "WR3", "TE"].includes(p.role)) return Math.round((p.hands + p.spd + p.agi * 0.5) / 2.5);
+    if (["WR", "WR1", "WR2", "WR3", "TE"].includes(p.role)) return Math.round((p.hands + p.spd + p.agi * 0.5) / 2.5);
     return Math.round(((p.spd || 75) + (p.tkl || 75)) / 2);
   }
   // pregame INTRO: each team's QB and rampager charge across the screen with
@@ -12862,238 +13651,110 @@
     cx.fillStyle = team[1]; cx.fillRect(0, 96, W, 118);
     cx.fillStyle = shade(team[1], -22); cx.fillRect(0, 196, W, 18);
     const slide = Math.min(1, t * 2.2);
-    cx.font = PF(30); cx.textAlign = "center"; cx.fillStyle = team[2];
+    cx.font = PF(30); cx.textAlign = "center"; cx.fillStyle = onTeam(ab);
     cx.fillText(team[0].toUpperCase(), W / 2 + (1 - slide) * (flip ? -520 : 520), 172);
     // the two headliners run in
     const qb = roster(ab).offense.find((p2) => p2.role === "QB") || { name: "Dino" };
     const rampInfo = RAMPAGERS[ab] || ["Apex Dino", "truck"];
     const spec = APEX_SPECIES[APEX_ROLE[ab] || "QB"] || "trex";
     const runX = flip ? W + 80 - t * 300 : -80 + t * 300;
-    // Raw cel tick — each species moduloes by ITS OWN frame count at the draw
-    // sites below. This used to be `% 2`, which threw away half of every 4-frame
-    // walk cycle (the mirrored contact and pass-down cels added in the 08-07
-    // animation pass), so both showcase headliners strode on one leg.
-    const fi = ((performance.now() / 130) | 0);
-    const feat = (kind, fx, dy) => {
-      if (!kind) return;
-      if (flip) { cx.save(); cx.translate(2 * (fx + 44), 0); cx.scale(-1, 1); }
-      drawQBFeature(kind, fx, 262 + (dy || 0), 88);
-      if (flip) cx.restore();
-    };
-    const dk = flip ? "L" : "R";
-    if (sheet && sheet.troodon) {
-      const dirSet = flip ? sheet.troodon.L : sheet.troodon.R;
-      cx.drawImage(dirSet[fi % dirSet.length], runX - 44, 262, 88, 88);
-      const qf = QB_ID[ab];
-      // the showcase animates — the headband rides the frame's pixels
-      if (qf && qf[1] !== "small") feat(qf[1], runX - 44,
-        frameBobDy(sheet.troodon, dk, fi % dirSet.length) * (88 / sheet.troodon.h));
-    }
-    if (sheet && sheet[spec]) {
-      const dirSet = flip ? sheet[spec].L : sheet[spec].R;
-      cx.drawImage(dirSet[fi % dirSet.length], runX - 44 + (flip ? 130 : -130), 262, 88, 88);
-      feat(RAMP_FEAT[ab], runX - 44 + (flip ? 130 : -130),
-        frameBobDy(sheet[spec], dk, fi % dirSet.length) * (88 / sheet[spec].h));
-    }
+    const qh = qbHome(qb, ab);
+    uiDino("troodon", ab, runX, 350, 112, { left: flip, ms: 130, look: qbLook(qh) });
+    uiDino(spec, ab, runX + (flip ? 140 : -140), 350, 112, { left: flip, ms: 130, look: legendLook(ab) });
     // names + nicknames
+    chunk(W / 2 - 380, 366, 760, 100, UI.ink); chunk(W / 2 - 376, 370, 752, 92, UI.panel);
     const a2 = clamp((t - 0.5) * 2, 0, 1);
     cx.save(); cx.globalAlpha = a2;
     cx.font = PF(13); cx.fillStyle = "#f4f6f1";
-    cx.fillText(lastName(qb.name).toUpperCase() + "  ·  \u201C" + ((QB_ID[ab] || ["THE STARTER"])[0]) + "\u201D", W / 2, 396);
+    cx.fillText(lastName(qb.name).toUpperCase() + "  ·  \u201C" + ((QB_ID[qh] || ["THE ROOKIE"])[0]) + "\u201D", W / 2, 394);
+    cx.fillStyle = UI.gold; fitText(QB_POWERS[qbPowerOf(qh, qb.name)], W / 2, 414, 720, 8, 7);
     cx.font = PF(11); cx.fillStyle = "#ff5533";
-    cx.fillText("\u2605 " + rampInfo[0].toUpperCase() + "  ·  " + (PASSIVES[rampInfo[1]] || PASSIVES.truck).label, W / 2, 428);
+    cx.fillText("\u2605 " + rampInfo[0].toUpperCase() + "  ·  " + (PASSIVES[rampInfo[1]] || PASSIVES.truck).label, W / 2, 444);
     cx.restore();
-  }
-  function drawIntro() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    const t = G.intro ? G.intro.t : 0;
-    const half = 3.2;
-    if (t < half) drawIntroSide(G.my, G.sheets.A, t, false);
-    else drawIntroSide(G.opp, G.sheets.B, t - half, true);
-    cx.font = PF(8); cx.textAlign = "center"; cx.fillStyle = "#9db0a4";
-    cx.fillText("TAP / ENTER TO SKIP", W / 2, H - 18);
-  }
-  function drawPregame() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    // header
-    const tA = TEAMS[G.my], tB = TEAMS[G.opp];
-    const rA = roster(G.my), rB = roster(G.opp);
-    // every block lives in a PANEL — floating text read as unfinished
-    // (owner play-test 2026-08-07: "stuff is outside of boxes")
-    const panel = (px, py, pw, ph) => {
-      cx.fillStyle = "rgba(13,37,25,.88)"; cx.fillRect(px, py, pw, ph);
-      cx.strokeStyle = "#1d4030"; cx.lineWidth = 2; cx.strokeRect(px, py, pw, ph);
-    };
-    panel(W / 2 - 250, 8, 500, 26);   // gameday strip
-    cx.textAlign = "center"; cx.font = PF(11); cx.fillStyle = "#9db0a4";
-    cx.fillText("● GAMEDAY · " + (G.weather.month || "SEP") + " · " + (G.stadium.dome ? "DOME" : (G.stadium.time || "day").toUpperCase()) +
-      " · " + G.weather.type + " · " + (G.weather.temp != null ? G.weather.temp + "°F" : "") + " ●", W / 2, 26);
-    panel(28, 42, 340, 44); panel(W - 368, 42, 340, 44);   // team nameplates
-    cx.font = PF(20);
-    cx.fillStyle = hudColor(G.my); cx.textAlign = "left"; cx.fillText(tA[0].toUpperCase(), 40, 70);
-    cx.fillStyle = hudColor(G.opp); cx.textAlign = "right"; cx.fillText(tB[0].toUpperCase(), W - 40, 70);
-    cx.textAlign = "center"; cx.font = PF(10); cx.fillStyle = "#f4f6f1";
-    cx.fillText("OVR " + rA.ovr, 320, 70); cx.fillText("OVR " + rB.ovr, W - 320, 70);
-    cx.font = PF(22); cx.fillStyle = "#ffd23f"; cx.fillText("VS", W / 2, 70);
-    panel(28, 94, 340, 200); panel(W - 368, 94, 340, 200);  // starter columns
-
-    // starter columns
-    const roles = ["QB", "RB", "WR1", "WR2", "TE"];
-    const slot = (r, i) => r.offense.filter((p) => p.role === (i.startsWith("WR") ? "WR" : i))[i === "WR2" ? 1 : 0];
-    function drawCol(ros, abbr, x0, align) {
-      cx.textAlign = align;
-      let y = 118;
-      const picks = [["QB", "QB"], ["RB", "RB"], ["WR", "WR1"], ["WR", "WR2"], ["TE", "TE"]];
-      const seen = {};
-      for (const [pos, role] of picks) {
-        const list = ros.offense.filter((p) => p.role === pos);
-        const idx = seen[pos] || 0; seen[pos] = idx + 1;
-        const p = list[idx]; if (!p) continue;
-        const pr = { role, spd: p.spd, hands: p.hands, agi: p.agi, arm: p.arm, acc: p.acc };
-        const ov = playerOvr(pr);
-        cx.font = PF(9); cx.fillStyle = "#69be28"; cx.fillText(pos, x0, y);
-        // TEXT BOX: the name sits 44px in from the column edge and the OVR
-        // number 250px in, so there are 198px between them. 13 characters at
-        // PF(9) was 117px of that -- the cut was never needed.
-        cx.fillStyle = "#f4f6f1";
-        fitText(lastName(p.name).toUpperCase(), x0 + (align === "left" ? 44 : -44), y, 198, 9, 8);
-        cx.fillStyle = "#9db0a4"; cx.fillText(ov, x0 + (align === "left" ? 250 : -250), y);
-        y += 30;
-      }
-      // key defender
-      const dl = ros.defense[0];
-      if (dl) {
-        cx.font = PF(9); cx.fillStyle = "#69be28"; cx.fillText(dl.pos, x0, y);
-        cx.fillStyle = "#f4f6f1";
-        fitText(lastName(dl.name).toUpperCase(), x0 + (align === "left" ? 44 : -44), y, 198, 9, 8);
-      }
-    }
-    drawCol(rA, G.my, 40, "left");
-    drawCol(rB, G.opp, W - 40, "right");
-
-    // rampager showcase (center)
-    const showRamp = (abbr, cx0, side) => {
-      const info = RAMPAGERS[abbr] || ["Apex Dino", "truck"];
-      const pk = PASSIVES[info[1]];
-      const sheet = side === "A" ? G.sheets.A : G.sheets.B;
-      const pos = APEX_ROLE[abbr] || "QB";
-      const spec = { QB: "troodon", RB: "carno", WR1: "veloci", TE: "deino", EDGE: "allo", DL: "stego", LB: "spino", CB: "deinony", S: "quetz" }[pos] || "trex";
-      if (sheet && sheet[spec]) {
-        const t = performance.now() / 200 | 0;
-        const fi2 = t % sheet[spec].R.length;
-        cx.drawImage(sheet[spec].R[fi2], cx0 - 32, 325, 64, 64);
-        // the signature feature rides the animated frame's pixels
-        if (RAMP_FEAT[abbr]) drawQBFeature(RAMP_FEAT[abbr], cx0 - 32,
-          325 + frameBobDy(sheet[spec], "R", fi2) * (64 / sheet[spec].h), 64);
-      }
-      cx.textAlign = "center"; cx.font = PF(8); cx.fillStyle = "#ff5533"; cx.fillText("★ RAMPAGER · " + pos, cx0, 319);
-      // TEXT BOX: half of the 520px showcase card, centred on cx0. The
-      // 16-character cut turned CHRISTIAN GONZALEZ into CHRISTIAN GONZAL for
-      // no reason at all -- 18 characters is 180px in 240px of room.
-      cx.fillStyle = "#fff"; fitText(info[0].toUpperCase(), cx0, 401, 240, 10, 8);
-      cx.font = PF(9); cx.fillStyle = "#ffd23f"; cx.fillText(pk.label, cx0, 420);
-    };
-    // 2.0 (owner): this card's top edge was drawn at y=285, nine pixels INTO
-    // the starter columns above it (they end at 294). It sits at 304 now, a
-    // clean 10px below them, and everything inside moved down with it.
-    cx.fillStyle = "rgba(255,85,51,.08)"; cx.fillRect(W / 2 - 260, 304, 520, 150);
-    cx.strokeStyle = "#ff5533"; cx.strokeRect(W / 2 - 260, 304, 520, 150);
-    showRamp(G.my, W / 2 - 150, "A");
-    showRamp(G.opp, W / 2 + 150, "B");
-    // passive descriptions — WRAPPED inside each half of the card. Unwrapped
-    // text bled through the borders (owner play-test 2026-08-07).
-    const wrapText = (text, cxp, y0, maxW, maxLines) => {
-      const words = String(text).split(/\s+/);
-      let line = "", lines = [];
-      for (const w2 of words) {
-        const tryLine = line ? line + " " + w2 : w2;
-        if (cx.measureText(tryLine).width > maxW && line) { lines.push(line); line = w2; }
-        else line = tryLine;
-      }
-      if (line) lines.push(line);
-      if (lines.length > maxLines) { lines = lines.slice(0, maxLines); lines[maxLines - 1] += "…"; }
-      lines.forEach((l, i) => cx.fillText(l, cxp, y0 + i * 11));
-    };
-    cx.textAlign = "center"; cx.font = PF(7); cx.fillStyle = "#9db0a4";
-    wrapText((PASSIVES[(RAMPAGERS[G.my] || [0, "truck"])[1]]).desc, W / 2 - 132, 433, 226, 2);
-    wrapText((PASSIVES[(RAMPAGERS[G.opp] || [0, "truck"])[1]]).desc, W / 2 + 132, 433, 226, 2);
-
-    cx.font = PF(13); cx.fillStyle = Math.sin(performance.now() / 300) > 0 ? "#ffd23f" : "#8a6";
-    cx.fillText("PRESS ENTER / TAP TO KICK OFF", W / 2, H - 34);
   }
 
   // ---------------------------------------------------- MEET THE QBS gallery
   // every starter gets a hand-written identity true to the real player,
   // plus a unique pixel feature (no two neighbors look the same)
   const QB_ID = {
-    ARI: ["STEADY VET", "clipboard"], ATL: ["LEFTY LASER", "lefty"],
+    ARI: ["MINSHEW MANIA", "stache"], ATL: ["RESURRECTION", "wings"],
     BAL: ["FASTEST QB ALIVE", "speed"], BUF: ["THE HOWITZER", "bigarm"],
     CAR: ["MIGHTY MITE", "small"], CHI: ["ICEMAN", "visor"],
     CIN: ["ELITE? ELITE.", "beard"], CLE: ["PRIME JR.", "chain"],
-    DAL: ["AMERICA'S ARM", "star"], DEN: ["THE PROFESSOR", "visor"],
+    DAL: ["AMERICA'S ARM", "star"], DEN: ["CLUTCH FIREMAN", "firehat"],
     DET: ["ICE COLD", "shades"], GB: ["CHEESEHEAD", "cheese"],
-    HOU: ["SMOOTH OPERATOR", "chain"], IND: ["RESURRECTION", "headband"],
-    JAX: ["SUNSHINE", "hair"], KC: ["NO-LOOK MAGIC", "mohawk"],
+    HOU: ["SMOOTH OPERATOR", "chain"], IND: ["BUILT IN A LAB", "bionic"],
+    JAX: ["SUNSHINE", "hair"], KC: ["SHOWTIME", "mohawk"],
     LA: ["NO-BLINK BOMBS", "beard"], LAC: ["BOLT FROM ZEUS", "bolt"],
-    LV: ["COMEBACK KING", "headband"], MIA: ["QUICKEST RELEASE", "speed"],
-    MIN: ["THE HEIR", "visor"], NE: ["THE NEW HOPE", "star"],
-    NO: ["BAYOU CANNON", "bigarm"], NYG: ["DART BY NAME", "bolt"],
-    NYJ: ["TRACK STAR", "speed"], PHI: ["TUSH PUSHER", "bigarm"],
-    PIT: ["THE MYSTIC", "beard"], SEA: ["SEEING GHOSTS", "ghost"],
+    LV: ["BAMBI", "spots"], MIA: ["MIAMI VICE", "blazer"],
+    MIN: ["COMEBACK KING", "crown"], NE: ["THE NEW HOPE", "star"],
+    NO: ["SHUCK 'EM", "corn"], NYG: ["DART BY NAME", "bolt"],
+    NYJ: ["NEVER WROTE BACK", "letter"], PHI: ["TUSH PUSHER", "bigarm"],
+    PIT: ["RED NOSE RUDOLPH", "antlers"], SEA: ["SEEING GHOSTS", "ghost"],
     SF: ["GAME MANAGER", "clipboard"], TB: ["FIRED UP", "flame"],
-    TEN: ["ROCKET WARD", "bolt"], WAS: ["ISLAND CALM", "lei"],
+    TEN: ["ROCKET WARD", "bolt"], WAS: ["HAIL MARYLAND", "vr"],
   };
   // small bespoke pixel decorations drawn around a 44px gallery sprite
-  function drawQBFeature(kind, x, y, s) { // s = sprite size
-    const k = s / 44;
-    // WHAT WAS BROKEN: this whole feature vocabulary IS pixel art, but on the
-    // field it is scaled by spr.w/44 — a fraction — so every rect landed at a
-    // fractional coordinate with a fractional size and the canvas anti-aliased
-    // its edges into a smear on the head of every QB and every apex rampager.
-    // Same law as the aim overlay (AA_TRANSFORMATION §1: "fillRect at integer
-    // coords, one palette"). Measured on a live QB: every feature rect was
-    // fractional in BOTH position and size (e.g. 510.09, 101.91, 8.727x1.455).
-    // The gallery (s = 44) and the pregame card (s = 88) have an integer k, so
-    // their art is byte-identical — this only snaps the in-game scaling.
-    const P = (bx, by, bw, bh, c) => {
-      cx.fillStyle = c;
-      cx.fillRect(Math.round(x + bx * k), Math.round(y + by * k),
-        Math.max(1, Math.round(bw * k)), Math.max(1, Math.round(bh * k)));
-    };
-    switch (kind) {
-      case "beard": P(30, 18, 8, 5, "#cfd2d6"); P(31, 23, 6, 3, "#aeb3b9"); break;          // grey chin beard
-      case "cheese": P(22, -6, 18, 8, "#ffd23f"); P(24, -2, 4, 4, "#e8b820"); P(32, -4, 4, 4, "#e8b820"); break; // cheesehead wedge
-      case "hair": P(24, -2, 14, 4, "#ffe08a"); P(34, 2, 6, 10, "#ffe08a"); P(36, 12, 4, 6, "#f4cc66"); break;   // flowing blond mane
-      case "mohawk": P(26, -5, 4, 7, "#2b1c10"); P(30, -7, 4, 9, "#2b1c10"); P(34, -5, 4, 7, "#2b1c10"); break;  // hair tuft
-      case "shades": P(28, 8, 12, 3, "#0a0a0a"); P(29, 11, 4, 1, "#8ec7ff"); break;
-      case "visor": P(26, 5, 14, 4, "#3a4c66"); P(27, 6, 12, 2, "#8ec7ff"); break;           // mirrored visor
-      case "chain": P(18, 26, 12, 2, "#ffd23f"); P(22, 28, 4, 4, "#fff2b0"); break;
-      case "headband": P(26, 4, 14, 3, "#ff2d2d"); break;
-      case "dreads": P(30, 2, 3, 10, "#1c1410"); P(34, 0, 3, 12, "#241a12"); P(26, 3, 3, 8, "#1c1410"); break;
-      case "spikes": for (let s2 = 0; s2 < 4; s2++) P(24 + s2 * 5, -4 + (s2 % 2) * 2, 3, 6, "#ff3b2f"); break;
-      case "nails": P(6, 40, 3, 3, "#ff7ac2"); P(12, 42, 3, 3, "#ff7ac2"); P(30, 40, 3, 3, "#ff7ac2"); break;    // painted claws
-      case "speed": P(-8, 16, 8, 2, "#8ecafc"); P(-12, 22, 10, 2, "#8ecafc"); P(-7, 28, 7, 2, "#8ecafc"); break; // motion lines
-      case "bolt": P(44, 2, 4, 6, "#ffd23f"); P(41, 8, 4, 6, "#ffd23f"); P(45, 14, 3, 5, "#ffd23f"); break;      // lightning
-      case "flame": P(44, 10, 4, 8, "#ff7a2d"); P(45, 6, 3, 5, "#ffd23f"); break;
-      case "ghost": P(44, -4, 10, 10, "#f4f6f1"); P(46, -1, 2, 2, "#0a0a0a"); P(50, -1, 2, 2, "#0a0a0a"); P(44, 6, 3, 3, "#f4f6f1"); P(49, 6, 3, 3, "#f4f6f1"); break;
-      case "star": P(46, 2, 4, 4, "#8ecafc"); P(47, 0, 2, 8, "#8ecafc"); P(44, 4, 8, 2, "#8ecafc"); break;
-      case "clipboard": P(-4, 22, 8, 11, "#c9b48a"); P(-3, 24, 6, 1, "#5a4a30"); P(-3, 27, 6, 1, "#5a4a30"); break;
-      case "lefty": P(2, 20, 6, 4, "#8a4a1f"); P(3, 21, 4, 2, "#f4f6f1"); break;             // ball in the LEFT hand
-      case "bigarm": P(38, 16, 7, 7, "#3aa06b"); P(39, 14, 5, 3, "#256b47"); break;          // flexed throwing arm
-      case "lei": P(24, 16, 16, 3, "#ff7ac2"); P(26, 19, 3, 2, "#ffd23f"); P(33, 19, 3, 2, "#ffd23f"); break;    // flower lei
-      // "small" handled at draw time (smaller sprite)
-    }
-  }
   // each franchise's rampager wears a feature modeled on the real star
-  const RAMP_FEAT = {
-    ARI: "headband", ATL: "dreads", BAL: "visor", BUF: "bigarm", CAR: "spikes",
-    CHI: "chain", CIN: "shades", CLE: "spikes", DAL: "bolt", DEN: "shades",
-    DET: "speed", GB: "cheese", HOU: "chain", IND: "headband", JAX: "spikes",
-    KC: "flame", LA: "beard", LAC: "beard", LV: "mohawk", MIA: "speed",
-    MIN: "chain", NE: "shades", NO: "dreads", NYG: "flame", NYJ: "chain",
-    PHI: "bigarm", PIT: "headband", SEA: "chain", SF: "visor", TB: "headband",
-    TEN: "speed", WAS: "visor",
+  // ---- NOBODY LOOKS LIKE ANYBODY ELSE. Every starting QB and every team's
+  // legend has his own hide and his own gear, painted onto the animal itself
+  // (sprites.js gear()) so it bends, falls and turns with him in every pose.
+  const SKINS = {   // body, shadow side, belly, accent
+    moss: ["#3aa06b", "#256b47", "#a8d9b0", "#e8d44d"], teal: ["#2f97a3", "#1c5f6e", "#a5dedd", "#ff9d4d"],
+    sand: ["#cfa45c", "#91692f", "#f0dcae", "#7a3f1f"], rust: ["#b8552e", "#7a2f18", "#eebb92", "#2b1c1c"],
+    slate: ["#6f8096", "#46546a", "#c3cfdb", "#ffd23f"], plum: ["#8a5aa8", "#573473", "#d8bde6", "#ffd23f"],
+    olive: ["#8a9440", "#5a6124", "#d7dc9c", "#c9481f"], gold: ["#d9a521", "#96680d", "#f7e29a", "#5a2a12"],
+    ash: ["#9aa0a6", "#62686f", "#dfe3e6", "#e23b2e"], coral: ["#e07a5f", "#9c4635", "#f8cdb8", "#2a6f7f"],
+    sky: ["#5aa9dc", "#33709f", "#c5e5f5", "#f4f6f1"], mint: ["#6cc9a1", "#3c8a6c", "#d3f3e0", "#e8622c"],
+    cocoa: ["#7d5238", "#4c2f1f", "#c79f80", "#ffd23f"], bone: ["#d8cdb4", "#978a6c", "#f6f0e0", "#8a2f1d"],
+    ink: ["#4a4f63", "#292c3b", "#959cb3", "#b48cff"], lime: ["#8fc53a", "#567f1a", "#dcf0a0", "#7a2f9c"],
+    frost: ["#a9dcf2", "#6aa5c4", "#eafaff", "#ffffff"], tiger: ["#f08a2e", "#b0561a", "#ffe6c4", "#1a1a20"],
+    fawn: ["#b8783f", "#7d4b22", "#f6e3c2", "#ffffff"], storm: ["#6470cc", "#3d4690", "#cdd2f7", "#fff04d"],
   };
+  // one signature a stranger could match to the nickname in QB_ID, then a detail.
+  // Waiting for a job (their gear is still drawn): Kyler Murray "olive small
+  // headset gamepad" THE JOYSTICK, Aaron Rodgers "plum wizard beard" THE MYSTIC.
+  const QB_LOOK = {
+    ARI: "sand mullet aviators stache", ATL: "bone halo wings", BAL: "ink speed visor wingshoes", BUF: "moss cannon eyeblack",
+    CAR: "sand small cape", CHI: "frost shards nails snowball", CIN: "tiger shades tigerstripes chain", CLE: "coral goldvisor chain watch",
+    DAL: "gold cowboy usa", DEN: "olive firehat axe", DET: "slate beanie shades", GB: "mint cheese",
+    HOU: "coral fedora chain", IND: "rust bionic robo", JAX: "moss hair sun", KC: "teal mohawk band",
+    LA: "ash wideeye beard bomb", LAC: "storm hair beard zap", LV: "fawn ears doe spots", MIA: "coral blazer sleeve pinkshades",
+    MIN: "cocoa crown chain", NE: "sky saber robe", NO: "plum corn beads", NYG: "gold bullseye dart",
+    NYJ: "sand headband letter", PHI: "moss bigarm dumbbell", PIT: "cocoa antlers rednose", SEA: "lime ghost wideeye",
+    SF: "slate headset clipboard", TB: "rust flame angry beard", TEN: "mint rocket visor", WAS: "sky dreads vr",
+  };
+  const LEGEND_LOOK = {
+    ARI: "sand headband wristband", ATL: "ink dreads goldvisor", BAL: "ink speed visor sleeve chain", BUF: "moss bigarm eyeblack cape",
+    CAR: "plum spikes eyeblack", CHI: "slate chain sleeve", CIN: "ink shades goldtooth chain", CLE: "ash spikes warpaint",
+    DAL: "mint bolt eyeblack", DEN: "slate shades ice", DET: "bone speed goldvisor", GB: "gold cheese sleeve",
+    HOU: "coral chain visor", IND: "sand headband towel", JAX: "coral spikes scar", KC: "ink flame goldtooth",
+    LA: "olive beard headband", LAC: "gold beard spikes", LV: "bone mohawk eyeblack", MIA: "plum speed shades",
+    MIN: "gold shades chain cape", NE: "sky shades towel", NO: "moss dreads goldtooth", NYG: "rust flame crown",
+    NYJ: "ink chain ice shades", PHI: "ash bigarm visor", PIT: "ash headband scar", SEA: "sand chain eyeblack",
+    SF: "slate visor warpaint", TB: "bone headband crown", TEN: "coral speed sleeve", WAS: "sky dreads vr cape",
+  };
+  const lookCache = {};
+  function lookOf(txt, legend) {
+    const id = txt + (legend ? "*" : "");
+    if (!lookCache[id]) {
+      const [skin, ...feats] = txt.split(" ");
+      lookCache[id] = { skin: SKINS[skin], feats: feats.filter((f) => f !== "small"), small: feats.includes("small"), legend: !!legend };
+    }
+    return lookCache[id];
+  }
+  const qbLook = (ab) => lookOf(QB_LOOK[ab] || "moss headband");
+  const legendLook = (ab) => lookOf(LEGEND_LOOK[ab] || "moss headband", true);
+  const BLING_FEAT = { HEADBAND: "headband", CHAIN: "chain", SPIKES: "spikes", SHADES: "shades" };
+  const blingLook = (acc) => BLING_FEAT[acc] ? lookOf("moss " + BLING_FEAT[acc]) : lookOf("moss");
+  // what this man on the field is wearing; null for the rank and file
+  function lookFor(e) {
+    const ab = teamAbbrOf(sideOf(e));
+    if (e.careerAcc) return Object.assign({}, blingLook(e.careerAcc), { skin: null });
+    if (e.apex) return legendLook(ab);
+    return e.role === "QB" ? qbLook(e.homeAb || ab) : null;
+  }
+  const artSheet = (sheet, species, look) => look && sheet.dressed ? sheet.dressed(species, look) : sheet[species];
   // WHAT WAS BROKEN: this built a FULL team sheet (every species, every action
   // pack, the rampager) for each of the 32 teams, all inside the gallery's
   // first render. Measured in Chrome: ~820ms and 1,590 canvases per team, a
@@ -13110,15 +13771,18 @@
       G.qbSheetBudget--;
       const t = TEAMS[abbr];
       G.qbSheets[abbr] = DinoSprites.buildSpeciesSprites
-        ? { troodon: DinoSprites.buildSpeciesSprites("troodon", t[1], t[2]) }
+        ? { troodon: DinoSprites.buildSpeciesSprites("troodon", t[1], t[2], 2, qbLook(abbr)) }
         : DinoSprites.buildTeamSprites(t[1], t[2]);
     }
     return G.qbSheets[abbr];
   }
+  const qbCardAt = (x, y) => {
+    const c = Math.floor((x - 20) / 116), w = Math.floor((y - 74) / 98);
+    return c >= 0 && c < 8 && w >= 0 && w < 4 && x - 20 - c * 116 < 110 ? w * 8 + c : -1;
+  };
   function drawQBs() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center"; cx.font = PF(14); cx.fillStyle = "#ffd23f";
-    cx.fillText("MEET THE QBS — 32 TROODONS OF THE LEAGUE", W / 2, 32);
+    uiPage("MEET THE QBS", "PICK A QB TO SEE HIS POWER   ·   A = ARM   C = ACCURACY   S = SPEED");
+    const sel = G.qbSel || 0;
     const t = performance.now() / 220 | 0;
     G.qbSheetBudget = QB_SHEETS_PER_FRAME;
     // the 32 starters are resolved ONCE per visit, not 32 roster() calls (each
@@ -13127,30 +13791,32 @@
     for (let i = 0; i < 32; i++) {
       const ab = ABBRS[i];
       const qb = G.qbCards[i];
-      const [tag, feat] = QB_ID[ab] || ["THE STARTER", "headband"];
-      const gx = 22 + (i % 8) * 118, gy = 52 + ((i / 8) | 0) * 118;
-      cx.fillStyle = "rgba(255,255,255,.03)"; cx.fillRect(gx, gy, 108, 108);
+      const [tag] = QB_ID[ab] || ["THE STARTER"];
+      const gx = 20 + (i % 8) * 116, gy = 76 + ((i / 8) | 0) * 98;
+      const on = i === sel;
+      chunk(gx - (on ? 4 : 2), gy - (on ? 4 : 2), on ? 116 : 112, on ? 102 : 98, on ? UI.gold : UI.ink); chunk(gx, gy, 108, 94, UI.panel);
+      cx.fillStyle = TEAMS[ab][1]; cx.fillRect(gx + 4, gy + 2, 100, 52); cx.fillStyle = TEAMS[ab][2]; cx.fillRect(gx + 4, gy + 52, 100, 3);
       const sheet = qbSheet(ab);
       const spr = sheet && sheet.troodon;
-      const size = feat === "small" ? 36 : 44;                    // Bryce-sized
-      const sx2 = gx + 32 + (44 - size) / 2, sy2 = gy + 8 + (44 - size);
       if (spr) {
-        cx.drawImage(spr.R[t % 2], sx2, sy2, size, size);
-        if (feat !== "small") drawQBFeature(feat, gx + 32, gy + 8, 44);
+        cx.drawImage(spr.R[t % spr.R.length], gx + 26, gy + 3);
       }
-      cx.font = PF(7); cx.fillStyle = hudColor(ab); cx.textAlign = "center";
+      cx.font = PF(7); cx.fillStyle = UI.chalk; cx.textAlign = "center";
       // TEXT BOX: a 108px card with 4px of pad. "FASTEST QB ALIVE" is 112px
       // at PF(7) and hung 2px past the card on both sides; the 9-character cut
       // on the name was tuned to 105px, i.e. 1.5px of margin. Both are fitted
       // now, which also lets the name keep the rest of its letters.
-      fitText(ab + " · " + lastName(qb.name).toUpperCase(), gx + 54, gy + 64, 100, 7, 6);
+      fitText(ab + " · " + lastName(qb.name).toUpperCase(), gx + 54, gy + 66, 100, 7, 6);
       cx.fillStyle = "#ffd23f";
-      fitText(tag, gx + 54, gy + 78, 100, 7, 6);
+      fitText(tag, gx + 54, gy + 77, 100, 7, 6);
       cx.fillStyle = "#9db0a4";
-      cx.fillText("A" + Math.round(qb.arm) + " C" + Math.round(qb.acc) + " S" + Math.round(qb.spd), gx + 54, gy + 92);
+      cx.fillText("A" + Math.round(qb.arm) + " C" + Math.round(qb.acc) + " S" + Math.round(qb.spd), gx + 54, gy + 89);
     }
-    cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText("A=ARM C=ACCURACY S=SPEED  ·  ESC / TAP TO GO BACK", W / 2, H - 12);
+    const ab = ABBRS[sel];
+    cx.textAlign = "center";
+    chunk(20, 472, W - 40, 38, UI.ink); chunk(23, 475, W - 46, 32, UI.panel);
+    cx.fillStyle = UI.gold; fitText(lastName(G.qbCards[sel].name).toUpperCase() + "  ·  " + (QB_ID[ab] || ["THE STARTER"])[0], W / 2, 488, W - 80, 9, 7);
+    cx.fillStyle = UI.chalk; fitText(QB_POWERS[QB_POWER[ab]] || "", W / 2, 502, W - 80, 8, 7);
   }
 
   // ------------------------------------------------------------- tutorial
@@ -13175,7 +13841,10 @@
       "After the throw the receiver runs his route on his own —",
       "your ONLY job is SPACE/JUMP as the ball drops in. Time it",
       "right = strong hands; leave it to autopilot = late, shaky leap.",
-      "WASD run · SHIFT juke · F stiff-arm · E dive · Q lateral · X away"]],
+      "WITH THE BALL he runs on his own. Your job: make them miss.",
+      "W / S .......... CUT up or down as a tackler closes in",
+      "SHIFT juke · F stiff-arm · E or tap D twice = dive (ends the play)",
+      "Q lateral · X throw it away"]],
     ["DEFENSE — CONTROLS", [
       "Click a dino before the snap to control HIM (or TAB mid-play).",
       "WASD chase · CLICK or E = dive tackle · SPACE = JUMP",
@@ -13217,7 +13886,7 @@
       "HB DIVE/SWEEP .. handoff up the middle / around the edge.",
       "SWEEP PASS ..... FAKE the sweep, blockers sneak out, RB throws!",
       "PLAY ACTION idea: run first so they crowd the line, then bomb."]],
-    ["PLAYBOOK GLOSSARY — DEFENSE (for non-football people)", [
+    ["PLAYBOOK GLOSSARY — DEFENSE", [
       "MAN ............ every defender shadows one receiver, like tag.",
       "ZONE ........... defenders guard AREAS of grass instead.",
       "COVER 2/3/4 .... the number = how many defenders split the DEEP",
@@ -13249,7 +13918,9 @@
       "V throws a snowball in snow games: hits make dinos COLD and blue.",
       "Caleb Williams, the ICEMAN, is immune. C throws the CHALLENGE",
       "FLAG once a game on a close call. Halftime = mascot minigame!",
-      "RAMPAGE (R) is once per half per team — spend it well."]],
+      "RAMPAGE (R) is once per half per team — spend it well.",
+      "Every QB has his own POWER. MEET THE QBS shows what each does;",
+      "his nickname pops up when it kicks in."]],
   ];
   // ------------------------------------------------------------- scouting
   const SCOUT_COLS = [["spd", "SPD"], ["str", "STR"], ["stam", "STA"], ["jump", "JMP"], ["hands", "HND"], ["tkl", "TKL"], ["agi", "AGI"]];
@@ -13298,24 +13969,26 @@
     scoutKey(mouse.y > H / 2 ? "arrowdown" : "arrowup");
   }
   function drawScouting() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center"; cx.font = PF(13); cx.fillStyle = "#ffd23f";
-    cx.fillText("SCOUTING — EVERY DINO IN THE LEAGUE", W / 2, 40);
-    cx.font = PF(8); cx.fillStyle = "#9db0a4";
-    cx.fillText("◀▶ / TAP HEADER = SORT · F = FILTER (" + G.scout.posFilter + ") · ▲▼ SCROLL · ESC BACK", W / 2, 62);
-    if (!G.scoutData) { cx.fillText("scouting the league…", W / 2, 200); return; }
+    uiPage("SCOUTING REPORT", G.touch ? "TAP A COLUMN TO SORT  ·  TAP HIGH OR LOW TO SCROLL" : "LEFT / RIGHT = SORT  ·  F = POSITION  ·  UP / DOWN = SCROLL  ·  ESC = BACK");
+    panel(40, 78, 880, 418);
+    cx.fillStyle = UI.hi; cx.fillRect(44, 80, 872, 20);
+    cx.textAlign = "center"; cx.font = PF(9); cx.fillStyle = UI.chalk;
+    if (!G.scoutData) { cx.fillText("scouting the league…", W / 2, 240); return; }
     const L = scoutList();
     cx.textAlign = "left"; cx.font = PF(8);
-    cx.fillStyle = "#69be28";
+    cx.fillStyle = UI.gold;
     cx.fillText("PLAYER", 70, 92); cx.fillText("TM", 300, 92); cx.fillText("POS", 352, 92);
     cx.textAlign = "center";
     SCOUT_COLS.forEach((c, i) => {
-      cx.fillStyle = c[0] === G.scout.sort ? "#ffd23f" : "#69be28";
+      cx.fillStyle = c[0] === G.scout.sort ? UI.gold : UI.sage;
       cx.fillText(c[1] + (c[0] === G.scout.sort ? "▼" : ""), 410 + i * 74, 92);
     });
     for (let i = 0; i < 14; i++) {
       const p2 = L[G.scout.top + i]; if (!p2) break;
-      const y = 116 + i * 26;
+      const y = 120 + i * 27;
+      if (i % 2) { cx.fillStyle = UI.lo; cx.fillRect(44, y - 17, 872, 27); }
+      cx.fillStyle = TEAMS[p2.team] ? TEAMS[p2.team][1] : UI.lo; cx.fillRect(50, y - 13, 12, 18);
+      if (TEAMS[p2.team]) { cx.fillStyle = TEAMS[p2.team][2]; cx.fillRect(50, y + 1, 12, 4); }
       cx.textAlign = "left"; cx.fillStyle = "#f4f6f1";
       // TEXT BOX: the PLAYER column runs x=70 to the TM column at x=300.
       fitText((G.scout.top + i + 1) + ". " + lastName(p2.name).toUpperCase(), 70, y, 222, 8, 7);
@@ -13387,15 +14060,13 @@
     };
   }
   function drawEditor() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.fillStyle = "#155229"; cx.fillRect(120, 90, 780, 370);
+    uiPage("PLAYBOOK LAB", "UP / DOWN OR CLICK = RECEIVER  ·  CLICK THE GRASS = ADD A STEP (3 MAX)  ·  ENTER = SAVE  ·  X = CLEAR");
+    chunk(112, 82, 796, 390, UI.ink);
+    cx.fillStyle = "#277d3b"; cx.fillRect(120, 90, 780, 370);
     cx.strokeStyle = "rgba(244,246,241,.4)";
     for (let i = 0; i < 8; i++) { cx.beginPath(); cx.moveTo(180 + i * 90, 90); cx.lineTo(180 + i * 90, 460); cx.stroke(); }
-    cx.fillStyle = "rgba(60,120,255,.7)"; cx.fillRect(218, 90, 3, 370);   // the line of scrimmage
-    cx.textAlign = "center"; cx.font = PF(13); cx.fillStyle = "#ffd23f";
-    cx.fillText("PLAYBOOK LAB — DRAW \"MY PLAY\"", W / 2, 40);
-    cx.font = PF(8); cx.fillStyle = "#9db0a4";
-    cx.fillText("▲▼ PICK A RECEIVER · CLICK THE GRASS = ADD WAYPOINT (3 MAX) · X = CLEAR · ENTER = SAVE · ESC", W / 2, 62);
+    cx.fillStyle = "#4db4ff"; cx.fillRect(218, 90, 3, 370);   // the line of scrimmage
+    cx.textAlign = "center";
     for (let i = 0; i < ED_SLOTS.length; i++) {
       const sl = ED_SLOTS[i], st = editorStart(sl), sel = i === G.ed.slot;
       cx.strokeStyle = sel ? "#ffd23f" : "rgba(255,210,63,.4)"; cx.lineWidth = 2;
@@ -13404,9 +14075,9 @@
       for (const q2 of G.ed.routes[sl]) cx.lineTo(q2[0], q2[1]);
       cx.stroke(); cx.setLineDash([]);
       for (const q2 of G.ed.routes[sl]) { cx.fillStyle = "#ffd23f"; cx.fillRect(q2[0] - 3, q2[1] - 3, 6, 6); }
-      cx.fillStyle = sel ? "#ffd23f" : "#69be28";
-      cx.beginPath(); cx.arc(st[0], st[1], sel ? 10 : 7, 0, Math.PI * 2); cx.fill();
-      cx.font = PF(7); cx.fillStyle = "#0a1f14"; cx.fillText(sl, st[0], st[1] + 3);
+      chunk(st[0] - 13, st[1] - 13, 26, 26, UI.ink); chunk(st[0] - 11, st[1] - 11, 22, 22, sel ? UI.gold : UI.chalk);
+      cx.textAlign = "right"; cx.font = PF(9); uiShout(sl, st[0] - 18, st[1] + 5, sel ? UI.gold : UI.chalk, 2);
+      cx.textAlign = "center";
     }
   }
 
@@ -13415,7 +14086,7 @@
   function saveFranchise(f) { lsSet("dinobowl_franchise", JSON.stringify(f)); }
   function genRookie(i) {
     const POS2 = ["QB", "RB", "WR", "TE", "LB", "CB", "S"][(Math.random() * 7) | 0];
-    const nm = ["Rex Halloway", "Dot Comet", "Sarge Fossil", "Nova Quickstep", "Bruiser Yates", "Echo Nightwing"][(Math.random() * 6) | 0] + " Jr.";
+    const nm = NAME_FIRST[(Math.random() * NAME_FIRST.length) | 0] + " " + NAME_LAST[(Math.random() * NAME_LAST.length) | 0] + " Jr.";
     const q2 = 70 + ((Math.random() * 28) | 0);
     return {
       name: nm, pos: POS2, role: POS2 === "QB" ? "QB" : POS2 === "RB" ? "RB" : POS2 === "WR" ? "WR" : POS2 === "TE" ? "TE" : POS2,
@@ -13432,16 +14103,20 @@
       const star = ros.offense[(Math.random() * ros.offense.length) | 0];
       if (star) fas.push(dict_star(star, t));
     }
-    G.off = { step: 0, picks: [genRookie(0), genRookie(1), genRookie(2)], fas, chosen: {} };
+    depth(G.szn);
+    const deals = contractsUp();
+    G.off = { step: deals.length ? -1 : 0, deals, picks: [genRookie(0), genRookie(1), genRookie(2)], fas, chosen: {} };
     G.state = "offseason";
   }
   function dict_star(p2, t) { const c = JSON.parse(JSON.stringify(p2)); c.fromTeam = t; return c; }
   function offseasonKey(k) {
+    if (G.off.step === -1) { depthKey(k); return; }
     const n = parseInt(k, 10);
     if (n >= 1 && n <= 3) offseasonPick(n - 1);
     if (k === "escape") finishOffseason();
   }
   function offseasonClick() {
+    if (G.off.step === -1) { depthTap(); return; }
     const i = Math.floor((mouse.x - 90) / 270);
     if (i >= 0 && i <= 2 && mouse.y > 150 && mouse.y < 420) offseasonPick(i);
   }
@@ -13450,145 +14125,55 @@
     else { G.off.chosen.fa = G.off.fas[i]; finishOffseason(); }
   }
   function finishOffseason() {
-    const f = loadFranchise() || { year: 1, adds: [], aged: 0 };
+    const z = depth(G.szn);
+    let f = loadFranchise();
+    if (!f || f.team !== z.team) f = { year: 1, adds: [], aged: 0 };   // another team's history is not yours
     f.year++; f.aged++;
+    // this year's signings join for good, then the unsigned contracts walk
+    f.adds = (f.adds || []).concat(z.signed);
+    const left = ((G.off && G.off.deals) || []).filter((d) => !d.keep).map((d) => d.p.name);
+    f.gone = (f.gone || []).concat(left.filter((n) => !f.adds.some((a) => a.name === n)));
+    f.adds = f.adds.filter((a) => !left.includes(a.name));
+    if (z.champion === z.team) f.titles = (f.titles || 0) + 1;
     if (G.off && G.off.chosen.draft) f.adds.push(dictTeamAdd(G.off.chosen.draft));
     if (G.off && G.off.chosen.fa) f.adds.push(dictTeamAdd(G.off.chosen.fa));
     f.team = G.szn.team;
     saveFranchise(f);
     const team = G.szn.team;
     clearSeason();
-    newSeason(team);
+    newSeason(team, { bones: z.bones, fans: Math.round((z.fans + 50) / 2), fac: z.fac, staff: z.staff, devF: z.devF || {}, trainPts: z.trainPts || 0, year: f.year, titles: f.titles || 0 });
     banner("YEAR " + f.year + " BEGINS!", "Your legends return — a little older, a little wiser.", 2.4);
     G.state = "hub";
   }
-  function dictTeamAdd(p2) { const c = JSON.parse(JSON.stringify(p2)); delete c.fromTeam; return c; }
+  function dictTeamAdd(p2) { return JSON.parse(JSON.stringify(p2)); }
   function drawOffseason() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center"; cx.font = PF(14); cx.fillStyle = "#ffd23f";
     const o = G.off;
-    cx.fillText(o.step === 0 ? "THE DINO DRAFT — PICK ONE ROOKIE" : "FREE AGENCY — SIGN ONE STAR", W / 2, 60);
+    if (o.step === -1) { drawContracts(); return; }
+    uiPage(o.step === 0 ? "THE DINO DRAFT" : "FREE AGENCY", "1-3 / TAP TO CHOOSE");
+    cx.textAlign = "center"; cx.font = PF(12); uiShout(o.step === 0 ? "PICK ONE ROOKIE" : "SIGN ONE STAR", W / 2, 116, UI.chalk, 2);
     const list = o.step === 0 ? o.picks : o.fas;
     for (let i = 0; i < list.length; i++) {
       const p2 = list[i], x0 = 90 + i * 270;
-      cx.fillStyle = "#0d2519"; cx.fillRect(x0, 150, 250, 270);
-      cx.strokeStyle = "#1d4030"; cx.strokeRect(x0, 150, 250, 270);
-      cx.font = PF(9); cx.fillStyle = "#ffd23f";
-      cx.fillText("[" + (i + 1) + "] " + lastName(p2.name).toUpperCase(), x0 + 125, 190);
-      cx.font = PF(8); cx.fillStyle = "#f4f6f1";
-      cx.fillText(p2.pos + (p2.fromTeam ? " · from " + p2.fromTeam : " · ROOKIE"), x0 + 125, 216);
-      cx.fillStyle = "#9db0a4";
-      cx.fillText("SPD " + p2.spd + "  HND " + (p2.hands || 70), x0 + 125, 250);
-      cx.fillText("STR " + (p2.str || 70) + "  JMP " + (p2.jump || 70), x0 + 125, 274);
+      const my = G.szn.team;
+      panel(x0, 150, 250, 270);
+      cx.fillStyle = TEAMS[my][1]; cx.fillRect(x0 + 4, 154, 242, 118);
+      cx.fillStyle = TEAMS[my][2]; cx.fillRect(x0 + 4, 268, 242, 4);
+      uiDino({ QB: "troodon", RB: "carno", WR: "veloci", TE: "deino", LB: "spino", CB: "deinony", S: "quetz" }[p2.pos || p2.role] || "allo", my, x0 + 125, 264, 104);
+      cx.textAlign = "center"; cx.fillStyle = UI.gold;
+      fitText((i + 1) + ". " + lastName(p2.name).toUpperCase(), x0 + 125, 296, 230, 11, 8);
+      cx.font = PF(8); cx.fillStyle = UI.chalk;
+      cx.fillText(p2.pos + (p2.fromTeam ? " · from " + p2.fromTeam : " · ROOKIE"), x0 + 125, 314);
+      [["SPD", p2.spd], ["HND", p2.hands || 70], ["STR", p2.str || 70], ["JMP", p2.jump || 70]].forEach(([l, v], j) => {
+        const y = 338 + j * 20;
+        cx.font = PF(8); cx.textAlign = "left"; cx.fillStyle = UI.sage; cx.fillText(l, x0 + 16, y);
+        uiBar(x0 + 54, y - 8, 140, 8, (v - 40) / 59);
+        cx.textAlign = "right"; cx.fillStyle = UI.chalk; cx.fillText(String(v), x0 + 234, y);
+      });
     }
-    cx.font = PF(8); cx.fillStyle = "#9db0a4";
-    cx.fillText("1-3 / TAP TO CHOOSE", W / 2, H - 40);
   }
 
-  function drawTutorial() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    const pg = TUT_PAGES[G.tut || 0];
-    cx.textAlign = "center"; cx.font = PF(13); cx.fillStyle = "#ffd23f";
-    cx.fillText(pg[0], W / 2, 54);
-    cx.font = PF(8); cx.textAlign = "left"; cx.fillStyle = "#f4f6f1";
-    pg[1].forEach((l, i) => cx.fillText(l, 90, 100 + i * 24));
-    cx.textAlign = "center"; cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText("◀ ▶ PAGE " + ((G.tut || 0) + 1) + "/" + TUT_PAGES.length + (G.tutFirst ? " · ENTER = NEXT · ESC = SKIP (it lives under TUTORIAL)" : " · ESC = BACK"), W / 2, H - 24);
-  }
 
   // menu card layout: 3 columns of chunky arcade cards with dino mascots
-  const MENU_ICONS = {
-    "EXHIBITION": ["trex", "🏈"], "2-PLAYER VERSUS": ["carno", "🤜🤛"],
-    "QUICK MATCH": ["quetz", "🌐"], "ONLINE (LINK)": ["quetz", "🔗"],
-    "PRACTICE": ["troodon", "🏋"], "CONTINUE SEASON": ["spino", "📅"], "CONTINUE CAREER": ["veloci", "⭐"],
-    "NEW SEASON": ["spino", "📅"], "NEW CAREER": ["veloci", "⭐"], "MEET THE QBS": ["troodon", "🎓"],
-    "TUTORIAL": ["pachy", "📖"], "SCOUTING": ["deinony", "🔎"], "PLAYBOOK LAB": ["deino", "✏"],
-    "SETTINGS": ["stego", "⚙"],
-    "PLAY GAME": ["trex", "🏈"], "PLAY SEASON": ["spino", "📅"], "MORE MODES": ["carno", "🦖"],
-  };
-  function menuCardRects() {
-    const opts = activeMenuOptions();
-    const { cols, cw, chh, gapx, gapy } = menuGrid();
-    const rows = Math.ceil(opts.length / cols);
-    const x0 = (W - (cols * cw + (cols - 1) * gapx)) / 2;
-    const y0 = Math.max(96, (H - 40 - rows * (chh + gapy)) / 2 + 40);
-    return opts.map((o, i) => ({
-      x: x0 + (i % cols) * (cw + gapx), y: y0 + ((i / cols) | 0) * (chh + gapy), w: cw, h: chh, o, i,
-    }));
-  }
-  function drawOnlineWait() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center";
-    const o = G.online || {};
-    const searching = o.phase !== "found";
-    const dots = ".".repeat(1 + ((performance.now() / 400 | 0) % 3));
-    cx.font = PF(22); cx.fillStyle = "#ffd23f";
-    cx.fillText(searching ? "FINDING AN OPPONENT" : "OPPONENT FOUND!", W / 2, 190);
-    cx.font = PF(11); cx.fillStyle = "#f4f6f1";
-    const sub = searching ? "Queuing you into the next player online" + dots
-      : (o.role === "host" ? "You're the host — pick the teams…" : "Matched! Waiting for the host to pick teams" + dots);
-    cx.fillText(sub, W / 2, 232);
-    cx.font = PF(8); cx.fillStyle = "#9db0a4";
-    const secs = Math.max(0, Math.round((performance.now() - (o.since || performance.now())) / 1000));
-    if (searching) fitText("NEAREST RATING TO " + (o.rating || myRating()) + "  ·  REGION " + (o.region || myRegion()) + "  ·  " + secs + "S" + (secs >= 20 ? "  ·  ANYONE ONLINE WILL DO NOW" : ""), W / 2, 258, 880, 8, 7);
-    else if (o.oppRating) cx.fillText("OPPONENT RATING " + o.oppRating + "  ·  YOURS " + (o.rating || myRating()), W / 2, 258);
-    // a little spinning dino to show it's alive
-    if (G.sheets.A && G.sheets.A.quetz) {
-      const spr = G.sheets.A.quetz, t = performance.now() / 160 | 0;
-      cx.save(); cx.translate(W / 2, 320);
-      cx.rotate(searching ? (performance.now() / 500) % (Math.PI * 2) : 0);
-      cx.drawImage(spr.R[t % 2], -spr.w, -spr.h, spr.w * 2, spr.h * 2);
-      cx.restore();
-    }
-    netStatus && 0;
-    cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText(searching ? "ESC / TAP = CANCEL" : "", W / 2, H - 56);
-    // a tappable cancel chip for mobile
-    if (searching) {
-      cx.fillStyle = "rgba(5,12,8,.8)"; cx.fillRect(W / 2 - 70, H - 46, 140, 30);
-      cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(W / 2 - 70, H - 46, 140, 30);
-      cx.font = PF(10); cx.fillStyle = "#ffd23f"; cx.fillText("CANCEL", W / 2, H - 26);
-    }
-  }
-  function drawMenu() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    // subtle field-stripe backdrop
-    for (let i = 0; i < 10; i++) { cx.fillStyle = i % 2 ? "rgba(255,255,255,.015)" : "transparent"; cx.fillRect(i * 96, 0, 96, H); }
-    cx.textAlign = "center";
-    cx.font = PF(26); cx.fillStyle = "#2a6e37"; cx.fillText("DINO BOWL", W / 2 + 3, 57);
-    cx.fillStyle = "#ffd23f"; cx.fillText("DINO BOWL", W / 2, 54);
-    const t = performance.now() / 220 | 0;
-    for (const r2 of menuCardRects()) {
-      const sel = r2.i === G.menuIdx;
-      const hov = mouse.x >= r2.x && mouse.x <= r2.x + r2.w && mouse.y >= r2.y && mouse.y <= r2.y + r2.h;
-      cx.fillStyle = sel ? "#14402a" : hov ? "#102e1f" : "#0d2519";
-      cx.fillRect(r2.x, r2.y, r2.w, r2.h);
-      cx.strokeStyle = sel ? "#ffd23f" : "#1d4030"; cx.lineWidth = sel ? 3 : 2;
-      cx.strokeRect(r2.x, r2.y, r2.w, r2.h);
-      // mascot sprite on the left of the card
-      const ic = MENU_ICONS[r2.o[0]] || ["trex", ""];
-      if (G.sheets.A && G.sheets.A[ic[0]]) {
-        cx.drawImage(G.sheets.A[ic[0]].R[sel ? t % 2 : 0], r2.x + 8, r2.y + r2.h / 2 - 22, 44, 44);
-      }
-      cx.textAlign = "left";
-      // TEXT BOX: the copy starts 60px in past the mascot and keeps a 12px
-      // right pad, so the title and the description have this much room. The
-      // description used to be cut at a hard 34 characters — which mangled the
-      // copy AND still overran the card by 14px, because 34 characters at
-      // PF(7) is 238px in 224px of space. Two wrapped lines hold every
-      // description in the game with every word intact.
-      const tw = r2.w - 60 - 12;
-      cx.fillStyle = sel ? "#ffd23f" : "#f4f6f1";
-      fitText(ic[1] + " " + r2.o[0], r2.x + 60, r2.y + 32, tw, sel ? 10 : 9, 7);
-      cx.font = PF(7); cx.fillStyle = "#9db0a4";
-      const sub = wrapLines(r2.o[1], tw, 2);
-      for (let li = 0; li < sub.length; li++) cx.fillText(sub[li], r2.x + 60, r2.y + 52 + li * 12);
-    }
-    cx.textAlign = "center"; cx.font = PF(8); cx.fillStyle = "#9db0a4";
-    cx.fillText(menuIsGrid()
-      ? "ARROWS + ENTER · TAP A CARD · ESC = MAIN MENU"
-      : "ARROWS + ENTER · TAP A CARD · ESC = TITLE", W / 2, H - 14);
-  }
 
   // ============================================== 2.0 · THE FRANCHISE HOME
   // WHAT WAS WEAK: the hub was six centred lines of text on a dark screen —
@@ -13601,22 +14186,8 @@
   // season data it reads is exactly what it read before — nothing about the
   // season itself moved.
   //
-  // one lean mascot sheet per team (the troodon standing pack — see qbSheet)
-  function mascotSheet(ab) {
-    G.qbSheets = G.qbSheets || {};
-    if (!G.qbSheets[ab]) {
-      const t = TEAMS[ab];
-      G.qbSheets[ab] = DinoSprites.buildSpeciesSprites
-        ? { troodon: DinoSprites.buildSpeciesSprites("troodon", t[1], t[2]) }
-        : DinoSprites.buildTeamSprites(t[1], t[2]);
-    }
-    return G.qbSheets[ab].troodon;
-  }
   function drawMascot(ab, x, y, size, animate, faceLeft) {
-    const spr = mascotSheet(ab);
-    if (!spr) return;
-    const f = animate ? (performance.now() / 220 | 0) % 2 : 0;
-    cx.drawImage((faceLeft ? spr.L : spr.R)[f], Math.round(x), Math.round(y), size, size);
+    uiDino("troodon", ab, x + size / 2, y + size, size, { left: faceLeft, still: !animate, ms: 220, look: qbLook(ab) });
   }
   const ORD = (n) => n + (n === 1 ? "ST" : n === 2 ? "ND" : n === 3 ? "RD" : "TH");
   const recStr = (r) => r.w + "-" + r.l + (r.t ? "-" + r.t : "");
@@ -13639,23 +14210,7 @@
   // text that stays legible on top of ANY jersey colour
   const onTeam = (ab) => lum(TEAMS[ab][1]) > 150 ? "#0a1410" : "#f4f6f1";
   // a framed panel in the house style, with an optional eyebrow title
-  function panel(x, y, w, h, title) {
-    cx.fillStyle = "#0d2519"; cx.fillRect(x, y, w, h);
-    cx.strokeStyle = "#1d4030"; cx.lineWidth = 2; cx.strokeRect(x, y, w, h);
-    if (title) { cx.textAlign = "left"; cx.font = PF(7); cx.fillStyle = "#69be28"; cx.fillText(title, x + 10, y + 17); }
-  }
   // the team-colour header band shared by the season screens
-  function drawTeamBand(ab, rec, sub) {
-    const t = TEAMS[ab];
-    cx.fillStyle = t[1]; cx.fillRect(0, 0, W, 96);
-    cx.fillStyle = shade(t[1], -30); cx.fillRect(0, 88, W, 8);
-    cx.fillStyle = "rgba(0,0,0,.18)"; cx.fillRect(0, 0, W, 6);
-    drawMascot(ab, 34, 18, 64, true);
-    cx.textAlign = "left"; cx.font = PF(22); cx.fillStyle = hudColor(ab);
-    fitText(t[0].toUpperCase(), 116, 50, 560, 22, 14);
-    if (sub) { cx.font = PF(8); cx.fillStyle = onTeam(ab); fitText(sub, 116, 74, 620, 8, 7); }
-    if (rec) { cx.textAlign = "right"; cx.font = PF(26); cx.fillStyle = hudColor(ab); cx.fillText(rec, W - 40, 60); }
-  }
   // the hub's actions are TAPPABLE as well as keyed; one list drives both
   function hubChips() {
     const z = G.szn; if (!z) return [];
@@ -13663,11 +14218,13 @@
       : "PLAY " + ((z.playoffs && z.playoffs.roundNames[z.playoffs.round]) || "PLAYOFFS");
     const pts = z.trainPts || 0;
     const defs = [
-      { id: "play", label: "▶ " + play, key: "enter", w: 250, hot: true },
-      { id: "standings", label: "STANDINGS", key: "s", w: 150 },
-      { id: "stats", label: "TEAM STATS", key: "t", w: 160 },
-      { id: "train", label: "TRAIN · " + pts + " PTS", key: "u", w: 170, glow: pts > 0 },
-      { id: "menu", label: "MENU", key: "escape", w: 96 },
+      { id: "play", label: play, key: "enter", w: 224, hot: true },
+      { id: "squad", label: "SQUAD", key: "r", w: 98 },
+      { id: "office", label: "OFFICE", key: "f", w: 106 },
+      { id: "train", label: "TRAIN · " + pts, key: "u", w: 124, glow: pts > 0 },
+      { id: "standings", label: "STANDINGS", key: "s", w: 126 },
+      { id: "stats", label: "STATS", key: "t", w: 90 },
+      { id: "menu", label: "MENU", key: "escape", w: 84 },
     ];
     const gap = 10, total = defs.reduce((a, d) => a + d.w, 0) + gap * (defs.length - 1);
     let x = Math.round((W - total) / 2);
@@ -13677,40 +14234,33 @@
   function hubChipAt(mx, my) {
     return hubChips().find((c) => mx >= c.x && mx <= c.x + c.w && my >= c.y && my <= c.y + c.h) || null;
   }
-  function drawChips(chips) {
-    for (const c of chips) {
-      const hot = c.hot || c.glow;
-      cx.fillStyle = c.hot ? "#14402a" : "#0d2519"; cx.fillRect(c.x, c.y, c.w, c.h);
-      cx.strokeStyle = c.hot ? (Math.sin(performance.now() / 300) > 0 ? "#ffd23f" : "#8a6") : c.glow ? "#ffd23f" : "#1d4030";
-      cx.lineWidth = 2; cx.strokeRect(c.x, c.y, c.w, c.h);
-      cx.textAlign = "center"; cx.font = PF(8); cx.fillStyle = hot ? "#ffd23f" : "#f4f6f1";
-      fitText(c.label, c.x + c.w / 2, c.y + 25, c.w - 16, 8, 7);
-    }
-  }
   function drawHub() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
+    uiTurf();
     const z = G.szn;
     if (!z) { G.state = "menu"; return; }
     const ab = z.team, t = TEAMS[ab];
     const dr = divRank(z, ab), st = streakOf(z);
+    depth(z);
     if (z.phase === "done") {
-      drawTeamBand(ab, recStr(z.records[ab]), "SEASON COMPLETE  ·  " + ORD(dr.rank) + " IN THE " + dr.div);
+      drawTeamBand(ab, recStr(z.records[ab]), "SEASON COMPLETE  ·  " + ORD(dr.rank) + " IN THE " + dr.div + (z.year > 1 ? "  ·  YEAR " + z.year : ""));
       const champ = z.champion;
-      cx.textAlign = "center";
-      cx.font = PF(24); cx.fillStyle = "#ffd23f";
-      cx.fillText(champ === z.team ? "🏆 DINO BOWL CHAMPIONS!" : "SEASON OVER", W / 2, 190);
-      cx.font = PF(12); cx.fillStyle = "#f4f6f1";
-      cx.fillText(champ === z.team ? "The " + t[0] + " rule the Cretaceous." : TEAMS[champ][0].toUpperCase() + " win the DINO BOWL.", W / 2, 230);
-      drawMascot(champ && TEAMS[champ] ? champ : ab, W / 2 - 44, 250, 88, true);
+      panel(W / 2 - 340, 124, 680, G.career ? 330 : 262);
+      cx.textAlign = "center"; cx.fillStyle = UI.gold;
+      fitText(champ === z.team ? "DINO BOWL CHAMPIONS!" : "SEASON OVER", W / 2, 176, 640, 26, 14);
+      cx.fillStyle = "#f4f6f1";
+      fitText(champ === z.team ? "The " + t[0] + " rule the Cretaceous." : TEAMS[champ][0].toUpperCase() + " win the DINO BOWL.", W / 2, 210, 640, 11, 8);
+      cx.fillStyle = z.ownerPaid ? "#69be28" : UI.sage;
+      if (z.ownerPaid != null) fitText((z.ownerPaid ? "THE OWNER IS THRILLED: +" + z.ownerPaid + " BONES" : "THE OWNER WANTED MORE: " + OWNER[z.owner].t) + "  ·  " + z.bones + " IN THE BANK", W / 2, 230, 640, 8, 7);
+      const ch = champ && TEAMS[champ] ? champ : ab;
+      uiDino(starSpecies(ch), ch, W / 2, 354, 128); uiIcon("trophy", W / 2 - 190, 262, 72); uiIcon("trophy", W / 2 + 118, 262, 72);
       if (G.career) drawCareerSummary(380);
-      cx.font = PF(10); cx.fillStyle = "#ffd23f"; cx.textAlign = "center";
-      cx.fillText("ENTER = BACK TO MENU", W / 2, H - 40);
+      uiButton(W / 2 - 170, H - 64, 340, 42, { label: "ENTER = THE OFFSEASON", hot: true, size: 12 });
       return;
     }
     const verb = st ? (st.kind === "W" ? "WON" : st.kind === "L" ? "LOST" : "TIED") : "";
     const streakTxt = !st ? "" : st.n === 1 ? "  ·  " + verb + " LAST TIME OUT" : "  ·  " + verb + " " + st.n + " STRAIGHT";
     const seedTxt = z.phase === "playoffs" ? "  ·  SEED #" + z.playoffs.seed : "";
-    drawTeamBand(ab, recStr(z.records[ab]), ORD(dr.rank) + " IN THE " + dr.div + streakTxt + seedTxt);
+    drawTeamBand(ab, recStr(z.records[ab]), (z.year > 1 ? "YEAR " + z.year + "  ·  " + (z.titles ? z.titles + (z.titles > 1 ? " TITLES" : " TITLE") + "  ·  " : "") : "") + ORD(dr.rank) + " IN THE " + dr.div + streakTxt + seedTxt);
 
     // ---- NEXT UP: the opponent as a matchup, not a line of text
     let oppAb = null, home = true, heading;
@@ -13718,7 +14268,8 @@
     else { oppAb = z.playoffs.curOpp || null; home = z.playoffs.seed <= 2; heading = z.playoffs.roundNames[z.playoffs.round] || "PLAYOFFS"; }
     panel(40, 112, 440, 168, "NEXT UP  ·  " + heading);
     if (oppAb) {
-      drawMascot(oppAb, 56, 150, 88, true, true);
+      cx.fillStyle = TEAMS[oppAb][1]; cx.fillRect(48, 142, 102, 128); cx.fillStyle = TEAMS[oppAb][2]; cx.fillRect(48, 264, 102, 6);
+      uiDino(starSpecies(oppAb), oppAb, 99, 256, 96, { left: true });
       cx.textAlign = "left"; cx.font = PF(14); cx.fillStyle = "#f4f6f1";
       fitText((home ? "VS " : "AT ") + TEAMS[oppAb][0].toUpperCase(), 160, 158, 306, 14, 9);
       cx.font = PF(8); cx.fillStyle = "#9db0a4";
@@ -13746,12 +14297,12 @@
     if (!z.staff) { z.staff = genStaff(); saveSeason(); }
     [["HC", z.staff.hc], ["OC", z.staff.oc], ["DC", z.staff.dc]].forEach(([role, s], i) => {
       cx.textAlign = "left"; cx.font = PF(8); cx.fillStyle = "#f4f6f1";
-      fitText(role + "  " + s.name.toUpperCase(), 512, 142 + i * 20, 270, 8, 7);
+      fitText(role + "  " + s.name.toUpperCase(), 512, 151 + i * 18, 270, 8, 7);
       cx.textAlign = "right"; cx.fillStyle = "#ffd23f";
-      cx.fillText("★".repeat(Math.max(0, Math.min(5, s.stars))), 904, 142 + i * 20);
+      for (let k2 = 0; k2 < Math.max(0, Math.min(5, s.stars)); k2++) uiIcon("star", 892 - k2 * 15, 141 + i * 18, 12);
     });
     const recent = z.results.slice(-5);
-    cx.textAlign = "left"; cx.font = PF(7); cx.fillStyle = "#69be28"; cx.fillText("RECENT FORM", 512, 214);
+    cx.textAlign = "left"; cx.font = PF(7); cx.fillStyle = UI.gold; cx.fillText("RECENT FORM", 512, 214);
     if (!recent.length) { cx.fillStyle = "#9db0a4"; cx.font = PF(8); cx.fillText("SEASON OPENER — NO GAMES YET", 512, 246); }
     recent.forEach((r2, i) => {
       const won = r2.my > r2.them, tie = r2.my === r2.them;
@@ -13771,12 +14322,12 @@
       const x = x0 + i * (cw + cg);
       const res = z.results.find((r2) => r2.week === i + 1);
       const cur = z.phase === "regular" && i + 1 === z.week;
-      cx.fillStyle = res ? (res.my > res.them ? "#1f5c33" : res.my < res.them ? "#5a2222" : "#3a3f2c") : cur ? "#14402a" : "#0a1f14";
+      cx.fillStyle = res ? (res.my > res.them ? "#1f5c33" : res.my < res.them ? "#5a2222" : "#3a3f2c") : cur ? UI.hi : UI.lo;
       cx.fillRect(x, y0, cw, 74);
       if (cur) { cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(x, y0, cw, 74); }
       cx.textAlign = "center"; cx.font = PF(7);
       cx.fillStyle = cur ? "#ffd23f" : "#9db0a4"; cx.fillText("WK" + (i + 1), x + cw / 2, y0 + 14);
-      cx.fillStyle = TEAMS[s.opp][1]; cx.fillRect(x + 8, y0 + 20, cw - 16, 8);
+      cx.fillStyle = TEAMS[s.opp][1]; cx.fillRect(x + 6, y0 + 19, cw - 12, 9); cx.fillStyle = TEAMS[s.opp][2]; cx.fillRect(x + 6, y0 + 26, cw - 12, 3);
       cx.fillStyle = "#f4f6f1"; cx.fillText((s.home ? "" : "@") + s.opp, x + cw / 2, y0 + 42);
       if (res) {
         cx.fillStyle = "#f4f6f1"; cx.fillText(res.my > res.them ? "W" : res.my < res.them ? "L" : "T", x + cw / 2, y0 + 56);
@@ -13788,20 +14339,21 @@
       cx.fillText("PLAYOFFS  ·  " + (z.playoffs.roundNames[z.playoffs.round] || "PLAYOFFS") + "  ·  SEED #" + z.playoffs.seed, W / 2, y0 + 92);
     }
 
+    drawHubStrip(z, 430);
     // ---- career player: the between-game read on YOU
     if (G.career) {
       const pl = G.career;
       cx.textAlign = "center"; cx.font = PF(8); cx.fillStyle = "#ffd23f";
-      fitText("★ " + pl.name.toUpperCase() + " · " + pl.pos + " · LVL " + pl.level + "  ·  XP " + pl.xp + "/" + pl.level * 120 + "  ·  SPD " + pl.ratings.spd + " HND " + pl.ratings.hands + " STR " + pl.ratings.tkl, W / 2, 446, 860, 8, 7);
-      cx.fillStyle = "#0d2519"; cx.fillRect(W / 2 - 150, 454, 300, 8);
-      cx.fillStyle = "#69be28"; cx.fillRect(W / 2 - 150, 454, Math.round(300 * clamp(pl.xp / (pl.level * 120), 0, 1)), 8);
+      fitText(pl.name.toUpperCase() + " · " + pl.pos + " · LVL " + pl.level + "  ·  XP " + pl.xp + "/" + pl.level * 120 + "  ·  SPD " + pl.ratings.spd + " HND " + pl.ratings.hands + " STR " + pl.ratings.tkl, W / 2, 471, 860, 8, 7);
+      cx.fillStyle = "#0d2519"; cx.fillRect(W / 2 - 150, 474, 300, 4);
+      cx.fillStyle = "#69be28"; cx.fillRect(W / 2 - 150, 474, Math.round(300 * clamp(pl.xp / (pl.level * 120), 0, 1)), 4);
     }
 
     // ---- ACTIONS
     drawChips(hubChips());
   }
 
-  // the training room: one point per stat, capped per season
+  // the training room: one point per stat, capped, and it lasts
   const TRAIN_CAP = 5;
   function trainCols(p2) {
     return p2.role === "QB" || p2.pos === "QB"
@@ -13847,7 +14399,7 @@
     const [field] = trainCols(p2)[hit.j];
     z.devF = z.devF || {};
     const mine = z.devF[p2.name] = z.devF[p2.name] || {};
-    if ((mine[field] || 0) >= TRAIN_CAP) { banner("MAXED THIS SEASON", "+" + TRAIN_CAP + " is the yearly cap per skill", 1.1); return; }
+    if ((mine[field] || 0) >= TRAIN_CAP) { banner("MAXED OUT", "+" + TRAIN_CAP + " is the most any skill can gain", 1.1); return; }
     mine[field] = (mine[field] || 0) + 1;
     z.trainPts--;
     saveSeason();
@@ -13855,14 +14407,13 @@
     sfx.firstdown();
   }
   function drawUpgrade() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center"; cx.font = PF(14); cx.fillStyle = "#ffd23f";
-    cx.fillText("🏋 TRAINING ROOM — " + (G.szn.trainPts || 0) + " POINTS", W / 2, 44);
-    cx.font = PF(8); cx.fillStyle = "#9db0a4";
-    cx.fillText("TAP A STAT TO SPEND A POINT (+1, MAX +" + TRAIN_CAP + "/SKILL/SEASON) · WINS EARN MORE", W / 2, 66);
+    uiPage("TRAINING ROOM", "TAP A STAT TO SPEND A POINT  ·  +1 EACH, MAX +" + TRAIN_CAP + " PER SKILL  ·  IT STAYS WITH HIM", G.szn.team);
+    chunk(W - 166, 11, 150, 38, UI.ink); chunk(W - 163, 14, 144, 32, UI.gold);
+    cx.textAlign = "center"; cx.fillStyle = "#2a1a02"; fitText((G.szn.trainPts || 0) + " POINTS", W - 91, 35, 130, 11, 8);
     const rows = G.upRows || [];
     rows.forEach((p2, i) => {
       const y = 118 + i * 44;
+      panel(24, y - 21, 912, 36);
       cx.textAlign = "left"; cx.font = PF(9);
       cx.fillStyle = "#69be28"; cx.fillText((p2.role || p2.pos || "").padEnd(3), 40, y);
       // TEXT BOX: x=96 up to the OVR readout at x=290.
@@ -13872,39 +14423,426 @@
       trainCols(p2).forEach(([f2, label], j2) => {
         const x = 400 + j2 * 106;
         const hov = mouse.x > x - 44 && mouse.x < x + 44 && mouse.y > y - 16 && mouse.y < y + 12;
-        cx.fillStyle = hov ? "#14402a" : "#0d2519";
-        cx.fillRect(x - 44, y - 16, 88, 28);
-        cx.strokeStyle = hov ? "#ffd23f" : "#1d4030"; cx.lineWidth = 2;
-        cx.strokeRect(x - 44, y - 16, 88, 28);
+        chunk(x - 46, y - 17, 92, 28, hov ? UI.gold : UI.edge); chunk(x - 44, y - 15, 88, 24, UI.hi);
         cx.textAlign = "center"; cx.font = PF(7);
         cx.fillStyle = "#9db0a4"; cx.fillText(label, x - 22, y + 2);
         cx.fillStyle = boosts[f2] ? "#69be28" : "#f4f6f1";
         cx.fillText(String(p2[f2] != null ? p2[f2] : "—") + (boosts[f2] ? " ▲" : " +"), x + 18, y + 2);
       });
     });
-    cx.textAlign = "center"; cx.font = PF(9);
-    cx.fillStyle = "#ffd23f"; cx.fillText("TAP HERE / ESC = BACK TO THE HUB", W / 2, H - 24);
   }
+  // ============================================== SEASON DEPTH
+  // The season had a schedule and a training room and nothing to DECIDE. Now a
+  // game pays BONES, bones buy players, coaches, buildings and care, and every
+  // week asks one question with the price of both answers printed on it.
+  // Everything lives on G.szn, so exhibition and online never see it.
+  const FAC = {
+    gym: { name: "TRAINING HALL", desc: ["1 extra point per win", "1 extra point per game", "2 extra per win, 1 otherwise", "2 extra points per game"] },
+    spa: { name: "TAR SPA", desc: ["Legs recover faster each week", "Legs recover much faster", "Barely tired in December", "Fresh legs all year"] },
+    stadium: { name: "STADIUM", desc: ["+1 bone per home game", "+2 bones per home game", "+3 bones per home game", "+4 bones per home game"] },
+  };
+  const FAC_COST = [8, 14, 22, 32], FAC_MAX = 5;
+  const COACH_COST = [0, 4, 6, 10, 15, 22];
+  const PEP_COST = 2, SPA_COST = 2;
+  const STARTERS_AT = { QB: 1, RB: 1, WR: 3, TE: 1, DL: 4, LB: 2, DB: 5 };
+  const slotOf = (p) => p.pos === "FB" ? "RB" : p.pos === "CB" || p.pos === "S" ? "DB" : p.pos;
+  const ovrOf = (p) => p.ovr || playerOvr(p);
+  const priceOf = (p) => Math.max(5, Math.round(Math.pow(Math.max(0, ovrOf(p) - 66), 2) / 14) + (p.pos === "QB" ? 8 : 0));
+  const moodOf = (z, n) => { const m = (z.mood || {})[n]; return m == null ? 55 : m; };
+  const MOOD_UP = 75, MOOD_DOWN = 30;
+  const moodAdj = (m) => m >= MOOD_UP ? 2 : m <= MOOD_DOWN ? -2 : 0;
+  const moodWord = (m) => m >= MOOD_UP ? "FIRED UP" : m >= 45 ? "HAPPY" : m > MOOD_DOWN ? "RESTLESS" : "GRUMPY";
+  const moodCol = (m) => m >= MOOD_UP ? "#ffd23f" : m >= 45 ? "#69be28" : m > MOOD_DOWN ? "#ff9d4d" : "#ff7a6b";
+  const energyOf = (z, n) => { const c = (z.condition || {})[n]; return c == null ? 100 : c; };
+
+  // saves made before any of this existed fill in here
+  function depth(z) {
+    if (!z) return null;
+    if (z.bones == null) z.bones = 8;
+    if (z.fans == null) z.fans = 50;
+    z.fac = z.fac || { gym: 1, spa: 1, stadium: 1 };
+    z.mood = z.mood || {}; z.signed = z.signed || []; z.condition = z.condition || {};
+    z.staff = z.staff || genStaff(); z.seen = z.seen || [];
+    if (!z.owner) {
+      const rank = ABBRS.filter((t) => teamOvr(t) > teamOvr(z.team)).length;
+      z.owner = rank < 8 ? "division" : rank < 20 ? "playoffs" : "seven";
+    }
+    return z;
+  }
+  const OWNER = {
+    division: { t: "WIN THE DIVISION", pay: 20, ok: (z) => divRank(z, z.team).rank === 1 },
+    playoffs: { t: "MAKE THE PLAYOFFS", pay: 16, ok: (z) => !!z.playoffs && z.playoffs.seed >= 1 && z.playoffs.seed <= 7 },
+    seven: { t: "WIN 7 GAMES", pay: 12, ok: (z) => z.records[z.team].w >= 7 },
+  };
+  const GOAL_PAY = 3;
+  const WEEK_GOALS = [
+    { t: "THROW 2 TOUCHDOWNS", ok: (s) => s.passTd >= 2 },
+    { t: "RUN FOR 60 YARDS", ok: (s) => s.rushYds >= 60 },
+    { t: "THROW NO INTERCEPTIONS", ok: (s) => s.passInt === 0 },
+    { t: "WIN BY 7 OR MORE", ok: () => G.score.A - G.score.B >= 7 },
+    { t: "HOLD THEM TO 14 OR LESS", ok: () => G.score.B <= 14 },
+    { t: "THROW FOR 150 YARDS", ok: (s) => s.passYds >= 150 },
+    { t: "FORCE A TURNOVER", ok: (s) => s.defInt + s.ff >= 1 },
+    { t: "SCORE 21 POINTS", ok: () => G.score.A >= 21 },
+    { t: "RUN ONE IN", ok: (s) => s.rushTd >= 1 },
+    { t: "GET 2 SACKS", ok: (s) => s.sacks >= 2 },
+  ];
+  const gameNo = (z) => z.results.length + (z.phase === "playoffs" && z.playoffs ? 1 + z.playoffs.round : 0);
+  const weekGoal = (z) => WEEK_GOALS[(seedHash(z.team + (z.year || 1)) + gameNo(z) * 3) % WEEK_GOALS.length];
+
+  // ---------------------------------------------------------------- roster math
+  // Someone new takes the weakest man's place; the best of the group starts.
+  function applyAdd(r2, a) {
+    const slot = slotOf(a), list = ["QB", "RB", "WR", "TE"].includes(slot) ? r2.offense : r2.defense;
+    const at = []; (list || []).forEach((p, i) => { if (slotOf(p) === slot) at.push(i); });
+    if (!at.length) return;
+    let w = at[0]; for (const i of at) if (ovrOf(list[i]) < ovrOf(list[w])) w = i;
+    list[w] = Object.assign({}, a, { pos: list[w].pos, role: list[w].role, ovr: ovrOf(a), added: true });
+    if (["RB", "WR", "LB"].includes(slot)) {
+      const g2 = at.map((i) => list[i]).sort((x, y) => ovrOf(y) - ovrOf(x));
+      at.forEach((i, k) => { list[i] = g2[k]; });
+    }
+  }
+  // the man who steps in when a player leaves
+  function understudy(p) {
+    const h = seedHash(p.name + "sub"), c = Object.assign({}, p, { added: true, stats: {} });
+    c.name = NAME_FIRST[h % NAME_FIRST.length] + " " + NAME_LAST[(h >>> 5) % NAME_LAST.length];
+    delete c.fromTeam;
+    for (const f of ["spd", "hands", "agi", "acc", "arm", "tkl", "str", "jump"]) if (c[f] != null) c[f] = Math.max(Math.min(c[f], 45), c[f] - 8);
+    c.ovr = Math.max(58, ovrOf(p) - 14);
+    return c;
+  }
+  // everyone who changed teams, applied to either side of the move
+  function applyMoves(r2, abbr, f) {
+    const z = G.szn, mine = z.team === abbr, own = f && f.team === z.team;
+    const adds = ((own && f.adds) || []).concat(z.signed || []);
+    const gone = new Set(mine ? ((own && f.gone) || []) : adds.filter((a) => a.fromTeam === abbr).map((a) => a.name));
+    if (gone.size) for (const list of [r2.offense, r2.defense || []]) list.forEach((p, i) => { if (gone.has(p.name)) list[i] = understudy(p); });
+    if (mine) adds.forEach((a) => applyAdd(r2, a));
+  }
+  const teamMoved = (abbr, f) => {
+    const z = G.szn, own = f && f.team === z.team;
+    if (z.team === abbr) return true;
+    return (z.signed || []).some((a) => a.fromTeam === abbr) || (own && (f.adds || []).some((a) => a.fromTeam === abbr));
+  };
+  function starters() {
+    const r2 = roster(G.szn.team), out = [];
+    for (const [pos, n] of Object.entries(STARTERS_AT))
+      r2.offense.concat(r2.defense || []).filter((p) => slotOf(p) === pos).slice(0, n).forEach((p) => out.push(p));
+    return out;
+  }
+  const weakestAt = (list, pos) => list.filter((p) => slotOf(p) === pos).sort((a, b) => ovrOf(a) - ovrOf(b))[0] || null;
+
+  // ---------------------------------------------------------------- after a game
+  const EVENTS = [
+    { id: "touches", who: ["WR", "TE"], t: "{P} wants the ball more.", a: ["PROMISE MORE TARGETS", { mood: 15, team: -2 }], b: ["SPREAD IT AROUND", { mood: -10, team: 3 }] },
+    { id: "hatchery", who: 1, t: "The local egg hatchery would love a visit from {P}.", a: ["SEND THEM OVER", { fans: 6, energy: -10 }], b: ["REST UP INSTEAD", { energy: 10, fans: -2 }] },
+    { id: "advert", who: 1, t: "TAR-AID wants {P} in a commercial.", a: ["LIGHTS, CAMERA", { bones: 4, energy: -10 }], b: ["STAY FOCUSED", { train: 1 }] },
+    { id: "practice", t: "Your coaches want a second practice this week.", a: ["RUN IT TWICE", { train: 2, legs: -5 }], b: ["GIVE THEM A LIGHT DAY", { legs: 6 }] },
+    { id: "roast", t: "The team is hungry. Buy everyone a mammoth roast?", a: ["ROAST FOR ALL", { bones: -3, team: 8 }], b: ["PACK YOUR OWN LUNCH", { team: -3 }] },
+    { id: "autographs", t: "A line of fans is wrapped around the stadium.", a: ["EVERYONE SIGNS", { fans: 6, legs: -4 }], b: ["STRAIGHT TO MEETINGS", { fans: -3, train: 1 }] },
+    { id: "tickets", t: "Time to set ticket prices.", a: ["RAISE THEM", { bones: 5, fans: -6 }], b: ["HALF-PRICE NIGHT", { bones: -2, fans: 8 }] },
+    { id: "reporter", t: "A reporter says your team just gets lucky.", a: ["ROAR BACK", { team: 5, fans: -4 }], b: ["STAY HUMBLE", { fans: 4, team: -2 }] },
+    { id: "film", who: 1, t: "{P} asks you to stay late and watch film.", a: ["GRAB THE POPCORN", { mood: 15, energy: -6 }], b: ["SEND AN ASSISTANT", { mood: -5 }] },
+    { id: "balls", t: "The mascot ate every practice ball.", a: ["BUY NEW ONES", { bones: -2 }], b: ["PRACTICE WITH ROCKS", { legs: -5, train: 1 }] },
+    { id: "prank", t: "The rookies painted your office pink.", a: ["LAUGH IT OFF", { team: 5 }], b: ["EXTRA LAPS", { train: 2, team: -5 }] },
+    { id: "travel", t: "The next road trip is a long one.", a: ["RIDE IN STYLE", { bones: -3, legs: 8 }], b: ["EVERYBODY WALKS", { legs: -4 }] },
+    { id: "captain", who: 1, t: "The locker room needs a captain. {P} is interested.", a: ["HAND OVER THE ARMBAND", { mood: 18 }], b: ["LET THE TEAM VOTE", { team: 4 }] },
+    { id: "snacks", t: "The snack stand wants to sell drumsticks bigger than your QB.", a: ["SELL THEM", { bones: 4, team: -4 }], b: ["KEEP IT HEALTHY", { legs: 4 }] },
+  ];
+  const FX_WORD = { bones: "BONES", fans: "FANS", team: "TEAM MOOD", train: "TRAINING", legs: "TEAM ENERGY", mood: "MOOD", energy: "ENERGY" };
+  function fxText(fx, who) {
+    return Object.entries(fx).map(([k, v]) => ({ t: (v > 0 ? "+" : "") + v + " " + (who && (k === "mood" || k === "energy") ? lastName(who).toUpperCase() + " " : "") + FX_WORD[k], good: v > 0 }));
+  }
+  const setMood = (z, n, d) => { z.mood[n] = Math.round(clamp(moodOf(z, n) + d, 0, 100)); };
+  const setEnergy = (z, n, d) => { z.condition[n] = Math.round(clamp(energyOf(z, n) + d, 55, 100)); };
+  function applyFx(z, fx, who) {
+    if (fx.bones) z.bones = Math.max(0, z.bones + fx.bones);
+    if (fx.fans) z.fans = clamp(z.fans + fx.fans, 0, 100);
+    if (fx.train) z.trainPts = (z.trainPts || 0) + fx.train;
+    if (fx.team || fx.legs) for (const p of starters()) { if (fx.team) setMood(z, p.name, fx.team); if (fx.legs) setEnergy(z, p.name, fx.legs); }
+    if (who && fx.mood) setMood(z, who, fx.mood);
+    if (who && fx.energy) setEnergy(z, who, fx.energy);
+  }
+  // Runs before the week turns over, so the goal it grades is the one shown.
+  function depthAfterGame(won, tied, home) {
+    const z = depth(G.szn), lines = Object.values(G.gameStats || {}).filter((s) => s.side === "A");
+    const sum = {}; for (const k of ["passTd", "passYds", "passInt", "rushYds", "rushTd", "defInt", "ff", "sacks"]) sum[k] = lines.reduce((n, s) => n + (s[k] || 0), 0);
+    const pay = [];
+    const add = (t, n) => { pay.push([t, n]); z.bones += n; };
+    add(won ? "WIN" : tied ? "TIE" : "GAME PLAYED", won ? 4 : tied ? 3 : 2);
+    if (home && z.fac.stadium > 1) add("HOME CROWD", z.fac.stadium - 1);
+    if (z.fans >= 70) add("PACKED STANDS", 1);
+    const goal = weekGoal(z), met = goal.ok(sum);
+    if (met) add("GOAL MET", GOAL_PAY);
+    const gym = (won ? [0, 1, 1, 2, 2] : [0, 0, 1, 1, 2])[z.fac.gym - 1] || 0;
+    z.trainPts = (z.trainPts || 0) + gym;
+    const f0 = z.fans, margin = G.score.A - G.score.B;
+    z.fans = clamp(z.fans + (won ? (margin >= 14 ? 7 : 5) : tied ? 0 : margin <= -14 ? -6 : -4), 0, 100);
+    // moods: the result, his own day, and a slow drift back to normal
+    const by = {}; lines.forEach((s) => { by[s.name] = s; });
+    const moved = [];
+    for (const p of starters()) {
+      const m = moodOf(z, p.name), s = by[p.name];
+      let d = (won ? 3 : tied ? 0 : -4) + (55 - m) * 0.08, why = "";
+      const big = s ? s.passYds * 0.4 + s.passTd * 25 - s.passInt * 20 + s.rushYds * 0.8 + s.rushTd * 20 + s.recYds * 0.8 + s.recTd * 20 + s.rec * 3 + s.tkl * 5 + s.sacks * 20 + s.defInt * 30 + s.ff * 20 : 0;
+      if (big >= 90) { d += 10; why = "BIG GAME"; }
+      else if (["WR", "TE"].includes(slotOf(p)) && !(s && s.rec)) { d -= 5; why = "NO CATCHES"; }
+      setMood(z, p.name, d);
+      if (why) moved.push([lastName(p.name).toUpperCase(), why, d > 0]);
+    }
+    let pool = EVENTS.filter((e) => !z.seen.includes(e.id));
+    if (!pool.length) { z.seen = []; pool = EVENTS; }
+    const ev = pool[(Math.random() * pool.length) | 0];
+    z.seen.push(ev.id); if (z.seen.length > 9) z.seen.shift();
+    const men = starters().filter((p) => Array.isArray(ev.who) ? ev.who.includes(slotOf(p)) : true);
+    z.report = { won, tied, my: G.score.A, them: G.score.B, opp: G.opp, pay, goal: goal.t, met, f0, f1: z.fans, moved: moved.slice(0, 4),
+      ev: ev.id, who: ev.who && men.length ? men[(Math.random() * men.length) | 0].name : null, done: false };
+    z.market = null;
+  }
+  function depthSeasonDone() {
+    const z = depth(G.szn);
+    if (z.phase !== "done" || z.ownerPaid != null) return;
+    z.ownerPaid = OWNER[z.owner].ok(z) ? OWNER[z.owner].pay : 0;
+    z.bones += z.ownerPaid; if (z.champion === z.team) z.bones += 15;
+    if (z.report) z.report.done = true;
+  }
+  const goHub = () => { G.state = G.szn && G.szn.report && !G.szn.report.done && G.szn.phase !== "done" ? "week" : "hub"; };
+
+  // ---- one list of buttons per screen: it draws them, taps them, and keys 1-9
+  function depthBtns() {
+    const z = depth(G.szn), S = G.state; if (!z) return [];
+    if (S === "week") {
+      const r = z.report, ev = EVENTS.find((e) => e.id === (r && r.ev)); if (!ev) return [{ x: 480, y: 440, w: 440, h: 40, label: "CONTINUE", hot: true, act: () => { G.state = "hub"; } }];
+      return [ev.a, ev.b].map(([label, fx], i) => ({ x: 508, y: 244 + i * 118, w: 396, h: 44, label: (i + 1) + ". " + label, fx, size: 9, off: (fx.bones || 0) < 0 && z.bones < -fx.bones,
+        act: () => { applyFx(z, fx, r.who); r.done = true; saveSeason(); sfx.firstdown(); G.state = "hub"; } }));
+    }
+    if (S === "squad") {
+      const p = (G.sqRows || [])[G.sqSel || 0]; if (!p) return [];
+      return [
+        { x: 520, y: 458, w: 192, h: 38, label: "PEP TALK · " + PEP_COST, size: 9, off: z.bones < PEP_COST || moodOf(z, p.name) >= 100, act: () => { z.bones -= PEP_COST; setMood(z, p.name, 15); openSquad(true); } },
+        { x: 728, y: 458, w: 192, h: 38, label: "SPA DAY · " + SPA_COST, size: 9, off: z.bones < SPA_COST || energyOf(z, p.name) >= 100, act: () => { z.bones -= SPA_COST; setEnergy(z, p.name, 25); openSquad(true); } }];
+    }
+    if (S === "office") {
+      const m = z.market || { men: [] }, out = [];
+      m.men.forEach((o, i) => out.push({ x: 366, y: 122 + i * 92, w: 100, h: 34, label: o.sold ? "SIGNED" : o.price + " BONES", size: 8, off: o.sold || z.bones < o.price, act: () => signMan(o) }));
+      Object.keys(FAC).forEach((k, i) => { const l = z.fac[k]; out.push({ x: 818, y: 118 + i * 74, w: 100, h: 34, label: l >= FAC_MAX ? "MAX" : FAC_COST[l - 1] + " BONES", size: 8, off: l >= FAC_MAX || z.bones < FAC_COST[l - 1],
+        act: () => { z.bones -= FAC_COST[l - 1]; z.fac[k]++; saveSeason(); sfx.firstdown(); } }); });
+      if (m.coach) out.push({ x: 818, y: 392, w: 100, h: 34, label: m.coach.sold ? "HIRED" : m.coach.price + " BONES", size: 8, off: m.coach.sold || z.bones < m.coach.price,
+        act: () => { z.bones -= m.coach.price; z.staff[m.coach.slot] = m.coach.c; m.coach.sold = true; saveSeason(); sfx.firstdown(); } });
+      return out;
+    }
+    if (S === "offseason" && G.off && G.off.step === -1) {
+      return G.off.deals.map((d, i) => ({ x: 110 + i * 270, y: 370, w: 210, h: 36, size: 9, label: d.keep ? "STAYING" : "KEEP · " + d.price + " BONES", hot: d.keep, off: !d.keep && z.bones < d.price,
+        act: () => { d.keep = !d.keep; z.bones += d.keep ? -d.price : d.price; sfx.juke(); } }))
+        .concat([{ x: W / 2 - 150, y: 446, w: 300, h: 40, label: "ON TO THE DRAFT", hot: true, key: "enter", act: () => { G.off.step = 0; } }]);
+    }
+    return [];
+  }
+  function depthPress(b) { if (!b) return; if (b.off) { sfx.tackle(); return; } b.act(); }
+  function depthTap() {
+    const b = depthBtns().find((c) => mouse.x >= c.x && mouse.x <= c.x + c.w && mouse.y >= c.y && mouse.y <= c.y + c.h + 4);
+    if (b) { depthPress(b); return true; }
+    if (G.state === "squad") { const i = squadAt(mouse.x, mouse.y); if (i >= 0) { G.sqSel = i; return true; } }
+    return false;
+  }
+  function depthKey(k) {
+    const n = parseInt(k, 10), bs = depthBtns();
+    if (n >= 1 && n <= bs.length) { depthPress(bs[n - 1]); return; }
+    if (k === "enter" || k === " ") { const b = bs.find((c) => c.key === "enter"); if (b) { depthPress(b); return; } }
+    if (G.state === "squad") {
+      const mv = { arrowup: -1, w: -1, arrowdown: 1, s: 1, arrowleft: -9, a: -9, arrowright: 9, d: 9 }[k], len = (G.sqRows || []).length;
+      if (mv && len) { G.sqSel = clamp((G.sqSel || 0) + mv, 0, len - 1); return; }
+    }
+    if ((G.state === "squad" || G.state === "office") && (k === "escape" || k === "enter")) G.state = "hub";
+  }
+  function drawDepthBtns() {
+    for (const b of depthBtns()) { cx.save(); if (b.off) cx.globalAlpha = 0.45; uiButton(b.x, b.y, b.w, b.h, b); cx.restore(); }
+  }
+  function drawPurse(z) {
+    chunk(W - 166, 11, 150, 38, UI.ink); chunk(W - 163, 14, 144, 32, UI.gold);
+    cx.textAlign = "center"; cx.fillStyle = "#2a1a02"; fitText(z.bones + " BONES", W - 91, 35, 130, 11, 8);
+  }
+
+  // ---------------------------------------------------------------- the week
+  function drawWeek() {
+    const z = depth(G.szn), r = z.report; if (!r) { G.state = "hub"; return; }
+    uiPage((r.won ? "WIN " : r.tied ? "TIE " : "LOSS ") + r.my + "-" + r.them + "  ·  " + TEAMS[r.opp][0].toUpperCase(), "PICK ONE  ·  1 OR 2, OR TAP", z.team);
+    drawPurse(z);
+    panel(40, 92, 430, 400, "THIS WEEK'S BONES");
+    let y = 132; cx.font = PF(9);
+    let tot = 0;
+    for (const [t, n] of r.pay) { cx.textAlign = "left"; cx.fillStyle = UI.chalk; cx.fillText(t, 60, y); cx.textAlign = "right"; cx.fillStyle = UI.gold; cx.fillText("+" + n, 448, y); y += 22; tot += n; }
+    cx.fillStyle = UI.edge; cx.fillRect(60, y - 12, 388, 2);
+    cx.textAlign = "left"; cx.fillStyle = UI.sage; cx.fillText("TOTAL", 60, y + 8); cx.textAlign = "right"; cx.fillStyle = UI.gold; cx.fillText("+" + tot, 448, y + 8);
+    y = 272; cx.textAlign = "left"; cx.font = PF(8); cx.fillStyle = r.met ? "#69be28" : "#ff7a6b";
+    fitText((r.met ? "GOAL MET: " : "GOAL MISSED: ") + r.goal, 60, y, 390, 8, 7);
+    cx.fillStyle = UI.sage; cx.fillText("FANS", 60, y + 32); uiBar(120, y + 23, 200, 10, r.f1 / 100, UI.gold);
+    cx.textAlign = "right"; cx.fillStyle = r.f1 >= r.f0 ? "#69be28" : "#ff7a6b"; cx.fillText((r.f1 >= r.f0 ? "+" : "") + (r.f1 - r.f0) + "   " + r.f1 + "%", 448, y + 32);
+    cx.textAlign = "left"; cx.fillStyle = UI.gold; if (r.moved.length) cx.fillText("LOCKER ROOM", 60, y + 70);
+    r.moved.forEach(([n, why, up], i) => {
+      cx.textAlign = "left"; cx.fillStyle = UI.chalk; fitText(n, 60, y + 94 + i * 22, 200, 8, 7);
+      cx.textAlign = "right"; cx.fillStyle = up ? "#69be28" : "#ff7a6b"; cx.fillText(why, 448, y + 94 + i * 22);
+    });
+    const ev = EVENTS.find((e) => e.id === r.ev);
+    panel(490, 92, 432, 400, "YOUR CALL");
+    if (ev) {
+      cx.textAlign = "left"; cx.font = PF(10); cx.fillStyle = UI.chalk;
+      wrapLines(ev.t.replace("{P}", r.who || "Someone"), 396, 4).forEach((l, i) => cx.fillText(l, 508, 142 + i * 20));
+    }
+    drawDepthBtns();
+    for (const b of depthBtns()) if (b.fx) {
+      const bits = fxText(b.fx, r.who); cx.font = PF(8); cx.textAlign = "left";
+      bits.forEach((f, i) => { cx.fillStyle = f.good ? "#8fe05a" : "#ff9a8b"; fitText(f.t, 516, b.y + 68 + i * 17, 380, 8, 7); });
+      if (b.off) { cx.textAlign = "right"; cx.fillStyle = UI.sage; cx.fillText("CAN'T AFFORD IT", 902, b.y + 68); }
+    }
+  }
+
+  // ---------------------------------------------------------------- the squad
+  function openSquad(keep) { depth(G.szn); G.sqRows = starters(); if (!keep) G.sqSel = 0; else { saveSeason(); sfx.firstdown(); } G.state = "squad"; }
+  const squadAt = (x, y) => { const c = x >= 40 && x <= 470 ? 0 : x >= 490 && x <= 920 ? 1 : -1, r = Math.floor((y - 84) / 38); const i = c * 9 + r; return c >= 0 && r >= 0 && r < 9 && i < (G.sqRows || []).length ? i : -1; };
+  function drawSquad() {
+    const z = depth(G.szn), rows = G.sqRows || [], sel = G.sqSel || 0;
+    uiPage("THE SQUAD", "FIRED UP = +2 TO SKILLS  ·  GRUMPY = -2  ·  LOW ENERGY = SLOWER LEGS", z.team);
+    drawPurse(z);
+    rows.forEach((p, i) => {
+      const x = i < 9 ? 40 : 490, y = 84 + (i % 9) * 38, on = i === sel, m = moodOf(z, p.name), e = energyOf(z, p.name);
+      chunk(x - 2, y - 2, 434, 36, on ? UI.gold : UI.ink); chunk(x, y, 430, 32, on ? UI.hi : UI.panel);
+      cx.textAlign = "left"; cx.font = PF(8); cx.fillStyle = "#69be28"; cx.fillText(slotOf(p), x + 10, y + 20);
+      cx.fillStyle = UI.chalk; fitText(lastName(p.name).toUpperCase(), x + 40, y + 20, 138, 8, 7);
+      cx.fillStyle = UI.gold; cx.font = PF(9); cx.fillText(String(ovrOf(p)), x + 188, y + 21);
+      cx.font = PF(7); cx.fillStyle = moodCol(m); cx.fillText(moodWord(m), x + 222, y + 20);
+      uiBar(x + 308, y + 12, 108, 9, (e - 40) / 60, e >= 85 ? "#69be28" : e >= 70 ? UI.gold : "#ff7a6b");
+    });
+    const p = rows[sel]; if (!p) return;
+    panel(40, 440, 880, 64);
+    cx.textAlign = "left"; cx.fillStyle = UI.gold; fitText(p.name.toUpperCase() + "  ·  " + ovrOf(p), 58, 464, 440, 10, 8);
+    cx.font = PF(8); cx.fillStyle = UI.sage; fitText("MOOD " + moodOf(z, p.name) + "  ·  ENERGY " + energyOf(z, p.name) + (p.fromTeam ? "  ·  FROM " + p.fromTeam : ""), 58, 488, 440, 8, 7);
+    drawDepthBtns();
+  }
+
+  // ---------------------------------------------------------------- front office
+  function genMarket(z) {
+    const f = loadFranchise(), taken = new Set((z.signed || []).concat((f && f.team === z.team && f.adds) || []).map((p) => p.name));
+    const mine = starters(), men = [];
+    const fits = (p) => { const w = weakestAt(mine, slotOf(p)); return w && ovrOf(p) >= ovrOf(w) + 2 ? w : null; };
+    const add = (p, price, from) => { taken.add(p.name); men.push({ p: Object.assign({}, p, from ? { fromTeam: from } : {}, { stats: {}, ovr: ovrOf(p) }), price, out: fits(p).name, outOvr: ovrOf(fits(p)) }); };
+    for (const [lo, hi] of [[5, 12], [12, 24], [24, 99], [5, 99]]) for (let t = 0; t < 400 && men.length < 3; t++) {
+      const ab = ABBRS[(Math.random() * 32) | 0]; if (ab === z.team) continue;
+      const r = rosterBase(ab), all = r.offense.concat(r.defense || []), p = all[(Math.random() * all.length) | 0], c = priceOf(p);
+      if (c < lo || c > hi || taken.has(p.name) || !fits(p) || (slotOf(p) === "QB" && Math.random() < 0.7)) continue;
+      add(p, c, ab); break;
+    }
+    for (let t = 0; t < 60; t++) { const p = genRookie(0); p.ovr = playerOvr(p); if (!fits(p) || taken.has(p.name)) continue; add(p, Math.max(4, Math.round(priceOf(p) * 0.7)), null); break; }
+    men.sort((a, b) => a.price - b.price);
+    let coach = null;
+    const slots = ["hc", "oc", "dc"].filter((s) => z.staff[s].stars < 5);
+    if (slots.length) {
+      const slot = slots[(Math.random() * slots.length) | 0], c = mkCoach(slot.toUpperCase());
+      c.stars = Math.min(5, z.staff[slot].stars + 1 + (Math.random() < 0.3 ? 1 : 0));
+      coach = { slot, c, price: COACH_COST[c.stars] };
+    }
+    return { men, coach };
+  }
+  function openOffice() { const z = depth(G.szn); if (!z.market) { z.market = genMarket(z); saveSeason(); } G.state = "office"; }
+  function signMan(o) {
+    const z = G.szn;
+    z.bones -= o.price; o.sold = true; z.signed.push(o.p);
+    z.mood[o.p.name] = 70; z.condition[o.p.name] = 100;
+    // his arrival changes who the next man would replace
+    const mine = starters();
+    for (const q of z.market.men) if (!q.sold) { const w = weakestAt(mine, slotOf(q.p)); if (w) { q.out = w.name; q.outOvr = ovrOf(w); } }
+    saveSeason(); sfx.td();
+  }
+  function drawOffice() {
+    const z = depth(G.szn), m = z.market || { men: [] };
+    uiPage("FRONT OFFICE", "A NEW MARKET EVERY WEEK  ·  TEAM OVERALL " + teamOvr(z.team), z.team);
+    drawPurse(z);
+    panel(40, 84, 440, 406, "ON THE MARKET");
+    m.men.forEach((o, i) => {
+      const y = 112 + i * 92, p = o.p;
+      cx.fillStyle = UI.lo; cx.fillRect(48, y, 424, 84);
+      const c = p.fromTeam ? TEAMS[p.fromTeam] : TEAMS[z.team];
+      cx.fillStyle = c[1]; cx.fillRect(52, y + 4, 74, 76); cx.fillStyle = c[2]; cx.fillRect(52, y + 76, 74, 4);
+      uiDino(POS_SPECIES[p.pos] || "deinony", p.fromTeam || z.team, 89, y + 74, 64, p.pos === "QB" ? { look: qbLook(p.fromTeam || "ROOK") } : {});
+      cx.textAlign = "left"; cx.fillStyle = UI.gold; fitText(lastName(p.name).toUpperCase(), 136, y + 22, 220, 10, 7);
+      cx.font = PF(8); cx.fillStyle = UI.chalk; cx.fillText(slotOf(p) + "  ·  " + ovrOf(p) + "  ·  " + (p.fromTeam || "ROOKIE"), 136, y + 42);
+      cx.fillStyle = UI.sage; fitText(o.sold ? "WELCOME TO THE HERD" : "OVER " + lastName(o.out).toUpperCase() + " (" + o.outOvr + ")", 136, y + 64, 330, 8, 7);
+    });
+    panel(496, 84, 430, 254, "FACILITIES");
+    Object.entries(FAC).forEach(([k, d], i) => {
+      const y = 112 + i * 74, l = z.fac[k];
+      cx.fillStyle = UI.lo; cx.fillRect(504, y, 414 + 2, 66);
+      cx.textAlign = "left"; cx.fillStyle = UI.chalk; fitText(d.name, 514, y + 20, 290, 9, 7);
+      for (let j = 0; j < FAC_MAX; j++) { cx.fillStyle = j < l ? UI.gold : UI.edge; cx.fillRect(514 + j * 22, y + 28, 18, 6); }
+      cx.font = PF(7); cx.fillStyle = UI.sage; fitText(l >= FAC_MAX ? "BEST IN THE LEAGUE" : "NEXT: " + d.desc[l - 1], 514, y + 53, 296, 7, 6);
+    });
+    panel(496, 356, 430, 134, "COACH LOOKING FOR WORK");
+    if (m.coach) {
+      const c = m.coach;
+      cx.textAlign = "left"; cx.fillStyle = UI.chalk; fitText(c.slot.toUpperCase() + "  " + c.c.name.toUpperCase(), 514, 408, 290, 9, 7);
+      for (let j = 0; j < c.c.stars; j++) uiIcon("star", 514 + j * 18, 418, 14);
+      cx.font = PF(7); cx.fillStyle = UI.sage;
+      fitText(c.sold ? "ON THE JOB" : "REPLACES " + z.staff[c.slot].name.toUpperCase() + " (" + z.staff[c.slot].stars + " STAR)", 514, 456, 396, 7, 6);
+      fitText({ hc: "HC: EVERYONE RUNS A LITTLE FASTER", oc: "OC: BETTER HANDS AND ACCURACY", dc: "DC: BETTER TACKLING AND PURSUIT" }[c.slot], 514, 474, 396, 7, 6);
+    } else { cx.textAlign = "left"; cx.font = PF(8); cx.fillStyle = UI.sage; cx.fillText("YOUR STAFF IS THE BEST THERE IS", 514, 420); }
+    drawDepthBtns();
+  }
+  const POS_SPECIES = { QB: "troodon", RB: "carno", WR: "veloci", TE: "deino", LB: "spino", CB: "deinony", DB: "deinony", S: "quetz", DL: "stego", DE: "allo" };
+
+  // the strip on the hub: what you have, and what you are playing for
+  function drawHubStrip(z, y) {
+    panel(40, y, 880, 28);
+    cx.textAlign = "left"; cx.font = PF(8);
+    cx.fillStyle = UI.gold; cx.fillText(z.bones + " BONES", 56, y + 18);
+    cx.fillStyle = UI.sage; cx.fillText("FANS " + z.fans + "%", 160, y + 18);
+    cx.fillStyle = UI.chalk; fitText("GOAL: " + weekGoal(z).t + " (+" + GOAL_PAY + ")", 262, y + 18, 320, 8, 7);
+    const o = OWNER[z.owner];
+    cx.textAlign = "right"; cx.fillStyle = UI.sage; fitText("OWNER WANTS: " + o.t + " (+" + o.pay + ")", 904, y + 18, 310, 8, 7);
+  }
+
+  // ---------------------------------------------------------------- contracts
+  function contractsUp() {
+    const f = loadFranchise(), yr = f && f.team === G.szn.team ? f.year || 1 : 1;
+    const men = starters().sort((a, b) => ovrOf(b) - ovrOf(a));
+    const due = men.filter((p) => seedHash(p.name + "deal") % 3 === yr % 3).slice(0, 3);
+    return due.map((p) => ({ p, price: Math.round(priceOf(p) * 0.5) + 1, keep: false }));
+  }
+  function drawContracts() {
+    const o = G.off, z = depth(G.szn);
+    uiPage("CONTRACTS", "KEEP THE ONES YOU CAN'T REPLACE. THE REST LEAVE.", z.team);
+    drawPurse(z);
+    cx.textAlign = "center"; cx.font = PF(12); uiShout("THESE DEALS ARE UP", W / 2, 116, UI.chalk, 2);
+    o.deals.forEach((d, i) => {
+      const x0 = 90 + i * 270, p = d.p, m = moodOf(z, p.name);
+      panel(x0, 150, 250, 270);
+      cx.fillStyle = TEAMS[z.team][1]; cx.fillRect(x0 + 4, 154, 242, 118); cx.fillStyle = TEAMS[z.team][2]; cx.fillRect(x0 + 4, 268, 242, 4);
+      uiDino(POS_SPECIES[p.pos] || "deinony", z.team, x0 + 125, 264, 104, slotOf(p) === "QB" ? { look: qbLook(qbHome(p, z.team)) } : {});
+      cx.textAlign = "center"; cx.fillStyle = UI.gold; fitText(lastName(p.name).toUpperCase(), x0 + 125, 298, 230, 11, 8);
+      cx.font = PF(9); cx.fillStyle = UI.chalk; cx.fillText(slotOf(p) + "  ·  " + ovrOf(p) + " OVERALL", x0 + 125, 322);
+      cx.font = PF(8); cx.fillStyle = moodCol(m); cx.fillText(moodWord(m), x0 + 125, 346);
+    });
+    drawDepthBtns();
+  }
+
   // ============================================== 2.0 · STANDINGS
   // WHAT WAS WEAK: eight columns of 7px monospace, no colour, and the only
   // hint of where YOU stood was a yellow row. Each division is a panel now:
   // rank, team colour, name, record and a games-back column, the leader
   // marked, your team framed, and a playoff-line footer for your conference.
   function drawStandings() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
     const z = G.szn, my = z.team;
-    cx.textAlign = "center"; cx.font = PF(14); cx.fillStyle = "#ffd23f";
-    cx.fillText("STANDINGS", W / 2, 40);
+    uiPage("STANDINGS", "ENTER / ESC = BACK TO THE HUB", my);
     const pw = 210, ph = 178, gapx = 15;
     let col = 0;
     for (const [div, teams] of Object.entries(DIVISIONS)) {
-      const x = 40 + (col % 4) * (pw + gapx), y = 60 + ((col / 4) | 0) * (ph + 14);
+      const x = 40 + (col % 4) * (pw + gapx), y = 84 + ((col / 4) | 0) * (ph + 14);
       panel(x, y, pw, ph, div);
       const sorted = teams.slice().sort((a, b) => (recPts(z.records[b]) - recPts(z.records[a])) || (z.records[a].l - z.records[b].l));
       const lead = recPts(z.records[sorted[0]]);
       sorted.forEach((tm, i) => {
-        const ry = y + 30 + i * 34;
-        if (tm === my) { cx.fillStyle = "#14402a"; cx.fillRect(x + 4, ry - 4, pw - 8, 30); cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(x + 4, ry - 4, pw - 8, 30); }
+        const ry = y + 30 + i * 36;
+        if (tm === my) { cx.fillStyle = UI.hi; cx.fillRect(x + 4, ry - 4, pw - 8, 30); cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(x + 4, ry - 4, pw - 8, 30); }
         cx.fillStyle = TEAMS[tm][1]; cx.fillRect(x + 12, ry, 10, 22);
         cx.fillStyle = TEAMS[tm][2]; cx.fillRect(x + 12, ry + 18, 10, 4);
         cx.textAlign = "left"; cx.font = PF(7); cx.fillStyle = "#9db0a4";
@@ -13915,7 +14853,7 @@
         cx.fillText(recStr(z.records[tm]), x + pw - 12, ry + 15);
         const gb = lead - recPts(z.records[tm]);
         cx.font = PF(7); cx.fillStyle = "#9db0a4";
-        cx.fillText(i === 0 ? "▲" : gb ? gb + " GB" : "TIED", x + pw - 12, ry + 27);
+        cx.fillText(i === 0 ? "LEADER" : gb ? gb + " GB" : "TIED", x + pw - 12, ry + 27);
       });
       col++;
     }
@@ -13928,20 +14866,17 @@
     cx.fillText(z.phase === "regular"
       ? (seed <= 7 ? "IN THE PLAYOFF PICTURE  ·  " + conf + " #" + seed + " OF 16  ·  TOP 7 GO" : "OUTSIDE THE PLAYOFF LINE  ·  " + conf + " #" + seed + " OF 16  ·  TOP 7 GO")
       : "PLAYOFFS  ·  " + conf + " #" + seed + " SEED", W / 2, H - 42);
-    cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText("ENTER / ESC = BACK TO THE HUB", W / 2, H - 20);
   }
   function drawSznStats() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center"; cx.font = PF(14); cx.fillStyle = "#ffd23f";
-    cx.fillText(TEAMS[G.szn.team][0].toUpperCase() + " SEASON STATS", W / 2, 46);
+    uiPage("SEASON STATS", "ENTER = BACK", G.szn.team);
     const rows = Object.values(G.szn.seasonStats || {})
       .map((s) => ({ s, v: s.passYds + s.rushYds + s.recYds + s.tkl * 4 + s.sacks * 10 }))
       .sort((a, b) => b.v - a.v).slice(0, 14);
+    if (rows.length) { panel(28, 84, 440, 414); panel(492, 84, 440, 414); }
     cx.font = PF(8); cx.textAlign = "left";
     rows.forEach((r2, i) => {
       const s = r2.s;
-      const x = i < 7 ? 80 : W / 2 + 40, y = 90 + (i % 7) * 56;
+      const x = i < 7 ? 48 : 512, y = 110 + (i % 7) * 56;
       cx.fillStyle = "#ffd23f";
       // TEXT BOX: the same 400px column the stat line below it uses.
       fitText((s.pos + "    ").slice(0, 4) + lastName(s.name) + "  (" + s.games + " gm)", x, y, 400, 8, 7);
@@ -13964,9 +14899,12 @@
       const sl = wrapLines(parts.join(" · ") || "—", 400, 2);
       for (let li = 0; li < sl.length; li++) cx.fillText(sl[li], x, y + 16 + li * 12);
     });
-    if (!rows.length) { cx.textAlign = "center"; cx.fillStyle = "#9db0a4"; cx.fillText("Play a game first!", W / 2, 200); }
-    cx.textAlign = "center"; cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText("ENTER = BACK", W / 2, H - 26);
+    if (!rows.length) {
+      panel(W / 2 - 240, 130, 480, 300);
+      uiDino(starSpecies(G.szn.team), G.szn.team, W / 2, 330, 160);
+      cx.textAlign = "center"; cx.font = PF(12); cx.fillStyle = UI.gold; cx.fillText("NO STATS YET", W / 2, 374);
+      cx.font = PF(9); cx.fillStyle = UI.sage; cx.fillText("Play a game first!", W / 2, 400);
+    }
   }
 
   // ============================================== 2.0 · PICK YOUR TEAM
@@ -13978,110 +14916,46 @@
   // the tile shows both team colours with text that is legible on any of
   // them, and two side panels sell the pick: the mascot with the team's OVR
   // on the left, the stars (or, on step two, the matchup) on the right.
-  function drawSelect() {
-    cx.fillStyle = "#0a1f14"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center";
-    cx.font = PF(20); cx.fillStyle = "#ffd23f";
-    cx.fillText((G.selStep === 0 || onlinePick()) ? "PICK YOUR TEAM" : "PICK YOUR OPPONENT", W / 2, 60);
-    cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText(onlinePick()
-      ? (Net.teamSent ? "🌐 TEAM LOCKED — WAITING FOR THE OTHER PLAYER…" : "🌐 PICK YOUR OWN TEAM · ARROWS / CLICK · ENTER TO CONFIRM")
-      : "ARROWS / CLICK · ENTER TO CONFIRM", W / 2, 88);
-    const sel = G.selStep === 0 ? G.selA : G.selB;
-    const other = G.selStep === 1 ? G.selA : -1;
-    for (let i = 0; i < 32; i++) {
-      const ab = ABBRS[i], t = TEAMS[ab];
-      const x = 188 + (i % 8) * 74, y = 150 + ((i / 8) | 0) * 56;
-      cx.fillStyle = t[1]; cx.fillRect(x, y, 66, 48);
-      cx.fillStyle = t[2]; cx.fillRect(x, y + 40, 66, 8);
-      cx.font = PF(12); cx.fillStyle = onTeam(ab);
-      cx.fillText(ab, x + 33, y + 23);
-      if (i === other) { cx.font = PF(7); cx.fillStyle = onTeam(ab); cx.fillText("YOU", x + 33, y + 36); }
-      if (i === sel) { cx.strokeStyle = "#ffd23f"; cx.lineWidth = 3; cx.strokeRect(x - 3, y - 3, 72, 54); }
-    }
-    const ab = ABBRS[sel], ros = roster(ab), t = TEAMS[ab];
-    // ---- LEFT: the team you are looking at
-    panel(24, 140, 150, 226, G.selStep === 0 ? "YOUR TEAM" : "OPPONENT");
-    cx.fillStyle = t[1]; cx.fillRect(34, 160, 130, 96);
-    cx.fillStyle = t[2]; cx.fillRect(34, 250, 130, 6);
-    drawMascot(ab, 51, 160, 96, true);
-    cx.textAlign = "center"; cx.font = PF(9); cx.fillStyle = "#f4f6f1";
-    fitText(t[0].toUpperCase(), 99, 278, 134, 9, 7);
-    cx.font = PF(7); cx.fillStyle = "#9db0a4"; fitText(divisionOf(ab), 99, 294, 134, 7, 7);
-    cx.font = PF(18); cx.fillStyle = "#ffd23f"; cx.fillText(String(ros.ovr), 99, 328);
-    cx.font = PF(7); cx.fillStyle = "#9db0a4"; cx.fillText("OVERALL", 99, 344);
-    cx.fillStyle = "#0a1f14"; cx.fillRect(34, 350, 130, 8);
-    cx.fillStyle = "#69be28"; cx.fillRect(34, 350, Math.round(130 * clamp((ros.ovr - 70) / 29, 0.05, 1)), 8);
-    // ---- RIGHT: the stars, or the matchup once both teams are on the table
-    panel(786, 140, 150, 226, G.selStep === 1 ? "THE MATCHUP" : "THE STARS");
-    if (G.selStep === 1) {
-      const me = ABBRS[G.selA], rm = roster(me);
-      drawMascot(me, 800, 160, 56, true); drawMascot(ab, 866, 160, 56, true, true);
-      cx.textAlign = "center"; cx.font = PF(8); cx.fillStyle = "#f4f6f1";
-      cx.fillText(me, 828, 232); cx.fillText(ab, 894, 232);
-      cx.font = PF(12); cx.fillStyle = "#ffd23f"; cx.fillText(String(rm.ovr), 828, 256); cx.fillText(String(ros.ovr), 894, 256);
-      cx.font = PF(7); cx.fillStyle = "#9db0a4";
-      const d = rm.ovr - ros.ovr;
-      const lines = wrapLines(d >= 4 ? "YOU ARE THE FAVOURITE" : d <= -4 ? "THEY ARE THE FAVOURITE. UNDERDOG STORY." : "EVEN MATCH. EARN IT.", 130, 3);
-      lines.forEach((l, i) => cx.fillText(l, 861, 288 + i * 12));
-    } else {
-      const qb = ros.offense.find((pl) => pl.role === "QB");
-      const rb = ros.offense.find((pl) => pl.role === "RB");
-      const wr = ros.offense.find((pl) => pl.role === "WR" || pl.role === "WR1");
-      const rows = [["QB", qb], ["RB", rb], ["WR", wr]];
-      cx.textAlign = "left";
-      rows.forEach(([pos, pl], i) => {
-        if (!pl) return;
-        const y = 172 + i * 44;
-        cx.font = PF(7); cx.fillStyle = "#9db0a4"; cx.fillText(pos, 798, y);
-        cx.font = PF(8); cx.fillStyle = "#f4f6f1"; fitText(lastName(pl.name).toUpperCase(), 798, y + 14, 128, 8, 7);
-        cx.font = PF(7); cx.fillStyle = "#ffd23f";
-        fitText(pos === "QB" ? (QB_ID[ab] ? QB_ID[ab][0] : "THE STARTER") : "OVR " + playerOvr(pl), 798, y + 27, 128, 7, 7);
-      });
-      cx.font = PF(7); cx.fillStyle = "#9db0a4"; cx.fillText("K", 798, 304);
-      cx.font = PF(8); cx.fillStyle = "#f4f6f1"; fitText(lastName(ros.kicker.name).toUpperCase(), 798, 318, 128, 8, 7);
-      cx.font = PF(7); cx.fillStyle = "#ffd23f"; cx.fillText("LEG " + ros.kicker.leg, 798, 331);
-    }
-    // ---- BOTTOM: the summary line, as before
-    cx.font = PF(11); cx.fillStyle = "#f4f6f1"; cx.textAlign = "center";
-    const qb2 = ros.offense.find((pl) => pl.role === "QB");
-    let line = t[0].toUpperCase() + "  ·  OVR " + ros.ovr;
-    if (qb2) line += "  ·  QB " + lastName(qb2.name) + (qb2.stats && qb2.stats.passing_yards ? " (" + qb2.stats.passing_yards + " YDS)" : "");
-    fitText(line, W / 2, 420, 900, 11, 8);
-    cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    const rb2 = ros.offense.find((pl) => pl.role === "RB"), wr2 = ros.offense.find((pl) => pl.role === "WR");
-    let l2 = "";
-    if (rb2) l2 += "RB " + lastName(rb2.name) + (rb2.stats && rb2.stats.rushing_yards != null ? " " + rb2.stats.rushing_yards + "yd" : "") + "   ";
-    if (wr2) l2 += "WR " + lastName(wr2.name) + (wr2.stats && wr2.stats.receiving_yards != null ? " " + wr2.stats.receiving_yards + "yd" : "");
-    fitText(l2, W / 2, 444, 900, 9, 7);
-    cx.fillText(G.selStep === 0 && G.selectFor === "exh" ? "ENTER AGAIN TO PICK THE OPPONENT" : G.selStep === 1 ? "ENTER = KICK OFF" : "ENTER = START", W / 2, 468);
-  }
   function drawPlaycall() {
-    cx.fillStyle = "rgba(5,12,8,.55)"; cx.fillRect(0, 330, W, H - 330);
+    const defense = G.state === "defcall";
+    cx.fillStyle = "rgba(5,12,8,.86)"; cx.fillRect(0, 316, W, H - 316);
+    cx.fillStyle = "rgba(255,210,63,.35)"; cx.fillRect(0, 316, W, 1);
     cx.textAlign = "center";
-    cx.font = PF(13); cx.fillStyle = "#ffd23f";
-    const label = G.state === "defcall" ? "DEFENSIVE CALL" : "CALL THE PLAY";
-    cx.fillText(label + "  ·  " + downText() + "  ·  " + (G.state === "defcall" ? "CPU ball" : "your ball"), W / 2, 350);
+    cx.font = PF(12); cx.fillStyle = "#ffd23f";
+    // down and distance live on the scoreboard, and only there
+    cx.fillText(defense ? "PICK YOUR DEFENSE" : "PICK YOUR PLAY", W / 2, 340);
     const cards = currentCards();
-    for (const r2 of cardRects(cards)) {
+    cardRects(cards).forEach((r2, i) => {
       const hov = mouse.x >= r2.x && mouse.x <= r2.x + r2.w && mouse.y >= r2.y && mouse.y <= r2.y + r2.h;
       cx.fillStyle = hov ? "#14402a" : "#0d2519";
       cx.fillRect(r2.x, r2.y, r2.w, r2.h);
-      cx.strokeStyle = hov ? "#ffd23f" : "#1d4030"; cx.lineWidth = 2;
+      cx.strokeStyle = hov ? "#ffd23f" : "#2b5a43"; cx.lineWidth = 2;
       cx.strokeRect(r2.x, r2.y, r2.w, r2.h);
-      cx.fillStyle = "#f4f6f1";
-      const name = r2.c.kind === "play" ? r2.c.play.name : r2.c.kind === "FG" ? "FIELD GOAL" : "PUNT";
-      // With the wider card only the two longest signature names (IMMACULATE
-      // RECEPTION, MINNEAPOLIS MIRACLE) step down to PF(9); everything else
-      // stays at PF(10).
-      fitText(name, r2.x + r2.w / 2, r2.y + 24, r2.w - 16, 10, 8);
-      cx.font = PF(8); cx.fillStyle = "#9db0a4";
-      cx.fillText("[" + (cardRects(cards).indexOf(r2) + 1) + "]", r2.x + r2.w / 2, r2.y + r2.h - 10);
-      if (r2.c.kind === "play") drawMiniPlay(r2.c.play, r2.x + r2.w / 2, r2.y + 72);
+      cx.textAlign = "center"; cx.fillStyle = "#f4f6f1";
+      const kick = r2.c.kind !== "play";
+      const name = !kick ? r2.c.play.name : r2.c.kind === "FG" ? "FIELD GOAL" : "PUNT";
+      fitText(name, r2.x + r2.w / 2, r2.y + 22, r2.w - 16, 11, 8);
+      if (!kick) drawMiniPlay(r2.c.play, r2.x + r2.w / 2, r2.y + 91);
       else {
-        cx.font = PF(22); cx.fillText(r2.c.kind === "FG" ? "🦶" : "☁", r2.x + r2.w / 2, r2.y + 80);
+        cx.fillStyle = "#ffd23f"; cx.font = PF(26);
+        cx.fillText(r2.c.kind === "FG" ? Math.round(100 - G.losYd + 17) + "" : "4TH", r2.x + r2.w / 2, r2.y + 92);
+        cx.fillStyle = "#9db0a4"; cx.font = PF(10);
+        cx.fillText(r2.c.kind === "FG" ? "YARDS" : "KICK IT AWAY", r2.x + r2.w / 2, r2.y + 118);
       }
-    }
+      // key badge
+      if (!G.touch) {
+        cx.fillStyle = "#ffd23f"; cx.fillRect(r2.x + 6, r2.y + r2.h - 24, 18, 18);
+        cx.fillStyle = "#0a1f14"; cx.font = PF(10); cx.textAlign = "center";
+        cx.fillText(String(i + 1), r2.x + 16, r2.y + r2.h - 9);
+      }
+      if (!kick) {
+        const p = r2.c.play;
+        cx.fillStyle = "#9db0a4"; cx.textAlign = "center";
+        const cap = p.rush ? "RUSH " + p.rush + (p.man ? " · MAN" : " · ZONE") : p.type === "run" ? (p.hbPass ? "TRICK" : "RUN") :
+          (p.tags && p.tags.includes("deep")) || p.deep ? "DEEP PASS" : p.tags && p.tags.includes("quick") ? "QUICK PASS" : "PASS";
+        fitText(cap, r2.x + r2.w / 2 + 6, r2.y + r2.h - 10, r2.w - 60, 9, 8);
+      }
+    });
   }
   // Play-card minis are CHALKBOARD DIAGRAMS: pixel dots on the palette with
   // the gold primary read telling you the play's intent at a glance — the
@@ -14109,47 +14983,88 @@
     cx.beginPath(); cx.moveTo(0, 0); cx.lineTo(-4, -3); cx.moveTo(0, 0); cx.lineTo(-4, 3); cx.stroke();
     cx.restore();
   }
+  // The card IS the field, shrunk: same alignments and route points as
+  // buildPlayers, one scale both ways, same colours as the turf. Everything is
+  // clamped to the sidelines, so nothing can leave the card.
+  const MINI_S = 0.245;
   function drawMiniPlay(play, cxx, cyy) {
-    if (!play.routes && play.type !== "run") {
-      // defensive call: X marks
-      cx.font = PF(9); cx.fillStyle = "#ff7a6b"; cx.textAlign = "center";
-      const n = play.rush || 3;
-      cx.fillText("RUSH " + n, cxx, cyy);
-      cx.fillText(play.man ? "MAN COVER" : "ZONE COVER", cxx, cyy + 22);
+    const defense = !play.routes && play.type !== "run";
+    const lx = cxx - (defense ? 44 : 72);                     // line of scrimmage
+    cx.fillStyle = "rgba(157,176,164,.5)";
+    for (let y = cyy - 52; y <= cyy + 52; y += 5) cx.fillRect(Math.round(lx), y, 1, 2);
+    if (defense) {
+      const X = (x) => lx + x * MINI_S;
+      const Y = (y) => cyy + (clamp(y, TOP + 10, BOT - 10) - MID) * MINI_S;
+      drawMiniDefense(play, X, Y, (x, y, color, size) => {
+        const z = size || 5; cx.fillStyle = color;
+        cx.fillRect(Math.round(X(x) - z / 2), Math.round(Y(y) - z / 2), z, z);
+      });
       return;
     }
-    // LOS tick: a dotted sage line so every diagram reads as a piece of field
-    cx.fillStyle = "rgba(157,176,164,.5)";
-    for (let y = cyy - 30; y <= cyy + 34; y += 5) cx.fillRect(Math.round(cxx - 42), y, 1, 2);
+    // Offense is a chalk sketch, not a diagram: thin dotted lines, gold for the
+    // main target, everyone else faint with a plain dot at the end (owner call,
+    // 2026-12-22: the boxed version with arrows on every route read worse).
     if (play.type === "run") {
       const lane = play.lane || 0;
-      const pts = [
-        { x: cxx - 20, y: cyy + 16 },
-        { x: cxx - 6, y: cyy + 16 },
-        { x: cxx + 26, y: cyy + 16 + lane * 18 - 8 },
-      ];
-      miniDots(pts, "#ffd23f");
-      miniChevron(pts[1], pts[2], "#ffd23f");
-      cx.fillStyle = "#f4f6f1"; cx.fillRect(cxx - 24, cyy + 13, 6, 6);
+      const pts = [{ x: lx + 8, y: cyy + 4 }, { x: lx + 34, y: cyy + 4 }, { x: lx + 96, y: cyy - 6 + lane * 32 }];
+      miniDots(pts, "#ffd23f"); miniChevron(pts[1], pts[2], "#ffd23f");
+      cx.fillStyle = "#f4f6f1"; cx.fillRect(lx + 2, cyy + 1, 6, 6);
       return;
     }
-    const offs = [[-46, -24], [-30, -10], [14, 10], [34, 24], [-40, 30]];
-    const keysR = ["WR1", "WR3", "TE", "WR2", "RB"];
-    const prim = play.primary || "WR1";
-    for (let i = 0; i < keysR.length; i++) {
-      const rt = play.routes[keysR[i]];
+    const rows = { WR1: -40, WR3: -18, TE: 16, WR2: 40, RB: 28 };
+    const prim = play.primary || "WR1", maxYd = ROUTE_MAX_YD - G.losYd, faint = "rgba(244,246,241,.55)";
+    const drawn = [];
+    for (const k of Object.keys(rows).sort((a, b) => (a === prim) - (b === prim))) {
+      const rt = play.routes[k];
       if (!rt || rt.end === "block") continue;
-      let px = cxx - 50 + 8, py = cyy + offs[i][1];
-      const pts = [{ x: px, y: py }];
-      for (const [dyd, dy] of rt.pts) { px += dyd * 2.4; py += dy * 0.22; pts.push({ x: px, y: py }); }
-      if (rt.end === "go") pts.push({ x: px + 16, y: py });
-      const isPrim = keysR[i] === prim;
-      miniDots(pts, isPrim ? "#ffd23f" : "rgba(244,246,241,.55)");
-      if (isPrim) miniChevron(pts[pts.length - 2], pts[pts.length - 1], "#ffd23f");
-      else {
-        cx.fillStyle = "rgba(244,246,241,.55)";
-        cx.fillRect(Math.round(pts[pts.length - 1].x) - 1, Math.round(pts[pts.length - 1].y) - 1, 2, 2);
+      const pts = [[0, rows[k]]].concat(rt.pts.map(([dyd, dy]) => [Math.min(dyd, maxYd), rows[k] + dy * 0.25]));
+      const last = pts[pts.length - 1];
+      if (rt.end === "go") pts.push([Math.min(last[0] + 4, maxYd + 1), last[1]]);
+      drawn.push([k, pts]);
+    }
+    // shrink the whole sketch together when a deep route would leave the card
+    const deep = Math.max(1, ...drawn.map(([, pts]) => Math.max(...pts.map((p) => p[0]))));
+    const sx = Math.min(6, 160 / deep);
+    for (const [k, pts] of drawn) {
+      const px = pts.map(([x, y]) => ({ x: lx + 4 + x * sx, y: cyy + clamp(y, -52, 52) }));
+      const b = px[px.length - 1];
+      miniDots(px, k === prim ? "#ffd23f" : faint);
+      if (k === prim) miniChevron(px[px.length - 2], b, "#ffd23f");
+      else { cx.fillStyle = faint; cx.fillRect(Math.round(b.x) - 1, Math.round(b.y) - 1, 2, 2); }
+    }
+  }
+  // who rushes, who covers whom, and where the zones sit (mirrors buildPlayers)
+  function drawMiniDefense(play, X, Y, man) {
+    const RUSH = "#ff7a6b", COVER = "#8ecafc", MANC = "#f4f6f1";
+    const rush = play.rush || 4;
+    const rusher = (x, y) => {
+      man(x, y, RUSH, 6);
+      const a = { x: X(x), y: Y(y) }, b = { x: X(x - 90), y: Y(y) };
+      miniDots([a, b], RUSH); miniChevron(a, b, RUSH);
+    };
+    [-60, -20, 20, 60].forEach((dy, i) => { if (i === 3 && rush <= 3) man(16, MID + dy, MANC, 6); else rusher(16, MID + dy); });
+    const lbX = play.run ? 40 : 90;
+    [-50, 50].forEach((dy, i) => {
+      if (rush >= 5 + i) rusher(lbX, MID + dy);
+      else man(lbX, MID + dy, i === 0 && (play.spy || play.tampa) ? "#ffd23f" : MANC, 6);
+    });
+    const sX = play.deep ? (play.prevent ? 320 : 260) : null;
+    if (play.man) {
+      for (const [x, y] of [[34, TOP + 36], [30, TOP + 110], [34, BOT - 36]]) {
+        man(x, y, MANC, 6);
+        miniDots([{ x: X(x), y: Y(y) }, { x: X(x + 90), y: Y(y) }], MANC);
       }
+      if (sX) { man(sX, MID - 90, COVER, 6); man(sX, MID + 90, COVER, 6); }
+      else { man(play.run ? 40 : 150, BOT - 130, MANC, 6); man(play.run ? 40 : 230, MID, COVER, 6); }
+      return;
+    }
+    const cbX = play.deep ? 300 : 190, sfX = play.deep ? 380 : 260;
+    const zones = [[cbX, TOP + 70], [cbX, BOT - 70], [cbX, MID], [sfX, MID + 110], [sfX, MID - 110]];
+    if (play.tampa) zones.push([280, MID]);
+    for (const [x, y] of zones) {
+      const zx = Math.round(X(x)), zy = Math.round(Y(y));
+      cx.fillStyle = "rgba(142,202,252,.28)"; cx.fillRect(zx - 11, zy - 8, 22, 16);
+      cx.fillStyle = COVER; cx.fillRect(zx - 2, zy - 2, 5, 5);
     }
   }
 
@@ -14194,6 +15109,24 @@
       }
     }
   }
+  function presnapHint() {
+    if (iAmOnOffense()) return G.touch ? "PULL BACK ON YOUR QB TO THROW" : "PULL BACK ON YOUR QB TO THROW  ·  SPACE TO SNAP";
+    return G.touch ? "TAP A DINO TO CONTROL HIM" : "CLICK A DINO TO CONTROL HIM  ·  SPACE TO START";
+  }
+  // The footer strip. It starts right of the player plate (and stops short of the
+  // big centre button on touch), so neither can cover it again.
+  const FOOTER = { x: 270, w: 680, touchX: 10, touchW: 400 };
+  function footerHint(txt) {
+    if (!txt || G.practice) return;   // the drill strip owns this row in practice
+    const fx = G.touch ? FOOTER.touchX : FOOTER.x, fw = G.touch ? FOOTER.touchW : FOOTER.w;
+    const size = fitFont(txt, fw - 20, 10, 8);
+    const tw = Math.ceil(withFont(PF(size), () => cx.measureText(txt).width)) + 20;
+    const mid = G.touch ? fx + tw / 2 : fx + fw / 2;
+    const fy = G.touch ? H - 60 : H - 28;
+    cx.fillStyle = "rgba(4,10,7,.8)"; cx.fillRect(Math.round(mid - tw / 2), fy, tw, 22);
+    cx.textAlign = "center"; cx.fillStyle = "#ffd23f";
+    fitText(txt, mid, fy + 16, fw - 20, 10, 8);
+  }
   function drawPresnapUI() {
     if (iAmOnOffense() && G.curPlay) {
       if (G.curPlay.type === "pass") {
@@ -14213,7 +15146,7 @@
           const pts = [{ x: e.x - G.camX, y: e.y }].concat(e.path.map((wp) => ({ x: wp.x - G.camX, y: wp.y })));
           if (e.endMode === "go") {
             const lp = pts[pts.length - 1];
-            pts.push({ x: lp.x + 80, y: lp.y });
+            pts.push({ x: Math.min(lp.x + 80, xAtYd(ROUTE_MAX_YD + 1) - G.camX), y: lp.y });
           }
           // palette color code: GOLD = the play's primary read, chalk = the
           // rest, sage = the back — the routes team WITH the field now
@@ -14234,32 +15167,15 @@
         }
       }
     }
-    // down & distance plate ON the field at the line of scrimmage
-    if (!G.patMode) {
-      // Same reason as the LOS stripe: on an extra point the snap is at
-      // enterKick's fixed origin, not at the touchdown's line of scrimmage, so
-      // anchoring the plate to G.losYd would strand it ~17 yards downfield of
-      // the formation. Gated on state "kick" so a spent G.kick cannot drag the
-      // plate into the next drive.
-      const losX = xAtYd(G.state === "kick" && G.kick && G.kick.originYd != null ? G.kick.originYd : G.losYd) - G.camX;
-      if (losX > -80 && losX < W + 80) {
-        const txt = downText();
-        cx.font = PF(10); cx.textAlign = "center";
-        const w2 = cx.measureText(txt).width + 26;
-        cx.fillStyle = "rgba(4,10,7,.85)"; cx.fillRect(losX - w2 / 2 - 60, MID + 62, w2, 24);
-        cx.strokeStyle = "rgba(244,246,241,.35)"; cx.strokeRect(losX - w2 / 2 - 60, MID + 62, w2, 24);
-        cx.fillStyle = "#f4f6f1"; cx.fillText(txt, losX - 60, MID + 79);
-      }
-    }
     // CHANGE PLAY chip — top-right, like the reference
     if (!G.patMode && (iAmOnOffense() || iAmOnDefense())) {
       cx.fillStyle = "rgba(4,10,7,.85)"; cx.fillRect(W - 196, 44, 178, 40);
       cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(W - 196, 44, 178, 40);
-      cx.font = PF(9); cx.textAlign = "center"; cx.fillStyle = "#ffd23f";
-      cx.fillText(iAmOnOffense() ? "CHANGE PLAY" : "CHANGE DEFENSE", W - 107, 60);
-      cx.font = PF(7); cx.fillStyle = "#9db0a4";
+      cx.textAlign = "center"; cx.fillStyle = "#f4f6f1";
       const name = iAmOnOffense() ? (G.curPlay ? G.curPlay.name : "") : (G.defCall ? G.defCall.name : "");
-      cx.fillText("⟳ " + name, W - 107, 76);
+      fitText(name, W - 107, 62, 166, 10, 8);
+      cx.fillStyle = "#ffd23f"; cx.font = PF(8);
+      cx.fillText(G.touch ? "TAP TO CHANGE" : "Q / E  CHANGE", W - 107, 78);
     }
     // star players: yellow star + soft gold pulse + initials (Retro style)
     const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 260);
@@ -14272,33 +15188,27 @@
       cx.beginPath(); cx.ellipse(ex, e.y + 5, 13, 5, 0, 0, Math.PI * 2); cx.fill();
       cx.restore();
       cx.font = PF(8); cx.textAlign = "center"; cx.fillStyle = "#ffd23f";
-      cx.fillText("★", ex, e.y - 40);
+      cx.fillText("★", ex, e.y - 54);
       if (e.routeEligible && e.name) {
         const init = e.name.split(" ").map((w) => w[0]).join(".");
-        cx.font = PF(7); cx.fillStyle = "rgba(244,246,241,.85)";
+        cx.font = PF(8); cx.fillStyle = "rgba(244,246,241,.85)";
         cx.fillText(init, ex + 16, e.y - 30);
       }
     }
     cx.textAlign = "center"; cx.font = PF(9);
-    // TEXT BOX: the offence hint is 78 characters, 702px at PF(9), and this
-    // plate used to be 580 — the gold copy hung 61px off BOTH ends of its own
-    // backing onto the grass. The plate is now sized to the copy (740px, still
-    // 110px clear of each screen edge) and fitText is the belt and braces.
-    cx.fillStyle = "rgba(0,0,0,.55)"; cx.fillRect(W / 2 - 370, H - 30, 740, 22);
-    cx.fillStyle = "#ffd23f";
-    // the footer teaches the SIGNATURE gesture, not the fallback
-    fitText(iAmOnOffense()
-      ? "HOLD YOUR QB & PULL BACK = SNAP + THROW  ·  SPACE = SNAP  ·  Q/E = CHANGE PLAY"
-      : "TAP A DINO TO CONTROL HIM  ·  SPACE = SNAP  ·  Q/E = CHANGE DEFENSE", W / 2, H - 14, 720, 9, 7);
+    // one line, only what this moment needs, in the words of the device in use
+    footerHint(presnapHint());
     // first-3-snaps coach bubble floats over the QB himself
     if (iAmOnOffense() && (G.snapTaught || 0) < 3 && !G.patMode) {
       const qb2 = G.players.find((p) => p.team === "off" && p.role === "QB");
       if (qb2) {
         const bx2 = qb2.x - G.camX, pulse = Math.sin(performance.now() / 260) * 2;
-        cx.fillStyle = "rgba(4,10,7,.85)"; cx.fillRect(bx2 - 84, qb2.y - 58 + pulse, 168, 18);
-        cx.strokeStyle = "#ffd23f"; cx.lineWidth = 1; cx.strokeRect(bx2 - 84, qb2.y - 58 + pulse, 168, 18);
-        cx.font = PF(7); cx.fillStyle = "#ffd23f";
-        cx.fillText("HOLD ME + PULL BACK ⟵", bx2, qb2.y - 45 + pulse);
+        // behind the quarterback, over open grass: above him it sat on the line
+        const bw = 212, bl = Math.max(6, bx2 - bw - 4), bt = Math.round(qb2.y - 62 + pulse);
+        cx.fillStyle = "rgba(4,10,7,.9)"; cx.fillRect(bl, bt, bw, 24);
+        cx.strokeStyle = "#ffd23f"; cx.lineWidth = 1; cx.strokeRect(bl, bt, bw, 24);
+        cx.textAlign = "center"; cx.fillStyle = "#ffd23f";
+        fitText("HOLD ME + PULL BACK", bl + bw / 2, bt + 17, bw - 12, 10, 8);
       }
     }
   }
@@ -14353,8 +15263,8 @@
     // grip planted but not pulled yet: coach the windup
     if (G.slingAnchor && !G.aim && G.ball.holder && mouse.down) {
       const qb = G.ball.holder;
-      cx.font = PF(8); cx.fillStyle = "#ffd23f"; cx.textAlign = "center";
-      cx.fillText("⟵ PULL BACK TO WIND UP", qb.x - G.camX, qb.y - 44);
+      cx.font = PF(10); cx.fillStyle = "#ffd23f"; cx.textAlign = "center";
+      cx.fillText("PULL BACK", qb.x - G.camX, qb.y - 44);
     }
     // aiming arc
     if (G.aim && G.ball.holder) {
@@ -14378,7 +15288,8 @@
       // the SPACE bullet is a different flight and gets its own cue below.
       const pull = G.slingPull == null ? 0.7 : G.slingPull;    // throwLob's own default
       const d = dist(qb, a);
-      const T = (0.55 + d / 470) * (0.8 + 0.28 * pull);        // == throwLob
+      const zip = qbFlight(qb, d);
+      const T = (0.55 + d / 470) * (0.8 + 0.28 * pull) * zip;  // == throwLob
       const h = clamp(d * 0.17, 20, 74) * (0.6 + 0.65 * pull); // == drawBall's lob apex
       // the windup: a taut "rubber band" from the QB back toward the pull
       const bx = qb.x - (a.x - qb.x) * 0.22, by = qb.y - (a.y - qb.y) * 0.22;
@@ -14413,7 +15324,7 @@
       // receiver actually is, which cuts the placement penalty). Ring = what
       // RELEASE will throw, pip = what SPACE will throw. No new words on screen.
       // If this reads as clutter, one line reverts it: pass aimTint(win.risk).
-      cx.fillStyle = aimTint(assessPassWindow(qb, tgt, a, d / 430).risk);
+      cx.fillStyle = aimTint(assessPassWindow(qb, tgt, a, d / 430 * zip).risk);
       cx.fillRect(Math.round(a.x - G.camX) - 1, Math.round(a.y) - 1, 3, 3);
     }
 
@@ -14428,36 +15339,50 @@
       cx.fillText("RELEASE TO SOAR", a.x - G.camX, a.y - 20);
     }
 
+    // ON DEFENSE, where the ball is coming down. You cannot play a ball you
+    // cannot place, and the only cue was its shadow. The ring closes to the
+    // width of the jump window as the ball lands.
+    const fb = G.ball;
+    if (G.state === "live" && G.phase === "air" && fb.to && !fb.away && fb.kind !== "lateral" && iAmOnDefense()) {
+      const left = clamp((fb.T - fb.t) / Math.max(0.01, fb.T), 0, 1);
+      pxRing(fb.to.x - G.camX, fb.to.y, 11 + 15 * left, fb.T - fb.t <= 0.35 ? "#4ee36b" : "#ffd23f");
+    }
+
     // floating contextual key prompt over the controlled dino
     const cc = G.controlled;
     const prompt = (txt, tint) => {
-      const px = cc.x - G.camX, py = cc.y - 40;
-      cx.font = PF(8); cx.textAlign = "center";
+      const px = cc.x - G.camX, py = cc.y - (G.ramp && G.ramp.ent === cc ? 88 : 70);
+      cx.font = PF(9); cx.textAlign = "center";
       const w2 = cx.measureText(txt).width + 12;
-      cx.fillStyle = "rgba(5,12,8,.8)"; cx.fillRect(px - w2 / 2, py - 10, w2, 14);
+      cx.fillStyle = "rgba(5,12,8,.8)"; cx.fillRect(px - w2 / 2, py - 13, w2, 18);
       cx.fillStyle = tint || "#ffd23f"; cx.fillText(txt, px, py);
     };
     if (cc && G.state === "live" && !G.soarAim) {
       if (iAmOnOffense() && cc === G.carrier && G.phase === "carry") {
         // a trailing teammate exists to pitch to?
         const mate = G.players.find((p) => p.team === "off" && p !== cc && p.role !== "OL" && p.x < cc.x - 4);
-        if (mate && !cc.canPass) prompt("Q LATERAL");
-        else if (cc.canPass) prompt("HOLD & PULL BACK TO PASS · Q LATERAL");
+        if (mate && !cc.canPass) prompt(G.touch ? "LATERAL OPEN" : "Q LATERAL");
+        else if (cc.canPass) prompt("PULL BACK TO PASS");
       } else if (!iAmOnOffense() && cc.soarT <= 0) {
         if (cc.species === "quetz" && soarReady(cc)) {
           prompt((cc.soarCharge >= 0.98 ? "SOAR — FULL RANGE" : "SOAR — SHORT HOP (" + Math.round(cc.soarCharge * 100) + "%)"), "#8ecafc");
         }
         else if (cc.species === "quetz") prompt("WINGS CHARGING " + Math.round((cc.soarCharge || 0) * 100) + "%", "#5a7a94");
-        else if (cc.blockedBy) prompt("SHIFT: SPIN OFF THE BLOCK", "#ff8a5c");
-        else if (G.carrier && dist(cc, G.carrier) < 46) prompt("JUMP + F PUNCH", "#ff8a5c");
+        else if (cc.blockedBy) prompt(G.touch ? "SOAR = SPIN FREE" : "SHIFT = SPIN FREE", "#ff8a5c");
+        else if (G.carrier && dist(cc, G.carrier) < 46) prompt(G.touch ? "DIVE TO TACKLE" : "E = DIVE TACKLE", "#ff8a5c");
       }
     }
-    // defense footer hint
-    if (!iAmOnOffense() && G.controlled) {
-      cx.font = PF(8); cx.fillStyle = "rgba(244,246,241,.7)"; cx.textAlign = "center";
-      const soarer = G.controlled.species === "quetz";
-      cx.fillText("TAB SWITCH · SPACE JUMP · CLICK/E DIVE · JUMP+F PUNCH" + (soarer ? " · PULL-CLICK / SHIFT = SOAR" : ""), W / 2, H - 14);
+    // one contextual line; on touch the buttons already say all of this
+    if (!G.touch && !G.practice && G.controlled) footerHint(liveHint());
+  }
+  function liveHint() {
+    if (G.phase === "air") return G.ball.away ? "" : iAmOnOffense() ? "SPACE = JUMP AS THE BALL COMES DOWN" : "SPACE = JUMP FOR THE PICK  ·  E = DIVE TO BREAK IT UP";
+    if (iAmOnOffense()) {
+      if (G.phase === "drop") return G.aim ? "RELEASE = LOB  ·  SPACE = BULLET" : "";
+      return G.controlled === G.carrier && G.phase === "carry" ? "W / S CUT  ·  SHIFT JUKE  ·  F STIFF-ARM  ·  E DIVE" : "";
     }
+    if (G.controlled.species === "quetz") return "TAB SWITCH  ·  SPACE JUMP  ·  E DIVE  ·  SHIFT SOAR";
+    return "TAB SWITCH  ·  SPACE JUMP  ·  E DIVE  ·  JUMP + F PUNCH";
   }
 
   // How much room the kick title has before it reaches the WIND readout
@@ -14652,54 +15577,74 @@
   }
 
   function drawHUD() {
-    // opaque top bar so the scoreboard reads over bright skylines/crowds
-    cx.fillStyle = "rgba(4,10,7,.97)"; cx.fillRect(0, 0, W, 30);
-    cx.fillStyle = "rgba(255,210,63,.35)"; cx.fillRect(0, 30, W, 1); // thin gold underline
-    cx.textAlign = "left"; cx.font = PF(11);
+    // ONE scoreboard: teams, score, timeouts, possession, clock and down in a
+    // single panel. They used to be spread over a 960px strip at 9-11px, with
+    // the down repeated on the turf and again over the play cards.
     const nA = G.my || "YOU", nB = G.opp || "CPU";
-    hudText(nA + " " + G.score.A, 14, 20, G._popA ? "#ffd23f" : hudColor(G.my));
-    hudText("—", 118, 20, "#9db0a4");
-    hudText(nB + " " + G.score.B, 140, 20, G._popB ? "#ffd23f" : hudColor(G.opp));
-    // floating +N tags rise off the bug when points land
-    for (const [pop, px] of [[G._popA, 60], [G._popB, 186]]) {
-      if (!pop) continue;
-      cx.globalAlpha = Math.min(1, pop.t);
-      cx.font = PF(10); cx.fillStyle = "#ffd23f";
-      cx.fillText("+" + pop.amt, px, 20 + (1.2 - pop.t) * -14 + 14);
-      cx.globalAlpha = 1;
-      cx.font = PF(11);
-    }
-    cx.textAlign = "center";
+    if (G.state !== "halftime") { cx.fillStyle = "rgba(4,10,7,.9)"; cx.fillRect(0, 0, W, 30); }
+    const SB = { x: 250, y: 3, team: 150, mid: 160, h: 46 };
+    const midX = SB.x + SB.team, bX = midX + SB.mid;
+    cx.fillStyle = "#04100a"; cx.fillRect(SB.x - 2, SB.y - 2, SB.team * 2 + SB.mid + 4, SB.h + 4);
+    const teamBox = (ab, side, x, mirror) => {
+      const base = TEAMS[ab] ? TEAMS[ab][1] : "#1d4030";
+      const ink = lum(base) > 140 ? "#0a1410" : "#ffffff";
+      cx.fillStyle = base; cx.fillRect(x, SB.y, SB.team, SB.h);
+      cx.fillStyle = TEAMS[ab] ? TEAMS[ab][2] : "#ffd23f"; cx.fillRect(x, SB.y + SB.h - 4, SB.team, 4);
+      const pop = side === "A" ? G._popA : G._popB;
+      cx.fillStyle = ink; cx.font = PF(14);
+      cx.textAlign = mirror ? "right" : "left";
+      cx.fillText(ab, mirror ? x + SB.team - 10 : x + 10, SB.y + 24);
+      cx.font = PF(20); cx.textAlign = mirror ? "left" : "right";
+      cx.fillStyle = pop ? "#ffd23f" : ink;
+      cx.fillText(String(G.score[side]), mirror ? x + 12 : x + SB.team - 10, SB.y + 29);
+      // timeouts, tucked under the name
+      if (G.timeouts && !G.practice) {
+        cx.fillStyle = ink;
+        for (let i = 0; i < (G.timeouts[side] || 0); i++) cx.fillRect(mirror ? x + SB.team - 17 - i * 11 : x + 10 + i * 11, SB.y + 31, 8, 4);
+      }
+      if (pop) {   // +N rises off the box when points land
+        cx.globalAlpha = Math.min(1, pop.t);
+        cx.font = PF(12); cx.fillStyle = "#ffd23f"; cx.textAlign = "center";
+        cx.fillText("+" + pop.amt, x + SB.team / 2, SB.y + SB.h + 18 - (1.2 - pop.t) * 8);
+        cx.globalAlpha = 1;
+      }
+    };
+    teamBox(nA, "A", SB.x, false); teamBox(nB, "B", bX, true);
     const qtxt = G.quarter <= 4 ? "Q" + G.quarter : "OT";
     const mm = Math.floor(G.clock / 60), ss = ("0" + Math.floor(G.clock % 60)).slice(-2);
-    const ckCol = G.clock <= 0 ? "#ff5533" : G.clock < 60 ? "#ffd23f" : "#f4f6f1";
-    hudText(qtxt + " " + mm + ":" + ss, W / 2 - 60, 20, ckCol);
-    hudText(downText(), W / 2 + 62, 20, "#ffd23f");
-    // possession + weather
-    cx.textAlign = "right"; cx.font = PF(9);
-    const wIco = G.weather ? (G.weather.type === "RAIN" ? "☔" : G.weather.type === "SNOW" ? "❄" : "☀") : "";
-    hudText("◈ " + (G.drive === "A" ? nA : nB) + " BALL  " + wIco + " " + windArrow(), W - 120, 20, "#9db0a4");
+    cx.textAlign = "center"; cx.font = PF(13);
+    cx.fillStyle = G.clock <= 0 ? "#ff5533" : G.clock < 60 ? "#ffd23f" : "#f4f6f1";
+    cx.fillText(qtxt + " " + mm + ":" + ss, midX + SB.mid / 2, SB.y + 20);
+    if (G.state !== "halftime") {
+      cx.font = PF(11); cx.fillStyle = "#ffd23f";
+      cx.fillText(downText(), midX + SB.mid / 2, SB.y + 39);
+      // possession: a gold arrow on the side of the team with the ball
+      const px = G.drive === "A" ? midX + 5 : bX - 5, dir = G.drive === "A" ? -1 : 1;
+      for (let i = 0; i < 5; i++) cx.fillRect(px + dir * (i - 2) - 1, SB.y + 30 - (4 - i), 2, (4 - i) * 2 + 1);
+    }
+    // weather, one plate on the left
+    if (G.weather && G.state !== "halftime") {
+      const wd = G.weather.wind, mph = Math.round(Math.hypot(wd.x, wd.y) / 6);
+      const t = G.weather.temp != null ? G.weather.temp : 72;
+      cx.textAlign = "left"; cx.font = PF(9);
+      cx.fillStyle = t <= 32 ? "#8ecafc" : t >= 85 ? "#ff8a5c" : "#c9d6cd";
+      const sky = G.stadium && G.stadium.dome ? "DOME" : G.weather.type === "RAIN" ? "RAIN" : G.weather.type === "SNOW" ? "SNOW" : "";
+      cx.fillText([t + "°F", sky, mph ? "WIND " + mph + windArrow() : ""].filter(Boolean).join(" "), 12, 20);
+    }
     // controlled-player plate: condition smiley + NAME [ROLE] (Retro style)
     const cc0 = G.controlled || G.carrier;
-    if (cc0 && cc0.name && ["live", "presnap"].includes(G.state)) {
+    if (cc0 && cc0.name && !G.practice && ["live", "presnap"].includes(G.state)) {
       const cond = cc0.stamNow == null ? 1 : cc0.stamNow;
       const face = cond > 0.65 ? "#ffd23f" : cond > 0.35 ? "#ff9b3f" : "#ff5533";
-      cx.fillStyle = "rgba(4,10,7,.7)"; cx.fillRect(10, H - 34, 250, 24);
-      cx.fillStyle = face; cx.fillRect(16, H - 30, 16, 16);
+      cx.fillStyle = "rgba(4,10,7,.8)"; cx.fillRect(10, H - 28, 250, 22);
+      cx.fillStyle = face; cx.fillRect(16, H - 25, 16, 16);
       cx.fillStyle = "#101010";
-      cx.fillRect(20, H - 26, 2, 3); cx.fillRect(26, H - 26, 2, 3);       // eyes
-      if (cond > 0.65) cx.fillRect(20, H - 19, 8, 2);                     // smile
-      else if (cond > 0.35) { cx.fillRect(20, H - 18, 8, 2); }            // flat
-      else { cx.fillRect(20, H - 17, 8, 2); cx.fillRect(19, H - 19, 2, 2); cx.fillRect(27, H - 19, 2, 2); } // frown
-      cx.font = PF(9); cx.textAlign = "left"; cx.fillStyle = "#f4f6f1";
-      cx.fillText(lastName(cc0.name) + " [" + (cc0.role || "") + "]", 40, H - 17);
-    }
-    // timeout pips (3 per half per side) under the scoreboard
-    if (G.timeouts && !G.practice) {
-      cx.fillStyle = "#ffd23f";
-      for (let i = 0; i < (G.timeouts.A || 0); i++) cx.fillRect(14 + i * 8, 26, 5, 3);
-      cx.fillStyle = "#9db0a4";
-      for (let i = 0; i < (G.timeouts.B || 0); i++) cx.fillRect(140 + i * 8, 26, 5, 3);
+      cx.fillRect(20, H - 21, 2, 3); cx.fillRect(26, H - 21, 2, 3);       // eyes
+      if (cond > 0.65) cx.fillRect(20, H - 14, 8, 2);                     // smile
+      else if (cond > 0.35) { cx.fillRect(20, H - 13, 8, 2); }            // flat
+      else { cx.fillRect(20, H - 12, 8, 2); cx.fillRect(19, H - 14, 2, 2); cx.fillRect(27, H - 14, 2, 2); } // frown
+      cx.textAlign = "left"; cx.fillStyle = "#f4f6f1";
+      fitText(lastName(cc0.name).toUpperCase() + " " + (cc0.role || ""), 40, H - 12, 212, 10, 8);
     }
     // STOP CLOCK chip: shown during the dead beat while the clock would run
     // (stopChipVisible is THE shared truth — the tap hotspot mirrors it)
@@ -14707,7 +15652,7 @@
       cx.fillStyle = "rgba(4,10,7,.85)"; cx.fillRect(10, 40, 196, 36);
       cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(10, 40, 196, 36);
       cx.font = PF(9); cx.textAlign = "left"; cx.fillStyle = "#ffd23f";
-      cx.fillText("⏱ STOP CLOCK (T)", 22, 63);
+      cx.fillText(G.touch ? "STOP CLOCK" : "STOP CLOCK (T)", 22, 63);
     }
     // SAVE HIGHLIGHT chip: the GIF exporter's own door (see highlightBeat).
     // highlightChipRect() is THE shared truth — the tap hotspot mirrors it.
@@ -14716,53 +15661,27 @@
       cx.fillStyle = "rgba(4,10,7,.85)"; cx.fillRect(hr.x, hr.y, hr.w, hr.h);
       cx.strokeStyle = "#ff5533"; cx.lineWidth = 2; cx.strokeRect(hr.x, hr.y, hr.w, hr.h);
       cx.font = PF(9); cx.textAlign = "left"; cx.fillStyle = "#ff5533";
-      cx.fillText("🎥 SAVE HIGHLIGHT (G)", hr.x + 12, hr.y + 23);
+      cx.fillText(G.touch ? "SAVE HIGHLIGHT" : "SAVE HIGHLIGHT (G)", hr.x + 12, hr.y + 23);
     }
     // rampage meter (one per half — spent = grayed out until the break).
     // 2-player versus draws BOTH meters, one per human.
-    const drawRampMeter = (side, mx0) => {
+    const drawRampMeter = (side, my) => {
+      const mx0 = W - 164, mw = 152, mh = 17;
       const spent = !G.practice && G.rampUsed && G.rampUsed[side] === (G.quarter <= 2 ? 1 : 2);
-      cx.fillStyle = "#0d2519"; cx.fillRect(mx0, 8, 90, 14);
-      const rp = G.rampage[side];
-      cx.fillStyle = spent ? "#3a4441" : (rp >= 100 ? "#ff4444" : "#e8622c");
-      cx.fillRect(mx0, 8, 90 * (spent ? 1 : rp / 100), 14);
-      const ready = !spent && rp >= 100, pulse = 0.5 + 0.5 * Math.sin(performance.now() / 110);
-      if (ready) { cx.fillStyle = "rgba(255,210,63," + (0.25 + 0.4 * pulse) + ")"; cx.fillRect(mx0 - 4, 4, 98, 22); }
-      cx.strokeStyle = ready ? "#ffd23f" : "#f4f6f1"; cx.lineWidth = ready ? 2 : 1; cx.strokeRect(mx0, 8, 90, 14); cx.lineWidth = 1;
-      cx.font = PF(7); cx.textAlign = "center";
+      const rp = G.rampage[side], ready = !spent && rp >= 100, pulse = 0.5 + 0.5 * Math.sin(performance.now() / 110);
+      cx.fillStyle = "#0d2519"; cx.fillRect(mx0, my, mw, mh);
+      cx.fillStyle = spent ? "#3a4441" : (ready ? "#ff4444" : "#e8622c");
+      cx.fillRect(mx0, my, mw * (spent ? 1 : rp / 100), mh);
+      if (ready) { cx.fillStyle = "rgba(255,210,63," + (0.25 + 0.4 * pulse) + ")"; cx.fillRect(mx0, my, mw, mh); }
+      cx.strokeStyle = ready ? "#ffd23f" : "rgba(244,246,241,.5)"; cx.lineWidth = ready ? 2 : 1; cx.strokeRect(mx0, my, mw, mh); cx.lineWidth = 1;
+      cx.font = PF(9); cx.textAlign = "center";
       cx.fillStyle = spent ? "#9db0a4" : (ready && pulse > 0.5 ? "#1a1200" : "#fff");
-      cx.fillText(spent ? "SPENT·½" : (rp >= 100 ? "R=RAMPAGE!" : "🦖RAMPAGE"), mx0 + 45, 18);
+      cx.fillText(spent ? "SPENT" : ready ? (G.touch ? "RAMPAGE!" : "R = RAMPAGE!") : "RAMPAGE", mx0 + mw / 2, my + 13);
     };
-    drawRampMeter("A", W - 104);
-    if (G.humanB) drawRampMeter("B", W - 204);
-
-    // compact temperature + time-of-day dial (hidden under the practice tips bar)
-    if (!G.practice && G.stadium && ["live", "presnap", "dead", "playcall", "defcall", "kick", "ptchoice"].includes(G.state)) {
-      const dx = W - 30, dy = 44, r = 9;
-      cx.fillStyle = "rgba(4,10,7,.75)";
-      cx.beginPath(); cx.arc(dx, dy, r + 2, 0, Math.PI * 2); cx.fill();
-      // sun arcs across the dial by time of day; moon at night; bulb icon in domes
-      cx.strokeStyle = "rgba(255,255,255,.25)"; cx.lineWidth = 1;
-      cx.beginPath(); cx.arc(dx, dy, r, 0, Math.PI * 2); cx.stroke();
-      if (G.stadium.dome) {
-        cx.fillStyle = "#f4e9c0"; cx.fillRect(dx - 2, dy - 4, 4, 5); cx.fillRect(dx - 1, dy + 2, 2, 2); // roof light
-      } else {
-        const ang = { day: -Math.PI / 2, dusk: -Math.PI / 8, night: Math.PI / 2 }[G.stadium.time] || -Math.PI / 2;
-        const sx2 = dx + Math.cos(ang) * (r - 3), sy2 = dy + Math.sin(ang) * (r - 3);
-        cx.fillStyle = G.stadium.time === "night" ? "#cfd8ea" : "#ffd23f";
-        cx.beginPath(); cx.arc(sx2, sy2, 3, 0, Math.PI * 2); cx.fill();
-      }
-      // TEXT BOX: this readout had none -- it sat on bare grass next to the
-      // dial, so it was only legible over dark turf, and a checker has nothing
-      // to measure it against. A plate measured from the string fixes both.
-      const t = G.weather.temp != null ? G.weather.temp : 72;
-      const ts = t + "°F";
-      cx.font = PF(7); cx.textAlign = "right";
-      const tw2 = Math.ceil(cx.measureText(ts).width);
-      cx.fillStyle = "rgba(4,10,7,.75)";
-      cx.fillRect(dx - 17 - tw2, dy - 6, tw2 + 5, 13);
-      cx.fillStyle = t <= 32 ? "#8ecafc" : t >= 85 ? "#ff8a5c" : "#9db0a4";
-      cx.fillText(ts, dx - 14, dy + 3);
+    // the halftime games own the top-right corner (their SKIP chip lives there)
+    if (G.state !== "halftime") {
+      drawRampMeter("A", 6);
+      if (G.humanB) drawRampMeter("B", 25);
     }
   }
 
@@ -14791,6 +15710,23 @@
       cx.restore();
       return;
     }
+    // An ordinary result is a caption over the stands, clear of the field and
+    // of the two chips that share this row. Full width is for the big moments
+    // (mega) and for period breaks, where there is no play to watch.
+    if (b.tier === "mid" && ["live", "presnap", "dead", "kick", "kickfly", "ptchoice"].includes(G.state)) {
+      const maxW = 500;
+      const hs = fitFont(b.text, maxW - 24, 14, 9), ss = b.sub ? fitFont(b.sub, maxW - 24, 10, 8) : 0;
+      const bw = Math.min(maxW, 24 + Math.ceil(Math.max(withFont(PF(hs), () => cx.measureText(b.text).width),
+        b.sub ? withFont(PF(ss), () => cx.measureText(b.sub).width) : 0)));
+      const by = 52, bh = b.sub ? 40 : 26, bx = Math.round(W / 2 - bw / 2);
+      cx.fillStyle = "rgba(4,10,7,.94)"; cx.fillRect(bx, by, bw, bh);
+      cx.fillStyle = "#ffd23f"; cx.fillRect(bx, by, bw, 2);
+      cx.textAlign = "center";
+      fitText(b.text, W / 2, by + 20, maxW - 24, 14, 9);
+      if (b.sub) { cx.fillStyle = "#f4f6f1"; fitText(b.sub, W / 2, by + 35, maxW - 24, 10, 8); }
+      cx.restore();
+      return;
+    }
     cx.fillStyle = "rgba(5,12,8,.8)"; cx.fillRect(0, H / 2 - 58, W, 104);
     cx.fillStyle = "#ffd23f"; cx.fillRect(0, H / 2 - 58, W, 4); cx.fillRect(0, H / 2 + 42, W, 4);
     cx.textAlign = "center";
@@ -14814,8 +15750,7 @@
     if (G.showBox) return;   // the box score owns the screen while it is open
     const won = G.score.A > G.score.B, tie = G.score.A === G.score.B;
     const cw = 600, cx0 = W / 2 - cw / 2, cy = 40;
-    cx.fillStyle = "#0d2519"; cx.fillRect(cx0, cy, cw, 176);
-    cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(cx0, cy, cw, 176);
+    panel(cx0, cy, cw, 176);
     cx.textAlign = "center"; cx.font = PF(22); cx.fillStyle = "#ffd23f";
     cx.fillText(G.ot ? "FINAL · OVERTIME" : "FINAL", W / 2, cy + 34);
     const side = (ab, x, score, mine) => {
@@ -14840,7 +15775,7 @@
     cx.fillText("YOUR DAY: " + Math.round(G.stats.passYds + G.stats.rushYds) + " TOTAL YDS · " + G.stats.tds + " TD", W / 2, y); y += 28;
     if (G.pog) {
       cx.font = PF(11); cx.fillStyle = "#ffd23f";
-      fitText("🏆 PLAYER OF THE GAME: " + G.pog.name, W / 2, y, 800, 11, 8); y += 20;
+      fitText("PLAYER OF THE GAME: " + G.pog.name, W / 2, y, 800, 11, 8); y += 20;
       cx.font = PF(9); cx.fillStyle = "#f4f6f1"; fitText(G.pog.line, W / 2, y, 760, 9, 7); y += 30;
     }
     // your top three stat lines, so the box score's payoff is on this screen
@@ -14848,7 +15783,7 @@
       .map((s) => ({ s, v: (s.passYds || 0) + (s.rushYds || 0) + (s.recYds || 0) + (s.tkl || 0) * 4 + (s.sacks || 0) * 10 + (s.defInt || 0) * 15 }))
       .filter((r) => r.v > 0).sort((a, b) => b.v - a.v).slice(0, 3);
     if (tops.length) {
-      cx.fillStyle = "#0d2519"; cx.fillRect(W / 2 - 300, y - 14, 600, tops.length * 18 + 12);
+      panel(W / 2 - 300, y - 16, 600, tops.length * 18 + 14); cx.textAlign = "center";
       tops.forEach((r, i) => {
         const s = r.s, parts = [];
         if (s.att) parts.push(s.cmp + "/" + s.att + " · " + s.passYds + " YDS · " + s.passTd + " TD" + (s.passInt ? " · " + s.passInt + " INT" : ""));
@@ -14860,12 +15795,12 @@
       });
       y += tops.length * 18 + 16;
     }
-    cx.font = PF(12); cx.fillStyle = Math.sin(performance.now() / 300) > 0 ? "#ffd23f" : "#8a6"; cx.textAlign = "center";
-    cx.fillText("ENTER / TAP = CONTINUE  ·  B = BOX SCORE", W / 2, Math.max(y + 20, 470));
+    uiButton(W / 2 - 230, Math.max(y + 4, 462), 460, 44, { label: "ENTER / TAP = CONTINUE  ·  B = BOX SCORE", hot: true, size: 10 });
   }
   function drawBoxScore() {
-    cx.fillStyle = "rgba(5,12,8,.94)"; cx.fillRect(40, 40, W - 80, H - 80);
-    cx.strokeStyle = "#ffd23f"; cx.strokeRect(40, 40, W - 80, H - 80);
+    cx.fillStyle = "rgba(4,12,8,.8)"; cx.fillRect(0, 0, W, H);
+    panel(40, 40, W - 80, H - 80);
+    cx.fillStyle = UI.hi; cx.fillRect(44, 42, W - 88, 42);
     cx.textAlign = "center"; cx.font = PF(13); cx.fillStyle = "#ffd23f";
     cx.fillText("BOX SCORE  ·  " + (G.my || "") + " " + G.score.A + " — " + (G.opp || "") + " " + G.score.B, W / 2, 70);
     const lines = Object.values(G.gameStats || {});
@@ -14886,7 +15821,7 @@
     };
     cx.font = PF(8); cx.textAlign = "left";
     [["A", 70, G.my], ["B", W / 2 + 30, G.opp]].forEach(([side, x0, ab]) => {
-      cx.fillStyle = ab && TEAMS[ab] ? TEAMS[ab][2] : "#ffd23f";
+      cx.fillStyle = ab && TEAMS[ab] ? hudColor(ab) : "#ffd23f";
       cx.font = PF(10);
       cx.fillText(ab || side, x0, 100);
       cx.font = PF(7); cx.fillStyle = "#f4f6f1";
@@ -14918,23 +15853,20 @@
     ["deinony", "CB DEINONYCHUS"], ["quetz", "S QUETZALCOATLUS"], ["trex", "T-REX"],
   ];
   function drawGallery() {
-    cx.fillStyle = "rgba(5,12,8,.95)"; cx.fillRect(0, 0, W, H);
-    cx.textAlign = "center"; cx.font = PF(14); cx.fillStyle = "#ffd23f";
-    cx.fillText("MEET THE HERD", W / 2, 40);
+    ensureSheets();
+    uiPage("MEET THE HERD", "G = CLOSE");
     const sheet = G.sheets.A;
     if (!sheet) return;
     const t = performance.now() / 220 | 0;
     for (let i = 0; i < GALLERY.length; i++) {
       const [key, label] = GALLERY[i];
-      const spr = sheet[key];
-      const gx = 100 + (i % 4) * 210, gy = 58 + ((i / 4) | 0) * 158;
-      const frameCount = key === "quetz" ? Math.min(2, spr.n) : spr.n;
-      cx.drawImage(spr.R[t % frameCount], gx, gy, spr.w * 2.0, spr.h * 2.0);
+      const gx = 132 + (i % 4) * 210, gy = 76 + ((i / 4) | 0) * 146;
+      panel(gx - 62, gy, 190, 134); cx.fillStyle = "#2f8f45"; cx.fillRect(gx - 56, gy + 6, 178, 98); cx.textAlign = "center";
+      uiDino(key, "KC", gx + 33, gy + 100, 96, { ms: 220, look: null });
+      cx.textAlign = "center";
       cx.font = PF(8); cx.fillStyle = "#f4f6f1";
-      cx.fillText(label, gx + spr.w, gy + spr.h * 2.0 + 14);
+      cx.fillText(label, gx + 33, gy + 122);
     }
-    cx.font = PF(9); cx.fillStyle = "#9db0a4";
-    cx.fillText("G TO CLOSE", W / 2, H - 20);
   }
 
   function drawQAOverlay() {
@@ -14949,8 +15881,8 @@
   }
 
   function drawHelp() {
-    cx.fillStyle = "rgba(5,12,8,.9)"; cx.fillRect(90, 60, W - 180, H - 120);
-    cx.strokeStyle = "#ffd23f"; cx.strokeRect(90, 60, W - 180, H - 120);
+    panel(90, 60, W - 180, H - 120);
+    cx.fillStyle = UI.hi; cx.fillRect(94, 62, W - 188, 52);
     cx.textAlign = "left"; cx.font = PF(14); cx.fillStyle = "#ffd23f";
     cx.fillText("HOW TO PLAY DINO BOWL", 120, 100);
     cx.font = PF(9); cx.fillStyle = "#f4f6f1";
@@ -14960,7 +15892,7 @@
       " Q / E audible ..... SPACE = snap",
       " PULL BACK ......... hold click, drag backward, release = lob",
       " SPACE / R-CLICK ... BULLET pass while aiming (fast + flat)",
-      " WASD run · SHIFT juke · E dive · X throwaway",
+      " RUN: W/S cut · SHIFT juke · F stiff-arm · E dive · X throwaway",
       " Q while running ... aim a LATERAL (backward, live ball!)",
       " QB sneak / handoff behind the line can still THROW",
       "",
@@ -15010,7 +15942,7 @@
     // rather than quietly un-fixing an overflow.
     textfit: { withFont, fitFont, fitText, ellipsize, wrapLines, wrapText },
     cardGeom: () => ({ cw: cardRects([{}, {}, {}, {}])[0].w, gap: 16 }),
-    presnapFooter: () => ({ w: 740, tw: 720 }),
+    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, depth, starters, roster, teamOvr, weekGoal, WEEK_GOALS, EVENTS, openSquad, openOffice, depthBtns, depthPress, goHub, moodOf, energyOf, genMarket, startOffseason, offseasonPick, playoffOpp, OWNER, divRank, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
     ptReplayGeom: ptReplayRect,
     kickTitleW: () => KICK_TITLE_W,
     selCardGeom: selCardRect,

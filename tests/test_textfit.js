@@ -74,40 +74,40 @@ function fits(name, text, font, maxW) {
 
   // ---------------------------------------------- the boxes that were broken
   // 1. MENU cards. cw 284, copy starts 60px in past the mascot, 12px right pad.
-  const CARD_TW = 284 - 60 - 12;
+  const CARD_TW = 296 - 62 - 24;   // MORE MODES button, less its icon well and padding
   const MENU_DESCS = [
     "one game, any matchup",
     "you vs a friend on one screen",
-    "auto-queue — get paired with a random player online",
-    "host a private game, share the link with a friend",
-    "free reps: passing, running, punch, flight, RAMPAGE",
+    "get paired with a random player online",
+    "send a friend a private link",
+    "free reps, no scoreboard",
     "pick up where the herd left off",
-    "17 games + playoffs + the DINO BOWL",
-    "create a dino, take the DINOLICK, get drafted",
-    "all 32 starting quarterbacks, dino-fied",
-    "everything explained — even Cover 4 and Tampa 2",
-    "every player ranked: speed, strength, jump…",
+    "17 weeks, playoffs, the DINO BOWL",
+    "create a dino and get drafted",
+    "all 32 starters, dino-fied",
+    "the whole game, explained",
+    "every player, ranked",
     "draw your own play, run it in games",
-    "defense snaps · halftime shows · quarter length · flow",
+    "difficulty, sound, flow",
   ];
   if (T) {
     let worst = 0, worstS = "";
     for (const d of MENU_DESCS) {
-      const ls = T.withFont(PF(7), () => T.wrapLines(d, CARD_TW, 2));
+      const ls = T.withFont(PF(8), () => T.wrapLines(d, CARD_TW, 2));
       for (const l of ls) {
-        const w = measureTextWidth(l, PF(7));
+        const w = measureTextWidth(l, PF(8));
         if (w > worst) { worst = w; worstS = l; }
       }
     }
     check("menu: every card description wraps INSIDE the card", worst <= CARD_TW,
       "widest wrapped line " + worst.toFixed(0) + "px in " + CARD_TW + "px: " + JSON.stringify(worstS));
     check("menu: descriptions are no longer chopped at a hard 34 characters",
-      T.withFont(PF(7), () => T.wrapLines(MENU_DESCS[2], CARD_TW, 2)).join(" ")
+      T.withFont(PF(8), () => T.wrapLines(MENU_DESCS[2], CARD_TW, 2)).join(" ")
         .indexOf("random player online") >= 0);
   }
-  // the card TITLE with its emoji icon, at the selected (larger) size
+  // the button TITLE (icons are drawn art now, not emoji in the string), at the selected (larger) size
   fits("menu: widest title + icon fits the card at PF(10)",
-    "🤜🤛 2-PLAYER VERSUS", PF(10), CARD_TW);
+    "2-PLAYER VERSUS", PF(10), CARD_TW);
 
   // 2. PLAY-CALL cards. Signature play names are the long ones.
   const SIGS = ["IMMACULATE RECEPTION", "MINNEAPOLIS MIRACLE", "MUSIC CITY MIRACLE",
@@ -127,12 +127,16 @@ function fits(name, text, font, maxW) {
 
   // 3. PRESNAP footer plate — was 78 chars at PF(9) (702px) inside a 580px plate
   const PRESNAP = [
-    "HOLD YOUR QB & PULL BACK = SNAP + THROW  ·  SPACE = SNAP  ·  Q/E = CHANGE PLAY",
-    "TAP A DINO TO CONTROL HIM  ·  SPACE = SNAP  ·  Q/E = CHANGE DEFENSE",
+    "PULL BACK ON YOUR QB TO THROW  ·  SPACE TO SNAP",
+    "CLICK A DINO TO CONTROL HIM  ·  SPACE TO START",
+    "TAB SWITCH  ·  SPACE JUMP  ·  E DIVE  ·  JUMP + F PUNCH",
+    "W / S CUT  ·  SHIFT JUKE  ·  F STIFF-ARM  ·  E DIVE",
   ];
   const plate = D.presnapFooter ? D.presnapFooter() : { w: 740, tw: 720 };
   check("presnap: the footer plate stays on the canvas", plate.w <= W - 40, plate.w);
-  for (const s of PRESNAP) fits("presnap: footer copy fits its plate", s, PF(9), plate.tw);
+  for (const s of PRESNAP) fits("presnap: footer copy fits its plate", s, PF(10), plate.tw);
+  // the player plate is x 10-260; the hint used to run straight across it
+  check("footer: the hint strip starts right of the player plate", plate.x >= 262, plate.x);
 
   // 4. PRACTICE tips strip — full canvas width, was 1057px at PF(7)
   const TIPS = [
