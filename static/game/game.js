@@ -13480,20 +13480,20 @@
   // every starter gets a hand-written identity true to the real player,
   // plus a unique pixel feature (no two neighbors look the same)
   const QB_ID = {
-    ARI: ["STEADY VET", "clipboard"], ATL: ["LEFTY LASER", "lefty"],
+    ARI: ["MINSHEW MANIA", "stache"], ATL: ["RESURRECTION", "wings"],
     BAL: ["FASTEST QB ALIVE", "speed"], BUF: ["THE HOWITZER", "bigarm"],
     CAR: ["MIGHTY MITE", "small"], CHI: ["ICEMAN", "visor"],
     CIN: ["ELITE? ELITE.", "beard"], CLE: ["PRIME JR.", "chain"],
-    DAL: ["AMERICA'S ARM", "star"], DEN: ["THE PROFESSOR", "visor"],
+    DAL: ["AMERICA'S ARM", "star"], DEN: ["CLUTCH O'CLOCK", "clock"],
     DET: ["ICE COLD", "shades"], GB: ["CHEESEHEAD", "cheese"],
-    HOU: ["SMOOTH OPERATOR", "chain"], IND: ["RESURRECTION", "headband"],
+    HOU: ["SMOOTH OPERATOR", "chain"], IND: ["MOONSHOT", "moon"],
     JAX: ["SUNSHINE", "hair"], KC: ["NO-LOOK MAGIC", "mohawk"],
     LA: ["NO-BLINK BOMBS", "beard"], LAC: ["BOLT FROM ZEUS", "bolt"],
-    LV: ["COMEBACK KING", "headband"], MIA: ["QUICKEST RELEASE", "speed"],
-    MIN: ["THE JOYSTICK", "gamepad"], NE: ["THE NEW HOPE", "star"],
-    NO: ["SNAKE BITE", "rattle"], NYG: ["DART BY NAME", "bolt"],
+    LV: ["BAMBI", "spots"], MIA: ["SECOND WAVE", "surf"],
+    MIN: ["COMEBACK KING", "crown"], NE: ["THE NEW HOPE", "star"],
+    NO: ["SHUCK 'EM", "corn"], NYG: ["DART BY NAME", "bolt"],
     NYJ: ["NEVER WROTE BACK", "letter"], PHI: ["TUSH PUSHER", "bigarm"],
-    PIT: ["THE MYSTIC", "beard"], SEA: ["SEEING GHOSTS", "ghost"],
+    PIT: ["RED NOSE RUDOLPH", "antlers"], SEA: ["SEEING GHOSTS", "ghost"],
     SF: ["GAME MANAGER", "clipboard"], TB: ["FIRED UP", "flame"],
     TEN: ["ROCKET WARD", "bolt"], WAS: ["HAIL MARYLAND", "vr"],
   };
@@ -13512,17 +13512,19 @@
     cocoa: ["#7d5238", "#4c2f1f", "#c79f80", "#ffd23f"], bone: ["#d8cdb4", "#978a6c", "#f6f0e0", "#8a2f1d"],
     ink: ["#4a4f63", "#292c3b", "#959cb3", "#b48cff"], lime: ["#8fc53a", "#567f1a", "#dcf0a0", "#7a2f9c"],
     frost: ["#a9dcf2", "#6aa5c4", "#eafaff", "#ffffff"], tiger: ["#f08a2e", "#b0561a", "#ffe6c4", "#1a1a20"],
-    storm: ["#6470cc", "#3d4690", "#cdd2f7", "#fff04d"],
+    fawn: ["#b8783f", "#7d4b22", "#f6e3c2", "#ffffff"], storm: ["#6470cc", "#3d4690", "#cdd2f7", "#fff04d"],
   };
-  // one signature a stranger could match to the nickname in QB_ID, then a detail
+  // one signature a stranger could match to the nickname in QB_ID, then a detail.
+  // Waiting for a job (their gear is still drawn): Kyler Murray "olive small
+  // headset gamepad" THE JOYSTICK, Aaron Rodgers "plum wizard beard" THE MYSTIC.
   const QB_LOOK = {
-    ARI: "sand beard clipboard", ATL: "teal laser lefty", BAL: "ink speed zoom", BUF: "moss cannon eyeblack",
-    CAR: "sand small cape", CHI: "frost ice visor frost", CIN: "tiger shades tigerstripes chain", CLE: "coral goldvisor chain watch",
-    DAL: "gold cowboy usa", DEN: "olive gradcap glasses book", DET: "slate beanie shades", GB: "mint cheese",
-    HOU: "coral fedora chain", IND: "bone halo wings", JAX: "moss hair sun", KC: "teal mohawk blindfold",
-    LA: "ash wideeye beard bomb", LAC: "storm hair beard zap", LV: "cocoa crown chain", MIA: "coral mullet quick",
-    MIN: "olive small headset gamepad", NE: "sky star saber", NO: "olive rattle beads", NYG: "gold bullseye dart",
-    NYJ: "sand headband letter", PHI: "ash pusher bigarm", PIT: "plum wizard beard", SEA: "lime ghost wideeye",
+    ARI: "sand mullet headband shades stache", ATL: "bone halo wings", BAL: "ink speed visor wingshoes", BUF: "moss cannon eyeblack",
+    CAR: "sand small cape", CHI: "frost shards nails snowball", CIN: "tiger shades tigerstripes chain", CLE: "coral goldvisor chain watch",
+    DAL: "gold cowboy usa", DEN: "olive clock eyeblack", DET: "slate beanie shades", GB: "mint cheese",
+    HOU: "coral fedora chain", IND: "rust goldvisor moon pack", JAX: "moss hair sun", KC: "teal mohawk sideeye sparkle",
+    LA: "ash wideeye beard bomb", LAC: "storm hair beard zap", LV: "fawn ears doe spots", MIA: "coral surf shades",
+    MIN: "cocoa crown chain", NE: "sky saber robe", NO: "plum corn beads", NYG: "gold bullseye dart",
+    NYJ: "sand headband letter", PHI: "ash pusher bigarm", PIT: "cocoa antlers rednose", SEA: "lime ghost wideeye",
     SF: "slate headset clipboard", TB: "rust flame angry beard", TEN: "mint rocket visor", WAS: "sky dreads vr",
   };
   const LEGEND_LOOK = {

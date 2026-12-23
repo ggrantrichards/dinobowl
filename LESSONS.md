@@ -204,3 +204,9 @@ before touching physics, animation, clock, or audio code.
     looks are data: `QB_LOOK` and `LEGEND_LOOK` in `game.js`, a hide plus gear, no
     two alike. Gear is stamped into each cel; never lay it over the sprite, where
     it drifts off in dives and falls.
+32. **An injured starter keeps his job; a cut, traded or benched one does not**
+    (owner's rule). The rule also covers the replacement: when a starter is cut,
+    the spot goes to whoever was NAMED next, even if he is hurt now and a third
+    man is playing. Starters live in `qb_starters.py`, not in the stat cache.
+    A QB look needs one thing you can name at 40 px (a clock, antlers, a
+    surfboard). Speed lines, a blindfold and icicles all read as noise.
