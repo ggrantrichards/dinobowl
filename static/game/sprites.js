@@ -775,143 +775,220 @@
   }
 
   // =========================================================================
-  // THE TOY PAINTER — every dinosaur on screen is drawn here
+  // BIG HEADS — every dinosaur on screen is drawn here
   // =========================================================================
-  // Sixteen fat cells across, flat colour, a dot for an eye. The maps above
-  // give the body and the pose (and still own the masks and ball anchors);
-  // this swaps in a bigger, rounder head with the one thing that says which
-  // dinosaur he is, shortens the legs, and puts on whatever he wears.
+  // The owner's pick of four concepts: little upright dinosaurs with huge
+  // heads. Each species has its OWN head and its OWN body, so you can name him
+  // from the outline alone. The 16x16 maps above still own the physics (masks,
+  // timing, ball anchors); BUDS and poseOf() own the picture.
   const mix = (a, b, t) => {
     const n = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), p = n(a), q = n(b);
     return "#" + p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, "0")).join("");
   };
-  // [x, y, rows] on the standing map. h helmet, b hide, d shadow, l belly,
-  // H ear hole, p accent, c horn and bone, o beak, w teeth, k eye
-  const HEADS = {
-    troodon: [8, 1, ["..hhhh..", ".hhhhhh.", "hhHhbkb.", ".hhbbkbb", "..bbbbbb", "..bldd.."]],
-    carno: [8, 1, ["..c..c..", "..hhhh..", ".hhhhhh.", "hhHhbkb.", ".hhbbkbb", "..bbbbbb", "..bldd.."]],
-    pachy: [7, 0, ["...cccc..", "..cccccc.", "..cccccc.", ".hHhbkb..", ".hhbbkbb.", "..bbbbbb.", "..bldd..."]],
-    veloci: [8, 1, ["..hhhh..", "phhhhhh.", ".hHhbkb.", "phbbbkbb", "..bbbbbb", "..bldddd"]],
-    deino: [8, 1, ["..hhhh..", ".hhhhhh.", "hhHhbkb.", ".hhbbkoo", "..bbbooo", "..bbb..."]],
-    trike: [5, 1, ["..php......", ".hhhhh..cc.", "phhhhhhcc..", ".hhhhbbbb.c", "phhhhbkbbcc", ".hhhhbkbbbb", "..hhhbbbboo"]],
-    stego: [10, 4, [".hhhh.", "hhhhhh", "hHhbkb", ".hbbkb", ".bbbbb"]],
-    allo: [8, 1, ["..hhhpp.", ".hhhhhp.", "hhHhbkbb", ".hhbbkbb", "..bbbbbb", "..blwdwd"]],
-    spino: [8, 2, ["..hhh...", ".hhhhh..", "hHhhkb..", ".hbbkbbb", ".bbbbbbb", "..bdwdwd"]],
-    deinony: [8, 1, ["p.hhhh..", ".hhhhhh.", "phHhdkd.", ".hhddkbb", "p.bbbbbb", "..bldddd"]],
-    quetz: [6, 0, ["pp........", ".pphhh....", "..hhhhh...", "..hHbkb...", "..hbbkoooo", "...bbboo.."]],
-    trex: [7, 0, ["..hhhhh..", ".hhhhhhh.", ".hhhhhbb.", ".hHhbbkbb", ".hhbbbkbb", "..bbbbbbb", "..bbwdwdw", "..blll..."]],
-  };
-  // two poses the folded maps cannot give at this size: flat out in the air,
-  // and flat out on the grass
-  const FLYING = ["d...............", "ddb.jjjj........", ".bbjjjjjjj......", "ddbjjjjjjjb.....", "..bbllllbb......"];
-  const FLOPPED = ["..djjjjjjj......", "ddbjjjjjjj......", "ddbjjjjjjjbb....", "dbbbjjjjjjbbb...", "dbbbbllllllbbb.."];
-  const PLATES = [2, 1, ["...p..p...", ".p.pp.pp..", "pppppppp.p", "PpPpPpPppp"]];   // stego's back
   const lumOf = (h) => { const n = parseInt(h.slice(1), 16); return .3 * (n >> 16) + .59 * ((n >> 8) & 255) + .11 * (n & 255); };
-  const cellsOf = (map, ch) => { const r = []; map.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === ch) r.push([x, y]); }); return r; };
-  const meanOf = (a) => a.length ? [a.reduce((s, p) => s + p[0], 0) / a.length, a.reduce((s, p) => s + p[1], 0) / a.length] : null;
+  // A 22-cell square; feet stand on row 20. h helmet, H ear hole, j jersey,
+  // b hide, d shadow, l belly, p accent, P dark accent, c horn, o beak,
+  // w tooth, k eye, r cheek. legs: [back hip, front hip, thickness]
+  const BUDS = {
+    troodon: { hide: ["#3aa06b", "#256b47", "#a8d9b0", "#e8d44d"], legs: [8, 12, 2], arm: [14, 14], reach: 3,
+      head: [6, 1, ["...hhhhhh....", "..hhhhhhhh...", ".hhhhhhhhhh..", ".hhhhhbbkbb..", ".hhHhbbbkbbb.", ".hhhbbbbkbbbb", ".hhhbrbbbbbbb", "..hhbbbbdddd.", "...bbbbbbbb.."]],
+      body: [1, 10, ["........jjjjj..", ".......jjjjjj..", "p......jjjjjj..", "pb.....jjjjjj..", "dbb...jjjjjjj..", ".bbbbbbjjjjl...", "..dbbbbblll...."]] },
+    carno: { hide: ["#b8452e", "#77281a", "#eebb92", "#3b2020"], legs: [7, 12, 3], arm: [15, 13], reach: 2,
+      head: [6, 0, [".cc.....cc...", ".ccc...ccc...", "..cchhhcc....", "..hhhhhhhh...", ".hhhhhhhhbb..", ".hhhhbbbkbb..", ".hhHhbbbkbbb.", ".hhhbrbbbbbb.", "..hhbbbdddd..", "...bbbbbbbb.."]],
+      body: [1, 10, [".......jjjjjj..", "b.....jjjjjjj..", "bb....jjjjjjjj.", "dbb..jjjjjjjjj.", "dbbbbjjjjjjjj..", ".bbdbbjjjjll...", "..dbbbbbllll..."]] },
+    pachy: { hide: ["#9a9440", "#625d24", "#dcd7a0", "#f0e2bd"], legs: [8, 12, 2], arm: [14, 14], reach: 3,
+      head: [6, 0, ["....cccccc...", "...cccccccc..", "..cccccccccc.", "..cccccccccc.", ".pdpdpdpdpdp.", ".hhhbbbkbbb..", ".hHhbbbkbbbb.", ".hhbrbbbbbbb.", "..hbbbbdddd..", "...bbbbbbb..."]],
+      body: [1, 10, ["........jjjjj..", ".......jjjjjj..", "b......jjjjjjj.", "bb....jjjjjjj..", "dbb...jjjjjjj..", ".bbbbbbjjjll...", "..dbbbbblll...."]] },
+    veloci: { hide: ["#d99a3d", "#8a5320", "#f6dcaa", "#e2542b"], legs: [7, 11, 2], arm: [13, 14], reach: 4, quill: 1,
+      head: [5, 3, ["p..hhhhhh.......", "pphhhhhhhh......", ".phhhhhhhbb.....", "pphhhhbbkbbb....", ".phhHhbbkbbbbbb.", "..hhhbbbbbbbbbbb", "..hhbbbbbddddddd", "....bbbbbbbbb..."]],
+      body: [0, 11, ["p......jjjjjj..", "pp.....jjjjjj..", "ppbb..jjjjjjj..", ".pbdbbbjjjjj...", "..bbdbbjjjl....", "....bdbblll...."]] },
+    deino: { hide: ["#8d6aa8", "#573f70", "#d9c6e4", "#f4f0fa"], legs: [7, 12, 3], arm: [15, 13], reach: 5, claws: 1,
+      head: [7, 1, ["...hhhhhh....", "..hhhhhhhh...", ".hhhhhhhhb...", ".hhhhbbkbb...", ".hHhbbbkbbb..", ".hhhbbbbboooo", ".hhbrbbboooo.", "..hbbbbbbooo.", "...bbbbbb...."]],
+      body: [0, 8, ["....ddd.........", "...dbbbb........", "..dbbbbbjjjjj...", "..bbbbbjjjjjjj..", "p.bbbbjjjjjjjj..", "ppbbbbjjjjjjjj..", "pbbbbbjjjjjjj...", "p.bbbbbjjjjll...", "...dbbbbllll...."]] },
+    trike: { hide: ["#8290a6", "#56627a", "#c9d3de", "#f0a23d"], legs: [4, 10, 3], quad: 1,
+      head: [7, 3, ["..p.p.p........", ".phhhhhp...cc..", "phhhhhhhp.cc...", ".hhhhhhhhcc..cc", "phhhhhbbbbccc..", ".hhhhbbkbbb..c.", "phhHhbbkbbbbcc.", ".hhhbrbbbbbbcb.", "..hhbbbbbbbbbo.", "...bbbbdddddoo.", "....bbbbbbbbo.."]],
+      body: [1, 9, ["...jjjjjj.....", ".jjjjjjjjj....", "bjjjjjjjjjj...", "bjjjjjjjjjj...", "bjjjjjjjjjj...", "bbjjjjjjjjj...", "dbbllllllbb...", "d.bbbbbbbbb..."]] },
+    stego: { hide: ["#6f9a3f", "#456526", "#c9dd9a", "#f08a2e"], legs: [4, 11, 3], quad: 1,
+      head: [14, 8, ["..hhhh..", ".hhhhhh.", ".hhhbkb.", ".hHbbkbb", ".hbrbbbb", "..bbbbbb", "..bbddd."]],
+      body: [0, 3, [".......p...p......", "......ppp.ppp.....", "...p..pPp.pPp..p..", "..ppp.pPp.pPp.ppp.", "..pPp.pPp.pPp.pPp.", "..pPpppPpppPp.pPp.", "c..Pbbbbbbbbbb.P..", "cc.bjjjjjjjjjbb...", ".cbbjjjjjjjjjjb...", ".bbbjjjjjjjjjjb...", "..bbjjjjjjjjjjb...", "..bbbjjjjjjjjbb...", "...bbllllllllb....", "...bbbbbbbbbbb...."]] },
+    allo: { hide: ["#c96f32", "#85411a", "#f0c698", "#d1262b"], legs: [7, 12, 3], arm: [15, 13], reach: 3,
+      head: [5, 0, [".......p..p...", "......ppppp...", "..hhhhhhppp...", ".hhhhhhhhbb...", ".hhhhhbbkbbb..", ".hhHhbbbkbbbb.", ".hhhbrbbbbbbb.", "..hhbbbwdwdwd.", "...bbbbbdddd..", "...bbbbbbbbb..", "....bbbbbbbb.."]],
+      body: [0, 10, ["........jjjjj...", "b......jjjjjjj..", "bb.....jjjjjjjj.", "dbb...jjjjjjjjj.", "dbbdbbjjjjjjjj..", ".bbbdbbjjjjll...", "..dbbbbbllll...."]] },
+    spino: { hide: ["#2f8292", "#1b5563", "#a5d9df", "#e2542b"], legs: [8, 13, 3], arm: [16, 14], reach: 3,
+      head: [8, 4, ["..hhhhh.......", ".hhhhhhh......", ".hhhhbkbb.....", ".hHhbbkbbb....", ".hhhbrbbbbbbbb", "..hhbbbbbbbbbb", "...bbwdwdwdwdw", "...bbbbbbbbbb."]],
+      body: [0, 1, ["....pPp.........", "...pPpPp........", "..PpPpPpP.......", "..PpPpPpP.......", ".pPpPpPpPp......", ".pPpPpPpPp......", ".pPpPpPpPp......", ".pPpPpPpPp......", ".pPpPpPpPp......", "..PpPpPpPjjjjj..", "...pPpPpjjjjjjj.", "b...pPpjjjjjjjj.", "bb...bbjjjjjjjj.", "dbbbbbbbjjjjjj..", ".dbbbbbbbjjll...", "...dbbbbbllll..."]] },
+    deinony: { hide: ["#3d4f6e", "#232f47", "#a9b8d0", "#ffd23f"], legs: [8, 12, 2], arm: [14, 14], reach: 4, sickle: 1, quill: 1,
+      head: [6, 1, [".p.p.........", ".pppphhhh....", "..phhhhhhh...", ".hhhhhhhhbb..", ".hhhhbbbkbbb.", ".hhHhpppkppbb", ".hhhbbbbbbbbb", "..hhbbbbddddd", "...bbbbbbbb.."]],
+      body: [0, 10, ["........jjjjj...", "p.......jjjjj...", "pp.....jjjjjj...", "pbb....jjjjjj...", ".bbb..jjjjjjj...", "..bbbbbjjjjl....", "...dbbbblll....."]] },
+    quetz: { hide: ["#e0cfa6", "#a88a5e", "#f8f0d8", "#d8433a"], legs: [9, 12, 1], arm: null, wing: 1,
+      head: [5, 0, ["pp..............", ".ppp.hhhh.......", "..pphhhhhh......", "...hhhhhhh......", "...hhhbbkbb.....", "...hHbbbkbbooooo", "...hhbrbbbooooo.", "....bbbbbbooo...", ".....bbbb......."]],
+      body: [1, 9, ["d........bbb..", "dd.......bbb..", "ddd.....jjjjj.", ".ddd...jjjjjj.", ".dddddbjjjjjj.", "..ddddbjjjjj..", "...dddbbjjl...", "....d..blll..."]] },
+    trex: { hide: ["#94703c", "#5f4522", "#dcc290", "#5f4522"], legs: [6, 11, 4], arm: [15, 14], reach: 1,
+      head: [4, 0, ["...hhhhhhh.......", "..hhhhhhhhh......", ".hhhhhhhhhhhh....", ".hhhhhhbbddbbb...", ".hhhhhbbbbkbbbbb.", ".hhHhhbbbbkbbbbb.", ".hhhhbbbbbbbbbbb.", ".hhhbrbbbbbbbbbb.", "..hhbbbwdwdwdwdw.", "...bbbbbdddddd...", "...bbbbbbbbbbbb..", "....bbbbbbbbbb..."]],
+      body: [0, 11, ["b.....jjjjjjjj..", "bb....jjjjjjjjj.", "bbb..jjjjjjjjjj.", "dbbbbbjjjjjjjj..", ".dbbbbbjjjjll...", "..ddbbbblllll..."]] },
+  };
+  const FLAP = [["dd..............dd", ".ddd..........ddd.", "..dddd..jj..dddd..", "...ddddjjjjdddd...", "......bjjjjb......", ".......llll......."],
+    ["..................", "......bjjjjb......", "..dddddjjjjddddd..", ".ddddddllll.ddddd.", "ddd............ddd", "d................d"]];
 
-  // o: {key, jersey, helmet, skin:[b,d,l,accent], feats, small, legend, rampage, blink, hand, action}
-  function paintDino(ctx, map0, w, h, u, o) {
-    const quad = o.key === "trike" || o.key === "stego", J0 = cellsOf(map0, "j"), span = (i) => Math.max(...J0.map((c) => c[i]), 0) - Math.min(...J0.map((c) => c[i]), 15);
-    const flop = o.action === "prone" || (o.action === "tackled" && o.fi >= 3), fly = !flop && ((!!o.action && span(1) > span(0)) || (o.action === "tackle" && o.fi >= 2)), low = o.action === "tackle" && o.fi > 2 ? 1 : 0;
-    const pad = (rows, y) => Array.from({ length: 16 }, (_, i) => rows[i - y] || "................");
-    const map = flop ? pad(quad ? ["..jjjjjj........", ...FLOPPED] : FLOPPED, quad ? 10 : 11) : fly ? pad(FLYING, 9 + low) : map0;
-    const N = 16, g = Array.from({ length: N }, () => Array(N).fill(null));
-    const [b, d, l, p] = o.skin, key = o.key, stand = SPECIES[key].frames[0];
-    const pal = { b, d, f: mix(b, d, .55), l, p, P: mix(p, "#101018", .25), j: o.jersey, h: o.helmet, H: mix(o.helmet, lumOf(o.helmet) > 60 ? "#101018" : "#ffffff", .38), w: "#f4f6f1", c: "#f0e6c8", o: "#f2a03d", k: o.rampage ? "#ff2222" : "#14141c" };
-    const set = (x, y, c) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && x < N && y >= 0 && y < N) g[y][x] = c; };
-    const at = (x, y) => (g[y] && g[y][x]) || null;
+  // What a body does in each cel: head and body shift, foot positions (how far
+  // from the hip, how high), where the hand goes. "air" and "down" lie him flat.
+  function poseOf(action, fi, idle) {
+    const S = (o) => Object.assign({ hx: 0, hy: 0, bx: 0, by: 0, a: [-1, 0], b: [1, 0] }, o);
+    if (idle) return S({ hy: fi === 1 ? 1 : 0, a: [0, 0], b: [0, 0], blink: fi === 2 });
+    const T = {
+      dive: [S({ hx: 1, hy: 1, a: [-2, 1], b: [1, 0], reach: 1 }), S({ hx: 1, hy: 1, by: -1, a: [-3, 1], b: [-1, 1], reach: 1 }), S({ lie: "air" }), S({ lie: "air", hy: 1, by: 1 })],
+      tackle: [S({ hx: 1, a: [-1, 0], b: [2, 0], reach: 1 }), S({ hx: 1, hy: 1, bx: 1, a: [-3, 0], b: [1, 0], reach: 1 }), S({ lie: "air" }), S({ lie: "air", hy: 1, by: 1 })],
+      tackled: [S({ hx: -1, a: [-1, 0], b: [2, 1], up: 1 }), S({ hx: -2, hy: 1, bx: -1, by: 1, a: [0, 0], b: [3, 2], up: 1, blink: 1 }), S({ hx: -1, hy: 3, by: 2, sit: 1, blink: 1 }), S({ lie: "down" })],
+      prone: [0, 1, 2, 3].map(() => S({ lie: "down" })),
+      catchHigh: [S({ up: 1 }), S({ hy: -1, by: -1, a: [-1, 1], b: [1, 1], up: 1 }), S({ hy: -1, by: -1, a: [-1, 2], b: [1, 2], up: 1 }), S({})],
+      catchLow: [S({ hx: 1, hy: 1 }), S({ hx: 1, hy: 2, by: 1 }), S({ hx: 1, hy: 2, by: 1 }), S({ hy: 1 })],
+      catch: [S({}), S({ hx: 1 }), S({ hx: 1, hy: 1 }), S({})],
+      diveCatch: [S({ hx: 1, hy: 1, a: [-2, 1], b: [0, 1] }), S({ lie: "air" }), S({ lie: "air" }), S({ lie: "air", hy: 1, by: 1 })],
+      throw: [S({ hx: -1, a: [-2, 0], b: [1, 0] }), S({ hx: -1, a: [-2, 0], b: [2, 1] }), S({ hx: 1, a: [-2, 0], b: [2, 0] }), S({ hx: 1, hy: 1, a: [-2, 1], b: [2, 0] })],
+      celebrate: [S({ up: 1, a: [0, 0], b: [0, 0] }), S({ hy: -1, by: -1, a: [-1, 2], b: [1, 1], up: 1 }), S({ up: 1, blink: 1, a: [0, 0], b: [0, 0] }), S({ hy: -1, by: -1, a: [-1, 1], b: [1, 2], up: 1 })],
+      stiff: [S({ hx: -1, a: [-2, 0], b: [1, 0] }), S({ a: [-2, 0], b: [2, 0] }), S({ hx: 1, a: [-2, 0], b: [2, 0] }), S({ a: [-1, 0], b: [1, 0] })],
+      shoved: [S({ hx: -1, b: [2, 0] }), S({ hx: -2, bx: -1, a: [-1, 0], b: [2, 1] }), S({ hx: -2, hy: 1, bx: -1, a: [-2, 0], b: [3, 1] }), S({ hx: -1, a: [-1, 0], b: [2, 0] })],
+      getup: [S({ lie: "down" }), S({ hy: 3, by: 2, sit: 1 }), S({ hx: 1, hy: 2, by: 1, a: [-1, 0], b: [2, 0] }), S({})],
+    };
+    if (action) return T[action][fi % 4];
+    return [S({ a: [-2, 0], b: [2, 0] }), S({ hy: -1, by: -1, a: [0, 0], b: [0, 1], swing: 1 }), S({ a: [2, 0], b: [-2, 0], swing: 1 }), S({ hy: -1, by: -1, a: [0, 1], b: [0, 0] })][fi % 4];
+  }
+
+  const PAD = 3, CELLS = 22 + 2 * PAD, GROUND = 21 + PAD;   // margin for hats, canvas side, sole line
+  // o: {key, jersey, helmet, skin, feats, small, legend, rampage, action, fi, idle, hand}
+  function paintDino(ctx, u, o) {
+    const N = CELLS, B = BUDS[o.key], P = poseOf(o.action, o.fi, o.idle), [b, d, l, p] = o.skin || B.hide;
+    const pal = { b, d, l, p, P: mix(p, "#101018", .3), j: o.jersey, h: o.helmet, H: mix(o.helmet, lumOf(o.helmet) > 60 ? "#101018" : "#ffffff", .38),
+      c: "#f6ecd0", o: "#f2a03d", w: "#ffffff", k: o.rampage ? "#ff2222" : "#14141c", r: mix(b, "#ff6b6b", .55) };
+    let g = Array.from({ length: N }, () => Array(N).fill(null));
+    const set = (x, y, c) => { x = Math.round(x) + PAD; y = Math.round(y) + PAD; if (c && x >= 0 && x < N && y >= 0 && y < N) g[y][x] = c; };
+    const box = (x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) set(x + i, y + j, c); };
+    const stamp = (x, y, rows) => rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] !== ".") set(x + i, y + j, pal[r[i]]); });
     const has = (f) => o.feats && o.feats.includes(f);
-    const stamp = ([sx, sy, rows], dx, dy) => rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] !== ".") set(sx + x + dx, sy + y + dy, pal[row[x]]); });
-    // how far a part has moved from the standing map
-    const moved = (ch) => { const a = meanOf(cellsOf(map, ch)), z = meanOf(cellsOf(stand, ch)); return a && z ? [Math.round(a[0] - z[0]), Math.round(a[1] - z[1])] : null; };
-    // chibi: the head rides low and close, hardly any neck
-    const near = quad || key === "quetz" ? [0, 0] : [key === "spino" ? 0 : -1, 1], ground = (y) => [key === "quetz" || quad ? 0 : -1, y - (HEADS[key][1] + HEADS[key][2].length - 1)];
-    const tilt = flop || fly ? null : moved("k") || moved("h") || [0, 0];
-    const head = flop ? ground(15) : fly ? ground(14 + low) : [tilt[0] + near[0] + (o.wings ? 2 : 0), tilt[1] + near[1]], torso = moved("j") || [0, 0];
-    // a fold can throw the helmet a long way: keep the head on the body
-    if (tilt && !o.wings) { head[1] = Math.min(head[1], torso[1] + 2); head[0] = Math.max(head[0], torso[0] - 2); }
-    const J = cellsOf(map, "j"), jx1 = Math.max(...J.map((c) => c[0]), 0), jy0 = Math.min(...J.map((c) => c[1]), 15), jy1 = Math.max(...J.map((c) => c[1]), 0), jx0 = Math.min(...J.map((c) => c[0]), 15);
-    const [HX, HY, HR] = HEADS[key], hx0 = HX + head[0], hy0 = HY + head[1];
+    const [HX, HY, HR] = B.head, [BX, BY, BR] = B.body, lie = P.lie, flying = o.key === "quetz" && !o.action && !o.idle && o.fi > 1;
+    const boot = o.legend ? "#ffd23f" : null, sleeve = has("sleeve") ? "#f4f6f1" : null;
+    // where the jersey sits in the standing body: gear hangs off it
+    let jx0 = 99, jx1 = 0, jy0 = 99, jy1 = 0;
+    BR.forEach((r, y) => { for (let x = 0; x < r.length; x++) if (r[x] === "j") { jx0 = Math.min(jx0, BX + x); jx1 = Math.max(jx1, BX + x); jy0 = Math.min(jy0, BY + y); jy1 = Math.max(jy1, BY + y); } });
+    let hx = HX + P.hx, hy = HY + P.hy, bx = P.bx, by = P.by;
 
-    map.forEach((row, y) => { for (let x = 0; x < row.length; x++) {
-      const c = row[x];
-      if (c === "." || c === "k" || c === "h" || c === "w") continue;
-      if (c === "p" && (key === "stego" || (x >= hx0 && y < hy0 + HR.length))) continue;   // redrawn below
-      const far = !quad && c === "b" && y > jy1 + 1 && (x > (jx0 + jx1) / 2 + 1) === !!o.stride && !flop && !fly;
-      set(x, y, far ? pal.f : c === "p" && key === "spino" && x % 2 ? pal.P : pal[c]);
-    } });
-    // a tail with some meat on it
-    if (!flop && !fly && !quad && key !== "quetz") for (const [x, y] of cellsOf(map, "d")) if (x < jx0 + 2 && y <= jy1 + 1) { set(x, y, b); if (!at(x, y + 1)) set(x, y + 1, d); }
-    // close pinholes the fold leaves in a body
-    for (let y = 1; y < 15; y++) for (let x = 1; x < 15; x++) if (!at(x, y)) { const q = [at(x - 1, y), at(x + 1, y), at(x, y - 1), at(x, y + 1)].filter(Boolean); if (q.length > 2) set(x, y, q[0]); }
-    if (key === "stego") { const back = Math.min(...J.map((c) => c[1])); stamp(PLATES, flop || fly ? 0 : torso[0], back - (flop || fly ? 4 : o.action === "tackled" && o.fi % 2 ? 6 : 5)); }
-    if (key === "spino" && (flop || fly)) stamp([2, Math.min(...J.map((c) => c[1])) - 5, ["..pPp..", ".pPpPp.", "pPpPpPp", "pPpPpPp", "pPpPpPp"]], 0, 0);
-    // a stub of an arm; it reaches when the pose has something to reach for
-    if (!["trike", "stego", "quetz"].includes(key)) {
-      const ax = jx1 - (key === "trex" ? 0 : 1), ay = Math.round((jy0 + jy1) / 2) + 1, reach = key === "deino" ? 3 : has("bigarm") ? 3 : 2;
-      let ex = ax + reach, ey = ay + 1;
-      if (o.hand) { const dx = o.hand.x - ax, dy = o.hand.y - ay, q = Math.min(1, 4 / (Math.hypot(dx, dy) || 1)); ex = Math.round(ax + dx * q); ey = Math.round(ay + dy * q); }
-      const n = Math.max(Math.abs(ex - ax), Math.abs(ey - ay), 1);
-      for (let i = 1; i <= n; i++) set(ax + (ex - ax) * i / n, ay + (ey - ay) * i / n, i === n && has("nails") ? "#ff5fb0" : has("sleeve") ? "#f4f6f1" : has("wristband") && i === n - 1 ? "#ffd23f" : d);
-      if (has("bigarm")) { set(ax + 1, ay - 1, d); set(ax + 2, ay - 1, d); set(ax + 1, ay, d); }
-      if (has("clipboard")) for (let i = 0; i < 6; i++) set(ex + i % 2, ey - 1 + (i >> 1), i === 0 ? "#8892a0" : "#e6c88c");
-      if (has("lefty") && !o.hand) { set(ex, ey - 1, "#8f4c20"); set(ex + 1, ey - 1, "#8f4c20"); set(ex, ey, "#8f4c20"); set(ex + 1, ey, "#f4f6f1"); }
+    if (flying) {
+      stamp(2, 8, FLAP[o.fi - 2]); hx = 7; hy = 5;
+    } else if (lie) {
+      layFlat();
+    } else {
+      legs(); wearBehind();
+      stamp(BX + bx, BY + by, BR);
+      wearOnBody(jx0 + bx, jx1 + bx, jy0 + by, jy1 + by);
     }
-    if (has("cape")) for (const [x, y] of [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [0, 2], [-1, 1], [-1, 2], [-1, 3], [0, 3]]) set(jx0 + x, jy0 + 1 + y, "#d6283a");
-    if (has("towel")) for (const y of [1, 2, 3]) set(jx0 + 3, jy1 + y, "#f4f6f1");
-    if (has("chain") || has("lei")) [[-2, 0], [-1, 1], [0, 1], [1, 0]].forEach(([x, y], i) => set(jx1 - 1 + x, jy0 + 1 + y, has("lei") ? (i % 2 ? "#ffd23f" : "#ff5fb0") : "#ffd23f"));
-    if (o.legend) for (const [x, y] of cellsOf(map, "d")) if (y > jy1 + 2) set(x, y, "#ffd23f");   // gold boots
+    if (o.key === "quetz" && !flying && !lie) for (let y = hy + HR.length; y < BY + by + 1; y++) box(9 + P.hx, y, 3, 1, b);
+    stamp(hx, hy, HR);
+    if (!flying) arms();
+    wearOnHead();
+    if (o.small && !lie) for (const y of [hy + 2, jy0 + 2]) { g.splice(y + PAD, 1); g.unshift(Array(N).fill(null)); }
+    if (o.small) g = g.map((r) => { const q = r.slice(); q.splice(hx + 3 + PAD, 1); q.unshift(null); return q; });
 
-    stamp(HEADS[key], head[0], head[1]);
-    if (flop && key === "deino") { set(15, 14, p); set(15, 15, p); }   // those hands
-    // where the helmet, eye and jaw ended up, for the gear
-    const loc = (ch) => { const r = []; HR.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === ch) r.push([hx0 + x, hy0 + y]); }); return r; };
-    const hat = loc("h"), top = Math.min(...hat.map((c) => c[1])), hl = Math.min(...hat.map((c) => c[0])), topRow = hat.filter((c) => c[1] === top).map((c) => c[0]);
-    const tl = Math.min(...topRow), tr = Math.max(...topRow), [ex, ey] = loc("k")[0], jaw = hy0 + HR.length - 1;
-    if (o.blink || flop) { set(ex, ey, b); set(ex, ey + 1, d); }
-    else if (o.legend && !o.rampage) set(ex, ey, "#ffd23f");
-    if (!o.feats || !o.feats.length) return finish();
-    const row = (x0, x1, y, c) => { for (let x = x0; x <= x1; x++) set(x, y, c); };
-    if (has("hair")) { const c = "#ffd970"; row(tl - 1, tr, top, c); for (let y = 1; y < 7; y++) { set(hl - 1, top + y, c); if (y < 6) set(hl, top + y, c); } set(hl - 2, top + 6, c); }
-    if (has("dreads")) for (const [x, n] of [[-1, 6], [1, 7]]) for (let y = 1; y < n; y++) set(hl + x, top + y, y === n - 1 ? "#ffd23f" : "#3a251a");
-    if (has("speed")) { row(hl - 2, hl + 1, top + 1, "#f4f6f1"); row(hl - 1, hl + 1, top + 2, "#cfe2f5"); set(hl - 3, top, "#f4f6f1"); set(hl - 2, top, "#f4f6f1"); }
-    if (has("bolt")) for (const [x, y] of [[2, 0], [1, 1], [2, 1], [1, 2]]) set(hl + x, top + y, "#ffe14d");
-    if (has("star")) for (const [x, y] of [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]]) set(hl + x, top + y, "#f4f6f1");
-    if (has("mohawk")) for (let i = 0; i < 4; i++) { set(tl + i, top - 1, o.legend ? "#ff3b2f" : "#3a2414"); set(tl - 1 + i, top, o.legend ? "#ff3b2f" : "#3a2414"); }
-    if (has("spikes")) for (let i = 0; i < 4; i += 2) { set(tl + i - 1, top, "#dfe4ea"); set(tl + i, top - 1, "#dfe4ea"); }
-    if (has("ice")) { set(tl, top - 1, "#9fe0ff"); set(tl + 2, top - 1, "#9fe0ff"); row(tl, tr, top, "#d6f3ff"); }
-    if (has("flame")) { row(tl - 1, tr, top, "#ff7a1f"); row(tl - 1, tl + 1, top - 1, "#ff4a1f"); set(tl + 1, top, "#ffd23f"); set(tl + 2, top, "#ffd23f"); set(tl - 2, top - 1, "#ff4a1f"); }
-    if (has("cheese")) { row(tl - 1, tr + 1, top, "#ffd23f"); row(tl, tr + 1, top - 1, "#ffd23f"); row(tl - 1, tr + 2, top + 1, "#ffd23f"); set(tl + 1, top, "#d99a12"); set(tr, top + 1, "#d99a12"); }
-    if (has("crown")) { for (const i of [0, 2, 4]) set(tl - 1 + i, top - 1, "#ffd23f"); row(tl - 1, tl + 3, top, "#ffd23f"); set(tl + 1, top, "#e23b2e"); }
-    if (has("halo")) row(tl, tr, top - 1, "#fff2a0");
-    if (has("headband")) { const y = Math.max(top + 1, ey - 1); row(hl, ex + 1, y, "#e8262b"); set(hl - 1, y, "#e8262b"); set(hl - 2, y + 1, "#e8262b"); }
-    if (has("visor") || has("goldvisor")) { const c = has("goldvisor") ? "#ffb52e" : "#5aa8e8"; for (const x of [-1, 0, 1]) for (const y of [0, 1]) if (at(ex + x, ey + y)) set(ex + x, ey + y, c); set(ex, ey, "#eaf6ff"); }
-    if (has("shades")) { row(ex - 2, ex + 1, ey, "#0a0a10"); set(ex - 1, ey + 1, b); set(ex, ey + 1, "#0a0a10"); set(ex + 1, ey + 1, "#0a0a10"); }
-    if (has("beard")) { const c = o.legend ? "#3b2a20" : "#e4e6ea"; row(ex - 1, ex + 1, jaw, c); row(ex - 1, ex, jaw + 1, c); }
-    if (has("eyeblack")) row(ex - 1, ex, ey + 2, "#14141c");
-    if (has("warpaint")) { set(ex - 1, ey + 2, "#e8262b"); set(ex + 1, ey + 2, "#e8262b"); }
-    if (has("scar")) { set(ex - 1, ey + 1, "#ffd9d0"); set(ex - 1, ey + 2, "#ffd9d0"); }
-    if (has("goldtooth")) set(ex + 1, jaw, "#ffd23f");
-    if (has("bandana")) { row(ex - 3, ex, jaw + 1, "#e8262b"); set(ex - 2, jaw + 2, "#e8262b"); }
-    if (has("ghost")) for (const [y, r] of [".ww.", "wkwk", "wwww", "w.ww"].entries()) for (let x = 0; x < 4; x++) if (r[x] !== ".") set(x, Math.max(0, jy0 - 6) + y, r[x] === "k" ? "#14141c" : "#f0f4ff");
-    finish();
+    ctx.fillStyle = "#10141f";
+    const ink = Math.max(1, Math.round(u / 2));
+    g.forEach((r, y) => r.forEach((c, x) => { if (c) ctx.fillRect(x * u - ink, y * u - ink, u + 2 * ink, u + 2 * ink); }));
+    g.forEach((r, y) => r.forEach((c, x) => { if (c) { ctx.fillStyle = c; ctx.fillRect(x * u, y * u, u, u); } }));
 
-    function finish() {
-      // stubby legs: take a row out of the shin and let the body sit lower
-      const upright = map.slice(jy1 + 3).some((r) => /[bd]/.test(r)) && !["prone", "tackled", "dive", "diveCatch"].includes(o.action);
-      const cuts = flop || fly || !upright || (key === "quetz" && jy1 < 9) ? 0 : o.small ? 2 : 1;
-      for (let i = 0; i < cuts; i++) { const y = Math.min(jy1 + 3 + i, 14); g.splice(y, 1); g.unshift(Array(N).fill(null)); }
-      // on a menu a jersey can match the wall behind it: ring him in ink
-      if (o.ink) { ctx.fillStyle = "#10141f"; for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (g[y][x]) ctx.fillRect(x * u - 1, y * u - 1, u + 2, u + 2); }
-      const X = (v) => Math.round(v * u);
-      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (g[y][x]) { ctx.fillStyle = g[y][x]; ctx.fillRect(X(x), X(y), X(x + 1) - X(x), X(y + 1) - X(y)); }
+    function legs() {
+      const [h0, h1, t] = B.legs, hip = BY + by + BR.length - 1, far = mix(b, d, .7);
+      const leg = (x, [off, lift], c) => {
+        const foot = 20 - lift; if (P.sit) { box(x + 1, 19, 4, 2, c); box(x + 5, 18, 1, 3, boot || (o.key === "quetz" ? pal.o : d)); return; }
+        for (let y = hip; y <= foot; y++) box(x + bx + off * (y - hip) / Math.max(1, foot - hip), y, t, 1, c);
+        const fx = Math.round(x + bx + off);
+        box(fx, foot, t + (B.quad ? 0 : 1), 1, boot || (o.key === "quetz" ? pal.o : c));
+        if (B.quad) for (let i = 0; i < t; i += 2) set(fx + i, foot, boot || pal.c); else if (!boot && o.key !== "quetz") set(fx + t, foot, has("nails") ? "#ff5fb0" : pal.c);
+        if (B.sickle) set(fx + t, foot - 1, pal.p);
+      };
+      const half = ([q, r]) => [Math.sign(q) * Math.min(1, Math.abs(q)), r];
+      if (B.quad) { leg(h0 + 2, half(P.b), far); leg(h1 + 2, half(P.a), far); leg(h0, half(P.a), b); leg(h1, half(P.b), b); }
+      else { leg(h1, P.b, far); leg(h0, P.a, b); }
+    }
+    // stretched out: head first, tail trailing, belly on the grass
+    function layFlat() {
+      const y = lie === "down" ? 20 : 17 + P.by;
+      if (B.quad) {
+        const rows = BR.slice(); if (o.key === "trike") rows.splice(3, 0, rows[3], rows[3], rows[3]); hy = y - HR.length + 1; by = y - (BY + rows.length - 1);
+        box(B.legs[0] - 2, y, 4, 1, d); stamp(BX, BY + by, rows); box(B.legs[1], y, 4, 1, d);
+        for (const x of [0, 2, 4]) { set(B.legs[0] - 3 + x, y, boot || pal.c); set(B.legs[1] - 1 + x, y, boot || pal.c); }
+        return;
+      }
+      hx = Math.min(HX + 2, 22 - Math.max(...HR.map((r) => r.replace(/\.+$/, "").length))); hy = y - HR.length + 1;
+      const top = y - (B.quill || o.key === "deino" || B.legs[2] > 2 ? 7 : 6), tip = B.quill || o.key === "troodon" || o.key === "deino" ? p : b;
+      if (o.key === "spino") stamp(0, top - 6, ["....pPpP", "..PpPpPpP", ".pPpPpPpPp", ".pPpPpPpPp", ".pPpPpPpPp", ".pPpPpPpPp"]);
+      if (B.wing) { box(-1, top - 2, 6, 1, d); box(0, top - 1, 9, 1, d); }
+      if (o.key === "deino") { box(3, top - 2, 6, 1, d); box(2, top - 1, 8, 1, b); }
+      box(-2, top - 2, 1, 2, tip); box(-2, top, 3, 2, b); box(-1, top + 2, 3, 1, d);                // tail in the air
+      box(1, top + 1, 3, y - top, b); box(3, top, hx + 1, y - top, pal.j); box(4, y, hx, 1, l);
+      box(-1, y - 1, 5, 2, mix(b, d, .7)); box(-2, y - 2, 1, 3, boot || (B.wing ? pal.o : pal.c));   // soles behind him
+      if (B.sickle) set(-2, y - 3, p);
+      if (has("cape")) box(2, top - 1, 7, 3, "#d6283a");
+    }
+    function arms() {
+      if (!B.arm) return;
+      const [ax0, ay0] = B.arm, tone = mix(b, d, .45), claw = has("nails") ? "#ff5fb0" : B.claws ? pal.c : tone;
+      if (lie) { const y = lie === "down" ? 20 : 17 + P.by, x = Math.min(21, hx + 12); box(x - Math.min(3, B.reach), y, Math.min(3, B.reach) + 1, 1, tone); set(x, y, claw); if (B.claws) box(x, y - 1, 1, 2, claw); return; }
+      const ax = ax0 + bx - 1, ay = ay0 + by - 1, r = B.reach, fat = has("bigarm") ? 2 : B.claws ? 2 : 1;
+      let tx = ax + r + 1, ty = ay + (P.swing ? 0 : 1);
+      if (P.up) { tx = ax + Math.min(6, r + 3); ty = ay - Math.min(4, r + 1); }
+      else if (o.hand) { const dx = o.hand.x + 3 - ax, dy = o.hand.y + 6 - ay, q = Math.min(1, (r + 1) / (Math.hypot(dx, dy) || 1)); tx = ax + dx * q; ty = ay + dy * q; }
+      else if (P.reach) { tx = ax + r + 1; ty = ay; }
+      else if (has("bigarm")) { tx = ax + 4; ty = ay; }
+      const n = Math.max(1, Math.round(Math.max(Math.abs(tx - ax), Math.abs(ty - ay))));
+      for (let i = 0; i <= n; i++) box(ax + (tx - ax) * i / n, ay + (ty - ay) * i / n, 1, i < n ? fat : 1, i === n ? claw : sleeve || (has("wristband") && i === n - 1 ? "#ffd23f" : tone));
+      if (B.claws) { set(tx + 1, ty, pal.c); set(tx + 1, ty + 1, pal.c); }
+      if (B.quill) { set(ax, ay + 1, p); if (n > 1) set(ax + (tx - ax) / 2, ay + (ty - ay) / 2 + 1, p); }
+      if (has("clipboard")) { box(tx, ty - 2, 3, 4, "#e6c88c"); box(tx + 1, ty - 2, 1, 1, "#8892a0"); box(tx + 1, ty, 2, 1, "#7a6236"); }
+      if (has("lefty") && !o.hand && !P.up) { box(tx, ty - 1, 3, 2, "#8f4c20"); set(tx + 1, ty - 1, "#f4f6f1"); }
+    }
+    function wearBehind() {
+      if (has("cape")) { const x = jx0 + bx - 3, y = jy0 + by; box(x + 1, y, 4, 2, "#d6283a"); box(x, y + 2, 4, 3, "#d6283a"); box(x - 1, y + 4, 2, 2, "#a81c2c"); }
+    }
+    function wearOnBody(x0, x1, y0, y1) {
+      if (has("cape")) box(x0 - 1, y0 + 1, 3, y1 - y0, "#d6283a");
+      if (has("towel")) box(x0 + 2, y1, 2, 4, "#f4f6f1");
+      if (has("chain") || has("lei")) for (let i = 0; i < 6; i++) set(x1 - 5 + i, y0 + 1 + (i === 0 || i === 5 ? 0 : i === 1 || i === 4 ? 1 : 2) - (B.quad ? 0 : 0), has("lei") ? ["#ff5fb0", "#ffd23f"][i % 2] : "#ffd23f");
+    }
+    function wearOnHead() {
+      const at = (ch) => { const r = []; HR.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] === ch) r.push([hx + x, hy + y]); }); return r; };
+      const hat = at("h"), eye = at("k"), top = Math.min(...hat.map((c) => c[1])), hl = Math.min(...hat.map((c) => c[0]));
+      const crown = hat.filter((c) => c[1] <= top + 1).map((c) => c[0]), tl = Math.min(...crown), tr = Math.max(...crown), tw = tr - tl + 1;
+      const ex = eye[0][0], ey = eye[0][1], e2 = eye[eye.length - 1][1], jaw = hy + HR.length - 1;
+      if (P.blink || lie === "down") { box(ex, ey, 1, e2 - ey + 1, b); box(ex - 1, e2, 3, 1, pal.k); }
+      else if (o.legend && !o.rampage) set(ex, ey, "#ffd23f");
+      if (!o.feats || !o.feats.length) return;
+      const RED = "#e8262b", WHITE = "#f4f6f1", GOLD = "#ffd23f";
+      if (has("hair")) { box(tl - 1, top, tw, 1, "#ffd970"); box(hl - 1, top + 1, 3, 1, "#ffd970"); box(hl - 1, top + 2, 2, 8, "#ffd970"); box(hl - 2, top + 6, 2, 5, "#e9b94a"); }
+      if (has("dreads")) for (const [x, n] of [[-1, 8], [1, 9], [3, 7]]) { box(hl + x, top + 2, 1, n, "#3a251a"); set(hl + x, top + 2 + n, GOLD); }
+      if (has("speed")) { box(hl - 3, top + 1, 6, 1, WHITE); box(hl - 2, top + 2, 5, 1, "#cfe2f5"); box(hl - 1, top + 3, 4, 1, WHITE); box(hl - 4, top, 3, 1, WHITE); }
+      if (has("bolt")) for (const [x, y] of [[3, 0], [2, 1], [3, 1], [1, 2], [2, 2], [3, 2], [2, 3], [1, 4]]) set(hl + x, top + 1 + y, "#fff04d");
+      if (has("star")) for (const [x, y] of [[2, 0], [1, 1], [2, 1], [3, 1], [0, 2], [1, 2], [2, 2], [3, 2], [4, 2], [1, 3], [3, 3]]) set(hl + x, top + 1 + y, o.legend ? GOLD : lumOf(o.helmet) > 170 ? "#1d3f8f" : WHITE);
+      if (has("mohawk")) for (let i = 0; i < tw; i++) box(tl + i, top - 1 - (i % 2), 1, 2 + (i % 2), o.legend ? "#ff3b2f" : "#3a2414");
+      if (has("spikes")) for (let i = 0; i < tw; i += 3) { box(tl + i, top - 1, 2, 2, "#dfe4ea"); set(tl + i, top - 2, "#dfe4ea"); }
+      if (has("ice")) { for (let i = 0; i < tw; i += 2) box(tl + i, top - 1 - (i % 4 ? 0 : 1), 1, 2, "#9fe0ff"); box(tl, top, tw, 1, "#d6f3ff"); }
+      if (has("flame")) { box(tl - 1, top, tw, 2, "#ff7a1f"); box(tl - 2, top - 1, 4, 2, "#ff4a1f"); box(tl - 3, top - 2, 2, 1, "#ff4a1f"); box(tl + 1, top - 2, 1, 2, "#ff4a1f"); box(tl + 2, top, 3, 1, GOLD); }
+      if (has("cheese")) { box(tl - 1, top, tw + 3, 2, GOLD); box(tl + 1, top - 1, tw + 1, 1, GOLD); box(tl + 3, top - 2, tw - 1, 1, GOLD); set(tl + 1, top, "#d99a12"); set(tl + 4, top + 1, "#d99a12"); set(tr, top - 1, "#d99a12"); }
+      if (has("crown")) { box(tl, top - 1, 6, 2, GOLD); for (const i of [0, 2, 5]) set(tl + i, top - 2, GOLD); set(tl + 2, top, RED); set(tl + 4, top, "#3b7be0"); }
+      if (has("halo")) box(tl, top - 2, tw, 1, "#fff2a0");
+      if (has("headband")) { const y = Math.max(top + 2, ey - 2); box(hl, y, ex - hl + 2, 1, RED); set(hl - 1, y + 1, RED); set(hl - 2, y + 2, RED); set(hl - 1, y + 2, "#b81a20"); set(hl - 1, y + 3, "#b81a20"); }
+      if (has("visor") || has("goldvisor")) { box(ex - 2, ey, 4, e2 - ey + 1, has("goldvisor") ? "#ffb52e" : "#4f9fe6"); box(ex - 1, ey, 2, 1, "#eaf6ff"); }
+      if (has("shades")) { box(ex - 4, ey, 6, 1, "#0a0a10"); box(ex - 2, ey + 1, 2, 1, "#0a0a10"); box(ex + 1, ey + 1, 1, 1, "#0a0a10"); set(ex, ey + 1, b); if (e2 > ey + 1) set(ex, e2, b); set(ex - 1, ey, "#8ec7ff"); }
+      if (has("beard")) { const c = o.legend ? "#3b2a20" : "#e4e6ea"; box(ex - 3, jaw, 6, 1, c); box(ex - 2, jaw + 1, 4, 1, c); box(ex - 1, jaw + 2, 2, 1, c); }
+      if (has("eyeblack")) box(ex - 1, e2 + 2, 3, 1, "#14141c");
+      if (has("warpaint")) for (const x of [-2, 0, 2]) set(ex + x, e2 + 1, RED);
+      if (has("scar")) for (const [x, y] of [[-2, -1], [-1, 0], [-1, 1], [-2, 2]]) set(ex + x, ey + y, "#ffd9d0");
+      if (has("goldtooth")) set(ex + 1, jaw - 1, GOLD);
+      if (has("bandana")) { box(ex - 5, jaw + 1, 7, 1, RED); box(ex - 3, jaw + 2, 3, 1, RED); }
+      if (has("ghost") && !lie) ["..www..", ".wwwww.", ".wkwkw.", ".wwwww.", ".w.w.w."].forEach((r, y) => { for (let x = 1; x < 6; x++) if (r[x] !== ".") set(x - 1, 5 + y + P.hy, r[x] === "k" ? "#14141c" : "#f0f4ff"); });
     }
   }
 
   // art: {key, look, idle, action, hands, hd} turns the painter on. Without it
-  // (the crowd, the little flyers) the flat map is drawn as before. Canvases
-  // may be denser than w/h: hd is the map-cell size of the art.
+  // (the crowd, the little flyers) the flat map is drawn as before. The painted
+  // canvas is bigger than the w/h physics box: draw it at +ox,+oy.
   function buildSpecies(spec, jersey, helmet, scale, rampage, art) {
     const [b, d, l] = spec.body;
     const pal = {
@@ -942,15 +1019,18 @@
     const mirrorRows = (rows) => rows.map((row) => row.map(([a, b]) => [wpx - b, wpx - a]).reverse());
     const out = { R: [], L: [], mask: { R: [], L: [] }, w: wpx, h: hpx, n: spec.frames.length };
     for (const map of spec.frames) {
-      const fi = out.R.length, u = art ? art.hd || scale : scale, cw = wpx / scale * u, ch = hpx / scale * u;
+      const fi = out.R.length, u = art ? art.hd || Math.min(3, scale) : scale, cw = art ? CELLS * u : wpx, ch = art ? cw : hpx;
       const cR = makeCanvas(cw, ch);
       const rctx = cR.getContext("2d");
       if (art) {
         const k = art.look || {};
-        paintDino(rctx, map, cw, ch, u, {
-          key: art.key, jersey, helmet, rampage, skin: k.skin || (rampage ? [pal.b, pal.d, pal.l, pal.p] : [b, d, l, spec.accent]),
-          feats: k.feats, small: k.small, fi, legend: k.legend, action: art.action, hand: art.hands && art.hands[fi],
-          ink: art.ink, blink: art.idle && fi === 2, stride: art.idle || art.action ? true : fi % 4 < 2, wings: art.key === "quetz" && !art.idle && !art.action && fi > 1,
+        // soles on the same line the flat maps stood on, centred on the box
+        out.ox = Math.round((wpx - cw) / 2); out.oy = Math.round(hpx * 15 / 16 - GROUND * u);
+        const face = BUDS[art.key].head, ky = face[2].findIndex((r) => r.includes("k"));
+        out.eye = [out.ox + (PAD + face[0] + face[2][ky].indexOf("k")) * u, out.oy + (PAD + face[1] + ky) * u];
+        paintDino(rctx, u, {
+          key: art.key, jersey, helmet, rampage, skin: k.skin, feats: k.feats, small: k.small, legend: k.legend,
+          action: art.action, fi, idle: art.idle, hand: art.hands && art.hands[fi],
         });
       } else drawMap(rctx, map, pal, scale, 0, 0);
       out.R.push(cR);
@@ -2035,7 +2115,7 @@
       frames.push(authored.map); rawAnchors.push(authored.anchor);
     }
     const pack = buildSpecies({ body: spec.body, accent: spec.accent, frames }, jersey, helmet, scale, rampage,
-      HEADS[key] && { key, look, action, hands: rawAnchors.map((a) => a.hands && a.hands[0] && { x: a.hands[0].x + .5, y: a.hands[0].y + .5 }) });
+      BUDS[key] && { key, look, action, hands: rawAnchors.map((a) => a.hands && a.hands[0] && { x: a.hands[0].x + .5, y: a.hands[0].y + .5 }) });
     const right = rawAnchors.map((anchor) => scaleActionAnchor(anchor, scale));
     pack.action = action;
     pack.compact = true;
@@ -2078,7 +2158,7 @@
     // Every action pack is built from the matching compact species map. The
     // renderer selects `sheet[species].actions[action]` when an action is live.
     const whole = (k, look, sc, rampage) => {
-      const spec = SPECIES[k], base = buildSpecies(spec, jersey, helmet, sc, rampage, HEADS[k] && { key: k, look });
+      const spec = SPECIES[k], base = buildSpecies(spec, jersey, helmet, sc, rampage, BUDS[k] && { key: k, look });
       base.actions = buildCompactActions(spec, jersey, helmet, k, sc, rampage, look);
       // Dedicated idle pack (an additive property): [stand, breath, blink].
       // The gameplay selector prefers it only when a dino is standing still,
@@ -2092,7 +2172,7 @@
     // maps, masks and anchors as his species, his own skin and gear
     const looks = {};
     Object.defineProperty(out, "dressed", { value: (k, look) => {
-      if (!look || !(HEADS[k] || k === "rampage")) return out[k];
+      if (!look || !(BUDS[k] || k === "rampage")) return out[k];
       const id = k + JSON.stringify(look);
       return looks[id] || (looks[id] = k === "rampage" ? whole("trex", look, scale * 2, true) : whole(k, look, scale, false));
     } });
@@ -2110,7 +2190,7 @@
   function buildSpeciesSprites(key, jersey, helmet, scale, look, hd) {
     const spec = SPECIES[key];
     if (!spec) return null;
-    return buildSpecies(spec, jersey, helmet, scale || 2, false, HEADS[key] && { key, look, hd, ink: true });
+    return buildSpecies(spec, jersey, helmet, scale || 2, false, BUDS[key] && { key, look, hd });
   }
 
   function buildBall(scale) {
@@ -2138,7 +2218,7 @@
     return c;
   }
 
-  window.DinoSprites = {
+  window.DinoSprites = { CELLS, GROUND,
     buildTeamSprites, buildSpeciesSprites, buildFanSprites, buildBall, buildSnowball, drawMap, makeCanvas,
     SPECIES_KEYS, FAN_SPECIES_KEYS, COMPACT_ACTION_KEYS,
   };

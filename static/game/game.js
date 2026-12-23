@@ -5765,7 +5765,7 @@
       const spr = sheet.trex, fi = ((performance.now() / 140) | 0) % spr.R.length;
       cx.fillStyle = "rgba(0,0,0,.28)";
       cx.fillRect(h.px - G.camX - 8, h.py + 2, 16, 4);
-      cx.drawImage(spr.R[fi], h.px - G.camX - spr.w / 2, h.py - spr.h + 6);
+      cx.drawImage(spr.R[fi], h.px - G.camX - spr.w / 2 + spr.ox, h.py - spr.h + 6 + spr.oy);
     }
     const title = h.kind === "snack"
       ? "🌭 SNACK SCRAMBLE — " + Math.ceil(Math.max(0, h.t)) + "s — " + h.score + " SNACKS"
@@ -5802,7 +5802,7 @@
     const sheet = G.sheets.A;
     const kx = xAtYd(78 - h.fgd + 61) - G.camX;   // spot scales with distance
     const sx = xAtYd(108 - h.fgd) - G.camX;
-    if (sheet && sheet.troodon) cx.drawImage(sheet.troodon.R[0], sx - 16, MID - 26);
+    if (sheet && sheet.troodon) cx.drawImage(sheet.troodon.R[0], sx - 16 + sheet.troodon.ox, MID - 26 + sheet.troodon.oy);
     cx.drawImage(G.ballSpr, sx + 4, MID - 6);
     // ball flight
     if (h.fly) {
@@ -5855,7 +5855,7 @@
       const spr = sheet.carno, fi = ((performance.now() / 100) | 0) % spr.R.length;
       cx.fillStyle = "rgba(0,0,0,.28)";
       cx.fillRect(h.px - G.camX - 8, MID + 2, 16 - h.jumpZ * 0.1, 4);
-      cx.drawImage(spr.R[fi], h.px - G.camX - spr.w / 2, MID - spr.h + 6 - h.jumpZ);
+      cx.drawImage(spr.R[fi], h.px - G.camX - spr.w / 2 + spr.ox, MID - spr.h + 6 - h.jumpZ + spr.oy);
     }
     drawHalfFrame("🏃 DINO DASH — " + Math.max(0, Math.round(ydAtX(h.px))) + " YDS — " + Math.ceil(Math.max(0, h.t)) + "s",
       "TAP/SPACE = HURDLE THE ROCKS · FACEPLANTS KILL YOUR SPEED · GO GO GO");
@@ -6869,13 +6869,13 @@
       const artY = Math.round(e.y - drawH + 6 - jump + poseY);
       if (e.prone && !["tackled", "shoved", "prone"].includes(pose)) { // laid-out aftermath
         cx.save(); cx.translate(e.x - G.camX, e.y); cx.rotate((e.dir >= 0 ? 1 : -1) * Math.PI / 2);
-        cx.drawImage(img, -drawW / 2, -drawH + 6); cx.restore();
+        cx.drawImage(img, -drawW / 2 + (artPack.ox || 0), -drawH + 6 + (artPack.oy || 0)); cx.restore();
       } else if (e.spin > 0) { // mid spin-move / juke rotation
         cx.save(); cx.translate(e.x - G.camX, e.y - drawH / 2 + 3 - jump);
         cx.rotate((1 - e.spin / 0.32) * Math.PI * 2 * (e.dir >= 0 ? 1 : -1));
-        cx.drawImage(img, -drawW / 2, -drawH / 2); cx.restore();
+        cx.drawImage(img, -drawW / 2 + (artPack.ox || 0), -drawH / 2 + (artPack.oy || 0)); cx.restore();
       } else {
-        cx.drawImage(img, artX, artY);
+        cx.drawImage(img, artX + (artPack.ox || 0), artY + (artPack.oy || 0));
       }
       if (f.ball.held && pose && Math.abs(f.ball.x - (e.x + (e.dir >= 0 ? 8 : -8))) < 18 && Math.abs(f.ball.y - e.y) < 12) {
         let bx = e.x - G.camX + (e.dir >= 0 ? 9 : -9), by = e.y - 15 - jump;
@@ -8692,7 +8692,7 @@
     // a carrier crosses it he loses the throw, and any half-drawn aim is cancelled
     if (e === G.carrier && e.canPass && e.team === "off" && e.x > xAtYd(G.losYd) + 2) {
       e.canPass = false;
-      if (G.aim || G.slingAnchor) { G.aim = null; G.slingAnchor = null; G.gainTag = { x: e.x, y: e.y - 34, text: "PAST THE LINE", t: 0.8 }; }
+      if (G.aim || G.slingAnchor) { G.aim = null; G.slingAnchor = null; G.gainTag = { x: e.x, y: e.y - 52, text: "PAST THE LINE", t: 0.8 }; }
     }
     let qbRamp = 1;   // a scrambling QB was 90% legs in the pocket, 100% the frame he crossed — now a 1s build
     if (e.qbRampT != null) { e.qbRampT += dt; qbRamp = 0.9 + 0.1 * clamp(e.qbRampT, 0, 1); }
@@ -12048,7 +12048,7 @@
       }
       if (e.proneT > 0 && !["tackled", "shoved", "prone"].includes(pose)) {
         cx.save(); cx.translate(e.x - G.camX, e.y); cx.rotate(e.dir * Math.PI / 2);
-        cx.drawImage(img, -drawW / 2, -drawH + 6); cx.restore();
+        cx.drawImage(img, -drawW / 2 + (artPack.ox || 0), -drawH + 6 + (artPack.oy || 0)); cx.restore();
       } else if (e.layQ && (pose === "tackled" || pose === "prone")) {
         // A body driven ACROSS the field lies across the field. The laid-out
         // cel is authored horizontal (head to the right in the R pack), so a
@@ -12061,14 +12061,14 @@
         // land off-body on a rotated cel.
         cx.save(); cx.translate(e.x - G.camX, e.y - drawH / 2 + 3);
         cx.rotate(e.layQ * Math.PI / 2);
-        cx.drawImage(img, -drawW / 2, -drawH / 2); cx.restore();
+        cx.drawImage(img, -drawW / 2 + (artPack.ox || 0), -drawH / 2 + (artPack.oy || 0)); cx.restore();
       } else if (e.spinT > 0) {
         // spin-move: a quick full rotation through the cut
         cx.save(); cx.translate(e.x - G.camX, e.y - spr.h / 2 + 3 - jump);
         cx.rotate((1 - e.spinT / 0.32) * Math.PI * 2 * e.dir);
-        cx.drawImage(img, -spr.w / 2, -spr.h / 2); cx.restore();
+        cx.drawImage(img, -spr.w / 2 + (artPack.ox || 0), -spr.h / 2 + (artPack.oy || 0)); cx.restore();
       } else {
-        cx.drawImage(img, x, y);
+        cx.drawImage(img, x + (artPack.ox || 0), y + (artPack.oy || 0));
         // Compact species action cels own throws, catches, and contact.  The
         // old canvas stroke overlays drew humanoid white/orange arms over the
         // dinosaur sprites, so they are deliberately not used as a fallback.
@@ -12089,7 +12089,7 @@
       // The celebration cel owns the read. A very short tag confirms the
       // result without replacing the dinosaur's point-and-hop with text.
       if (!G.qaCapture && e.fdCeleb > 0 && e.fdCeleb < 0.62) {
-        const ax0 = e.x - G.camX, ay0 = e.y - jump - 18;
+        const ax0 = e.x - G.camX, ay0 = e.y - jump - 34;
         cx.fillStyle = Math.sin(performance.now() / 90) > 0 ? "#ffd23f" : "#fff";
         cx.font = PF(8); cx.textAlign = "center";
         cx.fillText("1ST!", ax0, ay0 - 22);
@@ -12109,17 +12109,17 @@
         const mine = e === G.controlled;
         cx.fillStyle = mine ? "#ffd23f" : "rgba(140,200,255,.6)";
         cx.font = PF(8); cx.textAlign = "center";
-        cx.fillText("▼", e.x - G.camX, y - 8);
+        cx.fillText("▼", e.x - G.camX, y - (ramping ? 24 : 18));
       }
       // apex rampager star
       if (e.apex && (G.state === "presnap" || (G.state === "live" && G.rampage[sideOf(e)] >= 100))) {
         cx.fillStyle = "#ff5533"; cx.font = PF(8); cx.textAlign = "center";
-        cx.fillText("★", e.x - G.camX, y - 18);
+        cx.fillText("★", e.x - G.camX, y - 28);
       }
       // ready to RAMPAGE: the apex dino's eyes glow red until he goes
       if (e.apex && !ramping && G.rampage[sideOf(e)] >= 100 && (G.state === "live" || G.state === "presnap")) {
         const pulse = 0.55 + 0.45 * Math.sin(performance.now() / 120);
-        const ex = e.dir >= 0 ? x + drawW - 7 : x + 5, ey = y + 3;
+        const ex = Math.round(x + (e.dir >= 0 ? artPack.eye[0] : drawW - artPack.eye[0] - 2)), ey = Math.round(y + artPack.eye[1]);
         cx.fillStyle = "rgba(255,60,40," + (0.28 * pulse) + ")"; cx.fillRect(ex - 2, ey - 2, 6, 6);
         cx.fillStyle = "rgba(255,90,60," + (0.7 + 0.3 * pulse) + ")"; cx.fillRect(ex, ey, 2, 2);
       }
@@ -12150,7 +12150,7 @@
     if (G.state === "live" && G.carrier && G.phase === "carry") {
       const gained = Math.round(ydAtX(G.carrier.x) - G.losYd);
       if (Math.abs(gained) >= 1) {
-        const tx = G.carrier.x - G.camX, ty = G.carrier.y - 42;
+        const tx = G.carrier.x - G.camX, ty = G.carrier.y - (G.ramp && G.ramp.ent === G.carrier ? 72 : 54);
         cx.font = PF(9); cx.textAlign = "center";
         cx.fillStyle = "rgba(4,10,7,.7)"; cx.fillText(gained + "y", tx + 1, ty + 1);
         cx.fillStyle = gained > 0 ? "#ffd23f" : "#ff8a5c"; cx.fillText(gained + "y", tx, ty);
@@ -13070,22 +13070,17 @@
   }
   function uiDino(species, ab, x, footY, size, o) {
     o = o || {};
-    // the menus show the FIELD sprite, enlarged in whole cells
-    size = Math.max(1, Math.round(size / 16)) * 16;
+    // `size` is the height he has to fit in; the art is painted at whole cells
+    const u = Math.max(1, Math.floor(size / 21)), side = DinoSprites.CELLS * u;
     const look = o.look !== undefined ? o.look : species === starSpecies(ab) ? legendLook(ab) : null;
-    const spr = uiSheet(species, ab, 2, look);
+    const spr = uiSheet(species, ab, u, look);
     if (!spr) return;
-    const n = species === "quetz" ? 2 : spr.R.length, u = size / 16;
+    const n = species === "quetz" ? 2 : spr.R.length;
     const f = o.still ? 0 : Math.floor(performance.now() / (o.ms || 190)) % n;
-    // the art leaves blank rows under some feet; stand him on the ground anyway
-    if (spr.foot === undefined) {
-      spr.mask.R[0].rows.forEach((r, y) => { if (r.length) spr.foot = y + 1; });
-    }
-    const drop = size * (1 - spr.foot / spr.h);
     cx.fillStyle = "rgba(0,0,0,.28)";
     cx.fillRect(Math.round(x - size * .36), Math.round(footY - u * .8), Math.round(size * .72), Math.round(u));
     cx.fillRect(Math.round(x - size * .26), Math.round(footY + u * .2), Math.round(size * .52), Math.round(u * .5));
-    cx.drawImage((o.left ? spr.L : spr.R)[f], Math.round(x - size / 2), Math.round(footY - size + drop), size, size);
+    cx.drawImage((o.left ? spr.L : spr.R)[f], Math.round(x - side / 2), Math.round(footY - DinoSprites.GROUND * u));
   }
   const starSpecies = (ab) => APEX_SPECIES[APEX_ROLE[ab] || "QB"] || "trex";
   // the team-coloured name plate used under a hero dinosaur
@@ -13439,7 +13434,7 @@
       chunk(x, y, SEL.w, SEL.h, c[1]);
       cx.fillStyle = c[2]; cx.fillRect(x + 4, y + SEL.h - 6, SEL.w - 8, 6);
       const sh = qbSheet(a);
-      if (sh && sh.troodon) cx.drawImage(sh.troodon.R[on ? Math.floor(performance.now() / 160) % sh.troodon.R.length : 0], x + 4, y + 4, 44, 44);
+      if (sh && sh.troodon) cx.drawImage(sh.troodon.R[on ? Math.floor(performance.now() / 160) % sh.troodon.R.length : 0], x + 1, y + SEL.h - 53);
       cx.textAlign = "center"; cx.fillStyle = onTeam(a); cx.font = PF(13); cx.fillText(a, x + 74, y + (i === other ? 24 : 30));
       if (i === other) { cx.font = PF(7); cx.fillText("YOU", x + 74, y + 38); }
     }
@@ -13596,7 +13591,7 @@
       const sheet = qbSheet(ab);
       const spr = sheet && sheet.troodon;
       if (spr) {
-        cx.drawImage(spr.R[t % spr.R.length], gx + 30, gy + 4, 48, 48);
+        cx.drawImage(spr.R[t % spr.R.length], gx + 32, gy + 10);
       }
       cx.font = PF(7); cx.fillStyle = UI.chalk; cx.textAlign = "center";
       // TEXT BOX: a 108px card with 4px of pad. "FASTEST QB ALIVE" is 112px
@@ -14565,7 +14560,7 @@
       cx.beginPath(); cx.ellipse(ex, e.y + 5, 13, 5, 0, 0, Math.PI * 2); cx.fill();
       cx.restore();
       cx.font = PF(8); cx.textAlign = "center"; cx.fillStyle = "#ffd23f";
-      cx.fillText("★", ex, e.y - 40);
+      cx.fillText("★", ex, e.y - 54);
       if (e.routeEligible && e.name) {
         const init = e.name.split(" ").map((w) => w[0]).join(".");
         cx.font = PF(8); cx.fillStyle = "rgba(244,246,241,.85)";
@@ -14718,7 +14713,7 @@
     // floating contextual key prompt over the controlled dino
     const cc = G.controlled;
     const prompt = (txt, tint) => {
-      const px = cc.x - G.camX, py = cc.y - 40 - (G.ramp && G.ramp.ent === cc ? 32 : 0);
+      const px = cc.x - G.camX, py = cc.y - (G.ramp && G.ramp.ent === cc ? 88 : 70);
       cx.font = PF(9); cx.textAlign = "center";
       const w2 = cx.measureText(txt).width + 12;
       cx.fillStyle = "rgba(5,12,8,.8)"; cx.fillRect(px - w2 / 2, py - 13, w2, 18);

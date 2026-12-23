@@ -191,13 +191,15 @@ before touching physics, animation, clock, or audio code.
     render tiny or blank in the pixel font. Every screen needs a dinosaur or a
     team colour, one obvious gold button, and a BACK a finger can hit
     (`uiHeaderBtns`). `tests/test_menus.js` checks the taps.
-30. **Dinosaurs are 8-bit, simple and cute** (owner call, after trying a detailed
-    look and a 16-bit one: both lost the charm). Sixteen fat cells across, flat
-    colour, a two-cell dot eye, big round head, hardly any neck, stubby legs. Each
-    species gets ONE obvious feature in `HEADS` (`sprites.js`). No shading, no
-    outline on the field; menus add an ink ring because jerseys match the walls.
-31. **The maps are the pose; `paintDino` is the picture.** Walk cycles, action
-    packs, masks and ball anchors come from the 16x16 maps, so restyle in `HEADS`
-    and `paintDino`. Personal looks are data: `QB_LOOK` and `LEGEND_LOOK` in
-    `game.js`, a hide plus gear, no two alike. Gear is stamped into each cel; never
-    lay it over the sprite, where it drifts off in dives and falls.
+30. **Dinosaurs are BIG HEADS** (owner's pick of four concepts; detailed, 16-bit
+    and long low 8-bit looks were all turned down). Upright, huge head, tiny body,
+    pink cheek, two-cell eye, flat colour, one ink ring. Never the same body with
+    a different hat: each species has its own head AND body in `BUDS`
+    (`sprites.js`), nameable from the outline alone. Trike and stego stay on four
+    legs.
+31. **The maps are the physics; `BUDS` and `poseOf` are the picture.** Masks,
+    timing and ball anchors come from the 16x16 maps. The painted canvas is bigger
+    than the `w`/`h` physics box, so every draw adds `pack.ox`/`pack.oy`. Personal
+    looks are data: `QB_LOOK` and `LEGEND_LOOK` in `game.js`, a hide plus gear, no
+    two alike. Gear is stamped into each cel; never lay it over the sprite, where
+    it drifts off in dives and falls.
