@@ -1773,6 +1773,10 @@
   const controllableNow = () => G.state === "live" &&
     ((iAmOnOffense() && (G.phase === "drop" || (G.phase === "carry" && G.controlled === G.carrier))) ||
       (!iAmOnOffense() && G.controlled));
+  // Halftime with a titan: the stick sidesteps along the wall. The face is a
+  // target there, so on the picture itself only the low left corner steers.
+  const wallNow = () => G.state === "halftime" && !!G.half && G.half.kind === "trex";
+  const stickAt = (p) => (controllableNow() && p.x < W * 0.42) || (wallNow() && (p.x < 0 || (p.x < W * 0.42 && p.y > H * 0.62)));
   function onTouchStart(e) {
     e.preventDefault();
     G.touch = true;                   // reveal on-screen controls for touch players
@@ -1789,8 +1793,8 @@
       const btn = touchButtonAt(p);
       if (btn) { touches[t.identifier] = { role: "btn", id: btn.id }; pressTouchButton(btn.id); continue; }
       // movement joystick on the left half during live control
-      if (controllableNow() && p.x < W * 0.42) {
-        touches[t.identifier] = { role: "move", ox: p.x, oy: p.y };
+      if (stickAt(p)) {
+        touches[t.identifier] = { role: "move", ox: p.x, oy: p.y, cx: t.clientX, cy: t.clientY };
         continue;
       }
       // otherwise a tap/aim like the mouse — but only for the OWNER. A second
@@ -3170,6 +3174,7 @@
     G.ramp = null; // a rampage never outlives the play
     buildPlayers();
     G.state = "presnap"; G.phase = "presnap"; G.playT = 0;
+    setTell();
     G.camX = clamp(xAtYd(G.losYd) - 300, 0, FIELD_LEN - W);
   }
 
@@ -4190,6 +4195,7 @@
     // total is latched where the play resets, next to the tape it belongs to
     G.hlScore0 = G.score.A + G.score.B;
     noteAiPlayStart();
+    settleRead();
     G.selCard = null;   // the pre-snap info card never lingers into the play
     // scouting log for the CPU defensive coordinator
     if (G.curPlay && offenseIsUser()) {
@@ -5519,7 +5525,7 @@
       cx.font = PF(14); cx.fillStyle = "#f4f6f1";
       cx.fillText(c.kind === "XP" ? "1 PT" : "2 PT", r2.x + r2.w / 2, r2.y + 34);
       cx.font = PF(7); cx.fillStyle = "rgba(244,246,241,.75)";
-      cx.fillText(c.kind === "XP" ? "[1] drag-kick the extra point" : "[2] one snap from the 2", r2.x + r2.w / 2, r2.y + 58);
+      fitText(G.touch ? (c.kind === "XP" ? "drag-kick the extra point" : "one snap from the 2") : c.kind === "XP" ? "[1] drag-kick the extra point" : "[2] one snap from the 2", r2.x + r2.w / 2, r2.y + 58, r2.w - 14, 7, 7);
     });
     // the opt-in replay/GIF chip (see ptClick for why it lives on this card).
     // Tap OR R, so mobile gets the same door as the keyboard.
@@ -5995,7 +6001,7 @@
       cx.font = PF(Math.round(11 + 5 * pop)); cx.textAlign = "center"; cx.fillStyle = "#ffd23f"; cx.fillText(h.tag.text, W / 2, WALL_Y - 120 - pop * 6);
       cx.restore();
     }
-    drawHalfFrame("🦖 " + T.name + " — " + Math.ceil(Math.max(0, h.t)) + "s", "MOUSE AIM · CLICK/SPACE THROW · A/D SIDESTEP THE RED LANE · MOUTH OR EYE = x2");
+    drawHalfFrame("🦖 " + T.name + " — " + Math.ceil(Math.max(0, h.t)) + "s", G.touch ? "TAP HIS FACE TO THROW · LEFT THUMB DODGES THE RED LANE · MOUTH OR EYE = x2" : "MOUSE AIM · CLICK/SPACE THROW · A/D SIDESTEP THE RED LANE · MOUTH OR EYE = x2");
   }
   function updateHalftime(dt) {
     const h = G.half;
@@ -6216,7 +6222,7 @@
       cx.fillStyle = "rgba(5,12,8,.75)"; cx.fillRect(W / 2 - 190, H - 118, 380, 92);
       cx.strokeStyle = "#ffd23f"; cx.strokeRect(W / 2 - 190, H - 118, 380, 92);
       cx.font = PF(9); cx.textAlign = "center"; cx.fillStyle = "#f4f6f1";
-      cx.fillText("KICK " + h.kickNo + "/" + h.kicks + " — " + h.fgd + " YDS", W / 2, H - 98);
+      fitText("KICK " + h.kickNo + "/" + h.kicks + " — " + h.fgd + " YDS", W / 2, H - 98, 190, 9, 8);
       cx.fillStyle = "#0d2519"; cx.fillRect(W / 2 - 160, H - 86, 320, 16);
       cx.fillStyle = h.stage === 0 ? "#e8622c" : "#3a4441";
       cx.fillRect(W / 2 - 160, H - 86, 320 * ((h.stage === 0 ? h.val : h.power) / 100), 16);
@@ -7406,6 +7412,7 @@
     }
     if (S === "career_draft") { careerKey("enter"); return; }
     if (S === "presnap") {
+      const rc = readChipAt(mouse.x, mouse.y); if (rc) { callRead(rc); return; }
       // CHANGE PLAY chip (top-right): cycle the callsheet at the line
       if (!G.patMode && mouse.x > W - 200 && mouse.y > 40 && mouse.y < 86 &&
         (iAmOnOffense() || iAmOnDefense())) { audible(1); return; }
@@ -7558,31 +7565,176 @@
   }
 
   // ----------------------------------------------------- on-screen touch buttons
+  // `left` buttons belong to the other thumb: on a pass the right one is busy
+  // holding the throw. In the canvas (tablets) they stack under the rest.
   function touchButtons() {
     if (!G.touch) return [];
     const b = []; const rx = W - 48; let ry = 150; const R = 28;
-    const add = (id, label, key) => { b.push({ id, label, key, x: rx, y: ry, r: R }); ry += 64; };
+    const add = (id, label, key, left) => { b.push({ id, label, key, x: rx, y: ry, r: R, left: !!left }); ry += 64; };
+    const big = (id, label, x, y, r) => b.push({ id, label, key: " ", x, y, r, big: true });
     if (G.state === "presnap") {
-      b.push({ id: "snap", label: "SNAP", key: " ", x: W / 2, y: H - 46, r: 38 });
+      if (readOpen()) { add("run", "RUN", "1"); add("pass", "PASS", "2"); }
+      big("snap", iAmOnOffense() ? "SNAP" : "START", W / 2, H - 46, 38);
       // no audible buttons: the play chip up top is the tap target, and two more
       // circles here sat on the end-zone routes
     } else if (G.state === "live") {
+      const cc = G.controlled;
       // ball in the air: ONE button matters — time the leap
-      if (G.phase === "air" && G.ball.mode === "air" && !G.ball.away) {
-        b.push({ id: "jump", label: "JUMP!", key: " ", x: W - 64, y: H - 84, r: 40 });
-      } else if (iAmOnOffense()) {
-        if (G.phase === "drop") { add("bullet", "BULLET", " "); add("away", "AWAY", "x"); }
-        else if (G.phase === "carry") { add("juke", "JUKE", "shift"); add("stiff", "STIFF", "f"); add("dive", "DIVE", "e"); add("lat", "LATRL", "q"); if (rampAvail("A")) add("ramp", "🦖", "r"); }
+      if (G.phase === "air" && G.ball.mode === "air" && !G.ball.away) big("jump", "JUMP!", W - 64, H - 84, 40);
+      else if (iAmOnOffense()) {
+        if (G.phase === "drop") { add("bullet", "BULLET", " ", true); add("away", "AWAY", "x", true); }
+        else if (G.phase === "carry") { add("juke", "JUKE", "shift"); add("stiff", "STIFF", "f"); add("dive", "DIVE", "e"); add("lat", "LATRL", "q"); if (rampAvail("A")) add("ramp", "🦖", "r", true); }
       } else {
-        add("switch", "SWITCH", "tab"); add("jump", "JUMP", " "); add("dive", "DIVE", "e"); add("punch", "PUNCH", "f"); add("soar", "SOAR", "shift"); if (rampAvail("A")) add("ramp", "🦖", "r");
+        add("punch", "PUNCH", "f"); add("dive", "DIVE", "e"); add("jump", "JUMP", " ");
+        if (cc && cc.blockedBy) add("soar", "SPIN", "shift"); else if (cc && cc.species === "quetz") add("soar", "SOAR", "shift");
+        add("switch", "SWITCH", "tab", true); if (rampAvail("A")) add("ramp", "🦖", "r", true);
       }
-      if (G.weather && G.weather.type === "SNOW" && snowCover() >= SNOW_DEEP) add("snow", "☃THROW", "v");
-    } else if (G.state === "kick" && !G.kick.cpu) {
-      b.push({ id: "kick", label: "KICK", key: " ", x: W / 2, y: H - 46, r: 38 });
-    }
+      if (G.weather && G.weather.type === "SNOW" && snowCover() >= SNOW_DEEP) add("snow", "☃THROW", "v", true);
+    } else if (G.state === "kick" && !G.kick.cpu) big("kick", "KICK", W / 2, H - 46, 38);
     return b;
   }
+  // THE THUMB PAD. Every phone held sideways is wider than the field, so the
+  // buttons live in the empty strips beside it and nothing covers the play. In
+  // portrait they sit underneath. A tablet has no strips and keeps the circles
+  // on the canvas. The empty strip on the left is also the movement stick.
+  const PAD = { mode: "", sig: "", at: 0 };
+  function padSetup() {
+    if (PAD.root || !document.body || !document.body.appendChild) return;
+    const css = document.createElement("style");
+    css.textContent = ".frame{z-index:1;transform:translate(var(--dx,0px),var(--dy,0px))}#padback{position:fixed;inset:0;z-index:0;touch-action:none}" +
+      "#pad{position:fixed;inset:0;z-index:50;pointer-events:none;font-family:'Press Start 2P',monospace}" +
+      "#pad button{position:fixed;pointer-events:auto;touch-action:none;margin:0;padding:0;border:3px solid #0a1f14;border-radius:14px;background:#1f6b45;color:#f4f6f1;font-family:inherit;line-height:1;box-shadow:inset 0 3px 0 rgba(255,255,255,.22),0 4px 0 #0f3a25;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}" +
+      "#pad button.big,#pad button.hot{background:#ffd23f;color:#2a1a02;box-shadow:inset 0 3px 0 #fff0a8,0 4px 0 #a8650f}#pad button.down{transform:translateY(3px);filter:brightness(1.25)}" +
+      "#pad i{position:fixed;border-radius:50%;display:none}#pad .ring{width:92px;height:92px;margin:-46px;border:3px solid rgba(255,255,255,.35);background:rgba(5,12,8,.35)}#pad .knob{width:42px;height:42px;margin:-21px;background:rgba(255,210,63,.75)}" +
+      "#pad p{position:fixed;left:0;right:0;bottom:calc(10px + env(safe-area-inset-bottom,0px));margin:0;text-align:center;font-size:8px;color:#9db0a4}#padsafe{position:fixed;visibility:hidden;padding:0 env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px)}";
+    document.head.appendChild(css);
+    const mk = (id) => { const d = document.createElement("div"); d.id = id; document.body.appendChild(d); return d; };
+    PAD.back = mk("padback"); PAD.safe = mk("padsafe"); PAD.root = mk("pad");
+    PAD.ring = document.createElement("i"); PAD.ring.className = "ring"; PAD.knob = document.createElement("i"); PAD.knob.className = "knob";
+    PAD.tip = document.createElement("p"); PAD.btns = document.createElement("div");
+    for (const e of [PAD.btns, PAD.ring, PAD.knob, PAD.tip]) PAD.root.appendChild(e);
+    PAD.back.addEventListener("touchstart", (e) => {   // beside the field: a thumb here steers, and does nothing else
+      e.preventDefault(); G.touch = true;
+      for (const t of e.changedTouches) { const p = canvasPosT(t); if ((controllableNow() || wallNow()) && t.clientX < innerWidth / 2) touches[t.identifier] = { role: "move", ox: p.x, oy: p.y, cx: t.clientX, cy: t.clientY }; }
+    }, { passive: false });
+    PAD.back.addEventListener("touchmove", onTouchMove, { passive: false });
+    PAD.back.addEventListener("touchend", onTouchEnd, { passive: false }); PAD.back.addEventListener("touchcancel", onTouchEnd, { passive: false });
+  }
+  // Where the field and the thumbs go. Read off the real page, so a rotated
+  // phone, a hidden address bar or the full-screen button all just work.
+  function padLayout() {
+    if (!PAD.root) return;
+    const vw = innerWidth, vh = innerHeight, r = cv.getBoundingClientRect(), cs = getComputedStyle(PAD.safe);
+    const L = parseFloat(cs.paddingLeft) || 0, R = parseFloat(cs.paddingRight) || 0, spare = vw - r.width, frame = cv.parentElement;
+    PAD.mode = !G.touch ? "" : vh > vw * 1.1 && vh - r.height > 240 ? "below" : spare >= 110 || vh < 480 ? "side" : "";
+    let dx = 0, dy = 0;
+    if (PAD.mode === "side") dx = -clamp(76 + R - spare / 2, 0, Math.max(0, spare / 2 - L));
+    if (PAD.mode === "below") dy = -Math.max(0, (vh - r.height) / 2 - 56);
+    frame.style.setProperty("--dx", Math.round(dx) + "px"); frame.style.setProperty("--dy", Math.round(dy) + "px");
+    G.phone = G.touch && r.width < 820;
+    Object.assign(PAD, { vw, vh, L, R, w: spare / 2 - dx - R - 8, lw: spare / 2 + dx - L - 8, top: PAD.mode === "below" ? (vh + r.height) / 2 + dy + 18 : 0, sig: "" });
+    PAD.tip.textContent = PAD.mode === "below" ? "TURN YOUR PHONE SIDEWAYS FOR A BIGGER FIELD" : "";
+  }
+  function padTick() {
+    if (!G.touch) return;
+    padSetup(); if (!PAD.root) return;
+    if (performance.now() - PAD.at > 400) { PAD.at = performance.now(); const k = innerWidth + "|" + innerHeight + "|" + Math.round(cv.getBoundingClientRect().width) + document.body.className; if (k !== PAD.key) { PAD.key = k; padLayout(); } }
+    const list = PAD.mode && !G.paused && !G.help ? touchButtons() : [], sig = list.map((b) => b.id + b.label + (b.id === readPick())).join();
+    if (sig !== PAD.sig) { PAD.sig = sig; padButtons(list); }
+    const m = Object.values(touches).find((t) => t.role === "move"), on = !!(m && m.cx != null && PAD.mode);
+    PAD.ring.style.display = PAD.knob.style.display = on ? "block" : "none";
+    if (on) { PAD.ring.style.left = m.cx + "px"; PAD.ring.style.top = m.cy + "px"; PAD.knob.style.left = m.cx + G.touchMove.x * 34 + "px"; PAD.knob.style.top = m.cy + G.touchMove.y * 34 + "px"; }
+  }
+  function padButtons(list) {
+    PAD.btns.textContent = "";
+    const below = PAD.mode === "below", side = [list.filter((b) => !b.left), list.filter((b) => b.left)];
+    side.forEach((col, left) => {
+      const n = col.length, gap = 10, top = 52, room = PAD.vh - top - 12;
+      const s = below ? 74 : Math.round(clamp(Math.min(left ? Math.max(58, PAD.lw) : PAD.w, (room - gap * (n - 1)) / n), 48, 76));
+      col.forEach((b, i) => {
+        const e = document.createElement("button"), k = b.big && !below ? Math.min(Math.max(s, 58), 84) : s;
+        e.textContent = b.label; e.className = (b.big ? "big" : "") + (b.id === readPick() ? " hot" : "");
+        let x, y;
+        if (below) { const c = left ? 0 : i === n - 1 && n % 2 ? 1 : i % 2, row = left ? i : Math.floor(i / 2), rows = left ? n : Math.ceil(n / 2); x = left ? 14 : PAD.vw - 14 - (2 - c) * s - (1 - c) * gap; y = Math.max(PAD.top, PAD.vh - 70 - rows * (s + gap)) + row * (s + gap); }
+        // stacked from the bottom on the right, where a thumb rests; from the top on the left, clear of the stick
+        else { x = left ? PAD.L + 4 : PAD.vw - PAD.R - 4 - k; y = left ? top + i * (s + gap) : PAD.vh - 14 - (n - i) * s - (n - 1 - i) * gap; }
+        e.style.cssText = (!below && (left ? PAD.lw : PAD.w) < k - 14 ? "opacity:.82;" : "") + "left:" + Math.round(x) + "px;top:" + Math.round(y) + "px;width:" + k + "px;height:" + k + "px;font-size:" + (b.id === "ramp" ? 26 : Math.floor(Math.min(14, (k - 10) / b.label.length))) + "px";
+        const up = () => { e.className = e.className.replace(" down", ""); };
+        e.addEventListener("touchstart", (ev) => { ev.preventDefault(); e.className += " down"; pressTouchButton(b.id); }, { passive: false });
+        e.addEventListener("touchend", up); e.addEventListener("touchcancel", up);
+        PAD.btns.appendChild(e);
+      });
+    });
+  }
+  // ------------------------------------------------------- THE PRE-SNAP READ
+  // On defense you look for a tell and call RUN or PASS before the ball moves.
+  //   the LINE  leaning in = run, sitting back = pass. Sometimes a disguise.
+  //   the BACK  bouncing on his toes = he is getting the ball. He never lies.
+  // Right: your whole defense jumps the play and one man comes through clean.
+  // Wrong: everybody takes a false step. No call, no change. Nothing is rolled:
+  // the disguise is fixed when they line up and everything is on screen.
+  const READ = { FOOL: [10, 20, 30, 20], FAST: 1.14, FAST_T: 1.2, CLEAN: 0.8, CLEAN_PASS: 0.5, SLOW: 0.4, SLOW_T: 0.6 };
+  const readOpen = () => G.state === "presnap" && !!G.tell;
+  const readPick = () => (readOpen() ? G.tell.call : null);
+  const isRunCall = (p) => p.type === "run" && !p.hbPass && !p.sweepPass;
+  function setTell() {
+    G.tell = null; G.readFx = null;
+    if (!G.curPlay || Net.role || G.humanB || !iAmOnDefense()) return;
+    const run = isRunCall(G.curPlay), h = seedHash(G.curPlay.name + (G.playNo || 0) + G.opp + Math.round(G.clock * 10)) % 100;
+    const trick = (G.curPlay.type === "run") !== run || h < (READ.FOOL[G.diff] || 18);
+    G.tell = { run, line: trick ? !run : run, trick, call: null };
+  }
+  function callRead(id) {
+    if (!readOpen()) return;
+    G.tell.call = G.tell.call === id ? null : id; sfx.juke();
+  }
+  let readSeen = { n: 0, fooled: 0 };
+  try { readSeen = Object.assign(readSeen, JSON.parse(localStorage.getItem("dinobowl_read") || "{}")); } catch (_) { }
+  function settleRead() {   // the ball is snapped
+    const t = G.tell; G.tell = null; G.readFx = null;
+    if (!t) return;
+    readSeen.n++;
+    if (t.call) {
+      const right = (t.call === "run") === t.run, fooled = !right && t.trick && (t.call === "run") === t.line;
+      G.readFx = { right, run: t.run, text: right ? (t.trick ? "SAW THROUGH IT!" : "READ IT!") : fooled ? "FOOLED!" : "WRONG READ!" };
+      if (fooled) readSeen.fooled++;
+      if (right) {   // the man nearest the ball shoots the gap
+        const ball = G.players.find((e) => e.role === "QB" && e.team === "off");
+        const men = G.players.filter((e) => e.team === "def" && e.state === "rush").sort((a, b) => dist(a, ball) - dist(b, ball));
+        if (men[0]) men[0].freeT = t.run ? READ.CLEAN : READ.CLEAN_PASS;
+      }
+    }
+    try { localStorage.setItem("dinobowl_read", JSON.stringify(readSeen)); } catch (_) { }
+  }
+  const readSpeed = (e) => { const f = G.readFx; return !f || e.team !== "def" ? 1 : f.right ? (G.playT < READ.FAST_T ? (f.run ? READ.FAST : 1) : 1) : (G.playT < READ.SLOW_T ? READ.SLOW : 1); };
+  // what the sprite does while he waits: [forward, up, squash]
+  function tellPose(e) {
+    if (!readOpen() || e.team !== "off") return null;
+    if (e.role === "OL") return G.tell.line ? [5, 0, 0.86] : [-8, 0, 1];
+    if (e.role === "RB" && G.tell.run) return [0, Math.abs(Math.sin(performance.now() / 150)) * 4, 1];
+    return null;
+  }
+  const readHint = () => readSeen.fooled && readSeen.fooled < 4 ? "THE LINE CAN BLUFF. THE BACK CAN'T: BOUNCING = RUN"
+    : "LINE LEANS IN = RUN  ·  SITS BACK = PASS" + (G.touch ? "" : "  ·  1 / 2 TO CALL IT");
+  const READ_CHIPS = [["run", "1  RUN", 388], ["pass", "2  PASS", 520]];
+  function readChipAt(x, y) { return !G.touch && readOpen() && y > H - 74 && y < H - 36 ? (READ_CHIPS.find((c) => x >= c[2] && x <= c[2] + 122) || [])[0] : null; }
+  function drawReadChips() {
+    if (G.touch || !readOpen()) return;
+    for (const [id, label, x] of READ_CHIPS) {
+      const on = G.tell.call === id;
+      cx.fillStyle = on ? "#ffd23f" : "rgba(4,10,7,.88)"; cx.fillRect(x, H - 74, 122, 34);
+      cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(x, H - 74, 122, 34);
+      cx.textAlign = "center"; cx.fillStyle = on ? "#2a1a02" : "#f4f6f1"; fitText(label, x + 61, H - 51, 106, 11, 8);
+    }
+  }
+  function drawReadFx() {
+    const f = G.readFx, c = G.controlled;
+    if (!f || G.state !== "live" || G.playT > 1.1 || !c) return;
+    cx.textAlign = "center"; cx.font = PF(11);
+    uiShout(f.text, Math.round(clamp(c.x - G.camX, 90, W - 90)), Math.round(c.y - 98 - G.playT * 14), f.right ? "#4ee36b" : "#ff7a6b", 2);
+  }
   function touchButtonAt(p) {
+    if (PAD.mode) return null;   // they are real buttons beside the field
     for (const btn of touchButtons()) if (Math.hypot(p.x - btn.x, p.y - btn.y) <= btn.r + 6) return btn;
     return null;
   }
@@ -7591,7 +7743,7 @@
     if (btn) onKey(btn.key);
   }
   function drawTouchButtons() {
-    if (!G.touch) return;
+    if (!G.touch || PAD.mode) return;
     // left joystick base while moving
     for (const id in touches) {
       const tr = touches[id];
@@ -7749,6 +7901,7 @@
       if (k === " " || k === "enter") snap();
       if (k === "q") audible(-1);
       if (k === "e") audible(1);
+      if (k === "1" || k === "2") callRead(k === "1" ? "run" : "pass");
       return;
     }
     if (S === "kick" && !G.kick.cpu && (k === " " || k === "enter")) { kickLocked(); return; }
@@ -9296,7 +9449,7 @@
         // after he was already upright. LESSON #3 is satisfied by the live rise.
       }
     }
-    const sp = e.spd * speedMod;
+    const sp = e.spd * speedMod * readSpeed(e);
 
     if (e.soarCd > 0) e.soarCd -= dt;
     // the wings recharge on the ground — full tank in ~1 second
@@ -11922,6 +12075,7 @@
   // match-internal flips (live/dead/playcall) never fade, they must be instant
   const SHELL_STATES = { title: 1, menu: 1, allmodes: 1, select: 1, hub: 1, settings: 1, standings: 1, qbs: 1, tutorial: 1, scout: 1, editor: 1, offseason: 1, upgrade: 1, week: 1, squad: 1, office: 1, sznstats: 1, pregame: 1, over: 1, online_wait: 1 };
   function render() {
+    padTick();
     if (G._lastRState !== G.state) {
       if ((SHELL_STATES[G._lastRState] || SHELL_STATES[G.state]) && G._lastRState !== undefined) G.transT = 0.18;
       G._lastRState = G.state;
@@ -12126,7 +12280,12 @@
     fitText(tips + "     [P] SWITCH DRILL · [ESC] QUIT", W / 2, H - 13, W - 24, 7, 6);
   }
 
-  const PF = (s) => s + "px 'Press Start 2P', monospace";
+  // On a phone the 960-wide picture is squeezed to about 600, so an 8px label
+  // lands at 5. Small sizes are drawn bigger there. fitFont hands back exact
+  // sizes (tagged with a fraction) so they are not enlarged a second time.
+  const PHONE_PX = { 5: 8, 6: 9, 7: 10, 8: 11, 9: 12, 10: 13, 11: 14, 12: 14, 13: 15 };
+  const bigPx = (s) => (G.phone && Number.isInteger(s) && PHONE_PX[s]) || Math.floor(s);
+  const PF = (s) => bigPx(s) + "px 'Press Start 2P', monospace";
 
   // ------------------------------------------------- text that fits its box
   // Almost every string on every screen is drawn into a box of a known width,
@@ -12152,12 +12311,13 @@
   // The largest INTEGER size <= base at which text fits maxW, floored at min.
   function fitFont(text, maxW, base, min) {
     const lo = Math.max(1, min == null ? base : min | 0);
+    const tag = G.phone ? 0.25 : 0;
     return withFont(cx.font, () => {
-      for (let s = base | 0; s > lo; s--) {
-        cx.font = PF(s);
-        if (cx.measureText(text).width <= maxW) return s;
+      for (let s = tag ? bigPx(base | 0) : base | 0; s > lo; s--) {
+        cx.font = PF(s + tag);
+        if (cx.measureText(text).width <= maxW) return s + tag;
       }
-      return lo;
+      return lo + tag;
     });
   }
   // Every string ellipsize() actually had to cut. Copy loss is the only thing
@@ -12939,7 +13099,9 @@
         cx.rotate((1 - e.spinT / 0.32) * Math.PI * 2 * e.dir);
         cx.drawImage(img, -spr.w / 2 + (artPack.ox || 0), -spr.h / 2 + (artPack.oy || 0)); cx.restore();
       } else {
-        cx.drawImage(img, x + (artPack.ox || 0), y + (artPack.oy || 0));
+        const tp = tellPose(e);
+        if (tp) { const ih = img.height, hh = Math.round(ih * tp[2]); cx.drawImage(img, Math.round(x + (artPack.ox || 0) + tp[0]), Math.round(y + (artPack.oy || 0) + ih - hh - tp[1]), img.width, hh); }
+        else cx.drawImage(img, x + (artPack.ox || 0), y + (artPack.oy || 0));
         // Compact species action cels own throws, catches, and contact.  The
         // old canvas stroke overlays drew humanoid white/orange arms over the
         // dinosaur sprites, so they are deliberately not used as a fallback.
@@ -14173,7 +14335,7 @@
     cx.fillStyle = UI.edge; cx.fillRect(x + 4, y, w - 8, 2);
     if (title) {
       cx.fillStyle = UI.hi; cx.fillRect(x + 4, y + 2, w - 8, 22);
-      cx.textAlign = "left"; cx.font = PF(8); cx.fillStyle = UI.gold; cx.fillText(title, x + 12, y + 18);
+      cx.textAlign = "left"; cx.fillStyle = UI.gold; fitText(title, x + 12, y + 18, w - 24, 8, 7);
     }
   }
   function drawTeamBand(ab, rec, sub) {
@@ -14491,7 +14653,7 @@
       cx.fillStyle = "#ffd23f";
       fitText(tag, gx + 54, gy + 77, 100, 7, 6);
       cx.fillStyle = "#9db0a4";
-      cx.fillText("A" + Math.round(qb.arm) + " C" + Math.round(qb.acc) + " S" + Math.round(qb.spd), gx + 54, gy + 89);
+      fitText("A" + Math.round(qb.arm) + " C" + Math.round(qb.acc) + " S" + Math.round(qb.spd), gx + 54, gy + 89, 104, 7, 7);
     }
     const ab = ABBRS[sel];
     cx.textAlign = "center";
@@ -14528,6 +14690,9 @@
       "Q lateral · X throw it away"]],
     ["DEFENSE — CONTROLS", [
       "Click a dino before the snap to control HIM (or TAB mid-play).",
+      "1 RUN / 2 PASS . call it before the snap. Right = you jump the play,",
+      "                 wrong = a false step. Line leans in = run, but it",
+      "                 can bluff. A bouncing BACK never lies = run.",
       "WASD chase · CLICK or E = dive tackle · SPACE = JUMP",
       "F .............. PEANUT PUNCH: hit the BALL, not the man",
       "SPACE (ball up)  TIME the leap — pick the pass off at its peak",
@@ -15037,7 +15202,7 @@
       cx.fillStyle = "#f4f6f1"; cx.fillText((s.home ? "" : "@") + s.opp, x + cw / 2, y0 + 42);
       if (res) {
         cx.fillStyle = "#f4f6f1"; cx.fillText(res.my > res.them ? "W" : res.my < res.them ? "L" : "T", x + cw / 2, y0 + 56);
-        cx.fillStyle = "#9db0a4"; cx.fillText(res.my + "-" + res.them, x + cw / 2, y0 + 68);
+        cx.fillStyle = "#9db0a4"; fitText(res.my + "-" + res.them, x + cw / 2, y0 + 68, cw - 4, 7, 7);
       } else if (cur) { cx.fillStyle = "#ffd23f"; cx.fillText("NEXT", x + cw / 2, y0 + 60); }
     }
     if (tt && z.phase === "regular") {
@@ -16222,6 +16387,7 @@
   }
   function presnapHint() {
     if (iAmOnOffense()) return G.touch ? "PULL BACK ON YOUR QB TO THROW" : "PULL BACK ON YOUR QB TO THROW  ·  SPACE TO SNAP";
+    if (readOpen() && (readSeen.n < 8 || (readSeen.fooled && readSeen.fooled < 4))) return readHint();
     return G.touch ? "TAP A DINO TO CONTROL HIM" : "CLICK A DINO TO CONTROL HIM  ·  SPACE TO START";
   }
   // The footer strip. It starts right of the player plate (and stops short of the
@@ -16309,6 +16475,7 @@
     cx.textAlign = "center"; cx.font = PF(9);
     // one line, only what this moment needs, in the words of the device in use
     footerHint(presnapHint());
+    drawReadChips();
     // first-3-snaps coach bubble floats over the QB himself
     if (iAmOnOffense() && (G.snapTaught || 0) < 3 && !G.patMode) {
       const qb2 = G.players.find((p) => p.team === "off" && p.role === "QB");
@@ -16459,6 +16626,7 @@
       pxRing(fb.to.x - G.camX, fb.to.y, 11 + 15 * left, fb.T - fb.t <= 0.35 ? "#4ee36b" : "#ffd23f");
     }
 
+    drawReadFx();
     // floating contextual key prompt over the controlled dino
     const cc = G.controlled;
     if (punchable(G.controlled, G.carrier) && !iAmOnOffense() && dist(G.controlled, G.carrier) < PUNCH.SEE) return;   // the fight has its own picture
@@ -16560,7 +16728,7 @@
       const hint = k.mode === "drag" ? "PULL BACK FOR POWER  ·  RELEASE TO KICK  ·  EASE OFF TO REGRIP"
         : k.mode === "meter" ? "TAP OR SPACE TO STOP THE BAR  ·  " + (powerStage ? "POWER" : "AIM")
           : "PULL BACK & RELEASE TO KICK  ·  OR TAP / SPACE FOR THE METER";
-      cx.fillText(hint, W / 2, 236);
+      fitText(hint, W / 2, 236, 480, 8, 7);
     }
     // wind
     const wd = G.weather.wind;
@@ -17009,7 +17177,7 @@
       " QB sneak / handoff behind the line can still THROW",
       "",
       "DEFENSE — you control the ▼ dino. TAB switch · SPACE dive.",
-      " F ............... PEANUT PUNCH: aim for the ball!",
+      " F ............... PEANUT PUNCH  ·  1 / 2 before the snap: RUN or PASS",
       " SHIFT (safety) .... QUETZALCOATLUS SOARS in a straight line",
       "",
       "R = RAMPAGE when the ★ APEX dino's meter is full.",
@@ -17017,7 +17185,7 @@
       "SNOWBALL HITS = cold + slow (except ICEMAN Caleb) · V = throw snowball",
       "OOB inside 1:00 stops the clock · M mute · H close help",
     ];
-    lines.forEach((l, i) => cx.fillText(l, 120, 130 + i * 21));
+    lines.forEach((l, i) => fitText(l, 120, 130 + i * 21, 735, 9, 8));
   }
 
   function drawCenterText(a, b, y) {
@@ -17054,7 +17222,7 @@
     // rather than quietly un-fixing an overflow.
     textfit: { withFont, fitFont, fitText, ellipsize, wrapLines, wrapText },
     cardGeom: () => ({ cw: cardRects([{}, {}, {}, {}])[0].w, gap: 16 }),
-    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, runPlays: () => RUN_PLAYS, CHASE, chaseCam, chaseTick, depth, starters, roster, teamOvr, weekGoal, WEEK_GOALS, EVENTS, openSquad, openOffice, depthBtns, depthPress, goHub, moodOf, energyOf, genMarket, secretCode, secretsOpen, snowman, snowballSplat, gripOf, tuckOf, fistAt, swingAtBall, PUNCH, meteorTick, startGame, startOffseason, offseasonPick, TITANS, titanDue, gate, PRICES, genEgg, rivalOf, fran, makeDaily, ageOf, retiring, openStadium, loadFranchise, saveFranchise, lookFor, finishOffseason, playoffOpp, OWNER, divRank, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
+    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, READ, callRead, readOpen, tellPose, PAD, touchButtons, runPlays: () => RUN_PLAYS, CHASE, chaseCam, chaseTick, depth, starters, roster, teamOvr, weekGoal, WEEK_GOALS, EVENTS, openSquad, openOffice, depthBtns, depthPress, goHub, moodOf, energyOf, genMarket, secretCode, secretsOpen, snowman, snowballSplat, gripOf, tuckOf, fistAt, swingAtBall, PUNCH, meteorTick, startGame, startOffseason, offseasonPick, TITANS, titanDue, gate, PRICES, genEgg, rivalOf, fran, makeDaily, ageOf, retiring, openStadium, loadFranchise, saveFranchise, lookFor, finishOffseason, playoffOpp, OWNER, divRank, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
     ptReplayGeom: ptReplayRect,
     kickTitleW: () => KICK_TITLE_W,
     selCardGeom: selCardRect,

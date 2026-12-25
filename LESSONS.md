@@ -291,3 +291,14 @@ before touching physics, animation, clock, or audio code.
     online use `ABBRS`; only exhibition's `pool()` shows what has been found.
     Snowballs, the snowman and the crowd's throws all wait for `snowCover()`.
     `tests/test_easter_eggs.js`.
+45. **Phones get their own controls, not shrunken ones.** Buttons are real page
+    elements in the empty strips beside the field (`PAD`, `padLayout`), under the
+    free thumb when the other is busy (BULLET is on the left). Add a control in
+    `touchButtons()` once and every layout gets it. Small text grows through
+    `PHONE_PX`, so draw with `fitText`, and run the sweep a second time with
+    `DINO_SWEEP_PHONE=1`. Anything steered outside a live play (the titans) must be
+    added to `stickAt`, or it cannot be played by touch at all.
+46. **The pre-snap read never lies twice.** The line's lean may be a disguise; the
+    back's bounce is always true, so a wrong call is something you missed, not a roll.
+    A clean rusher is what decides a pass (0.5 s; 0.8 s took CPU passes from 5.1
+    yards to 0.8). Measure every pilot: none, right, line only, guessing, wrong.

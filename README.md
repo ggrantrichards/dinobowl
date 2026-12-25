@@ -415,6 +415,9 @@ carries. Both engines; parity 61/61.
   angry, and stars retire to a statue and send their kids to the draft.
 - **The Dino Daily** prints what really happened. Read the classifieds.
 - **Peanut punch:** on defense, press F when the glove is on the ball. Hit the man and it hurts.
+- **Read the offense:** on defense, call RUN or PASS before the snap (1 / 2, or the buttons).
+  The line leaning in means run, sitting back means pass, but it can bluff. The back can't.
+- **Phones:** big buttons beside the field instead of on it, a thumb stick, larger text.
 - **Rosters:** `python3 build_rosters.py` rebuilds all 32 teams from this season's rosters, depth
   charts and stats. Run it by hand, then check `RAMPAGERS` in `game.js`.
 
