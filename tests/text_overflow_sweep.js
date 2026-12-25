@@ -387,6 +387,7 @@ async function drive(opts) {
   findings.length = 0; scenes.length = 0;
   await new Promise(r => setTimeout(r, 400));
   const g = G(), D = g.debug;
+  if (process.env.DINO_SWEEP_PHONE) { g.touch = true; g.phone = true; }   // the enlarged phone text
   global.window.DINO_BOWL_FIREBASE_CONFIG = { apiKey: "x" };
   const PJ = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "static", "game", "players.json"), "utf8"));
   const PLAYERS = PJ.players || PJ;

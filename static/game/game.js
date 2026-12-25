@@ -1773,6 +1773,10 @@
   const controllableNow = () => G.state === "live" &&
     ((iAmOnOffense() && (G.phase === "drop" || (G.phase === "carry" && G.controlled === G.carrier))) ||
       (!iAmOnOffense() && G.controlled));
+  // Halftime with a titan: the stick sidesteps along the wall. The face is a
+  // target there, so on the picture itself only the low left corner steers.
+  const wallNow = () => G.state === "halftime" && !!G.half && G.half.kind === "trex";
+  const stickAt = (p) => (controllableNow() && p.x < W * 0.42) || (wallNow() && (p.x < 0 || (p.x < W * 0.42 && p.y > H * 0.62)));
   function onTouchStart(e) {
     e.preventDefault();
     G.touch = true;                   // reveal on-screen controls for touch players
@@ -1789,8 +1793,8 @@
       const btn = touchButtonAt(p);
       if (btn) { touches[t.identifier] = { role: "btn", id: btn.id }; pressTouchButton(btn.id); continue; }
       // movement joystick on the left half during live control
-      if (controllableNow() && p.x < W * 0.42) {
-        touches[t.identifier] = { role: "move", ox: p.x, oy: p.y };
+      if (stickAt(p)) {
+        touches[t.identifier] = { role: "move", ox: p.x, oy: p.y, cx: t.clientX, cy: t.clientY };
         continue;
       }
       // otherwise a tap/aim like the mouse — but only for the OWNER. A second
@@ -3170,6 +3174,7 @@
     G.ramp = null; // a rampage never outlives the play
     buildPlayers();
     G.state = "presnap"; G.phase = "presnap"; G.playT = 0;
+    setTell();
     G.camX = clamp(xAtYd(G.losYd) - 300, 0, FIELD_LEN - W);
   }
 
@@ -4190,6 +4195,7 @@
     // total is latched where the play resets, next to the tape it belongs to
     G.hlScore0 = G.score.A + G.score.B;
     noteAiPlayStart();
+    settleRead();
     G.selCard = null;   // the pre-snap info card never lingers into the play
     // scouting log for the CPU defensive coordinator
     if (G.curPlay && offenseIsUser()) {
@@ -5253,15 +5259,146 @@
   }
 
   // ---------------------------------------------------- endzone celebrations
+  // ★ THE SLIP-N-SLIDE. Soldier Field, 11 September 2022: the Bears finish off
+  // the 49ers in a downpour, Justin Fields takes the last knee, then leads a
+  // sprint into the end zone where they belly-flop one after another and slide
+  // a good ten yards. So: he goes FIRST, they go in single lanes a beat apart,
+  // head first and flat, the water does the work, and it is the end of the game.
+  const SLIDE = { RUN: 205, POP: 250, DIST: 10 * YPX, AIR: 0.34, GAP: 30, BEAT: 0.24 };
+  function slideOrder(list, lead) {
+    const want = { TE: 1, FB: 2, WR: 3, WR1: 3, WR2: 4, WR3: 5, RB: 6, OL: 7 };
+    return list.filter((e) => e !== lead).sort((a, b) => (want[a.role] || 8) - (want[b.role] || 8));
+  }
+  function sendSliders(men, wait) {
+    // lanes follow where they already stand, so nobody has to cross anybody
+    const lanes = men.slice().sort((a, b) => a.y - b.y), mid = clamp(men[0].y, TOP + 40 + lanes.indexOf(men[0]) * SLIDE.GAP, BOT - 40 - (lanes.length - 1 - lanes.indexOf(men[0])) * SLIDE.GAP);
+    men.forEach((e, i) => {
+      e.celebPhase = "run"; e.celebDelay = wait + i * SLIDE.BEAT; e.staggerT = e.proneT = 0; e.pose = ""; e.poseT = 0; e.dir = 1;
+      e.laneY = mid + (lanes.indexOf(e) - lanes.indexOf(men[0])) * SLIDE.GAP;
+      e.flopX = xAtYd(94.6) + (i ? (i * 37) % 44 - 26 : 6); e.slideFor = SLIDE.DIST * (i ? 0.8 + ((i * 29) % 18) / 100 : 1.02);
+    });
+  }
+  const slideSkip = () => { if (G.celebrate.t < G.celebrate.t0 - 1.5) G.deadT = 0; };
+  function flop(e) { e.celebPhase = "flop"; e.flopT = 0; e.belly = 0.01; e.wake = null; sfx.juke(); }
+  function victorySlide() {
+    const win = G.score.A > G.score.B ? "A" : G.score.B > G.score.A ? "B" : null;
+    if (!win || teamAbbrOf(win) !== "CHI" || !G.weather || G.weather.type !== "RAIN" || Net.role || G.slidWon) return false;
+    G.slidWon = true;
+    const was = { drive: G.drive, losYd: G.losYd };
+    G.drive = win; G.losYd = 82; G.patMode = false; G.ramp = null; G.replay = null; G.returnPlay = null; G.chase = null; G.curPlay = G.curPlay || RUN_PLAYS[0];
+    buildPlayers();
+    G.players = G.players.filter((e) => e.team === "off");
+    const qb = G.players.find((e) => e.role === "QB"), men = [qb].concat(slideOrder(G.players, qb).slice(0, 6));
+    G.ball.holder = qb; G.controlled = null; for (const e of G.players) { e.controlled = false; e.blockedBy = null; }
+    G.state = "dead"; G.phase = "dead"; G.clockStopped = true; G.camX = clamp(xAtYd(82) - 420, 0, FIELD_LEN - W);
+    G.celebrate = { t: 8.6, t0: 8.6, style: "slide", scorer: qb, win: true, said: 0 };
+    sendSliders(men, 1.15); qb.kneelT = 0.9;
+    for (const e of G.players) if (!men.includes(e)) { e.celebPhase = "watch"; e.celebDelay = 1.6 + (e.bodyId % 5) * 0.12; e.laneY = e.y; }
+    banner(lastName(qb.name).toUpperCase() + " TAKES A KNEE", "That's the ball game", 1.1);
+    G.deadT = 8.2; G.deadNext = () => { clearCelebration(); G.drive = was.drive; G.losYd = was.losYd; gameOver(); };
+    return true;
+  }
+  function slideTick(e, c, dt) {
+    if (e.celebPhase === "run") {
+      if (e === c.scorer && c.win && !c.said) { c.said = 1; crowdCheer(0.8); }
+      e.animT += dt * 5;
+      const v = SLIDE.RUN * (e.role === "OL" ? 0.92 : 1), dy = clamp(e.laneY - e.y, -90 * dt, 90 * dt);
+      e.vx = v; e.vy = 0; e.dir = 1; e.x += v * dt; e.y += dy;
+      if (e.x >= e.flopX) flop(e);
+    } else if (e.celebPhase === "flop") {   // chest out, off his feet, and down flat
+      e.flopT += dt; e.x += SLIDE.POP * dt;
+      if (e.flopT >= SLIDE.AIR) {
+        e.celebPhase = "slide"; e.slideV = SLIDE.POP; e.slideA = SLIDE.POP * SLIDE.POP / (2 * e.slideFor); e.wake = { x0: e.x + 6, x1: e.x, y: e.y, t: 0 };
+        (c.wakes = c.wakes || []).push(e.wake);
+        G.shake = Math.max(G.shake || 0, e === c.scorer ? 0.3 : 0.16); noiseBurst({ from: 1500, to: 260, dur: 0.3, vol: 0.07, q: 0.6 });
+        for (let i = 0; i < 26; i++) spawnPart("splash", e.x + rnd(-14, 20), e.y + rnd(-3, 5), 0, rnd(-90, 130), rnd(-70, 70), rnd(60, 190), rnd(0.35, 0.75));
+        if (e === c.scorer) { banner(c.win ? "BEAR WEATHER!" : "SLIP-N-SLIDE!", "Everybody in!", 2.2); crowdCheer(1); crowdSpike = Math.max(crowdSpike, 0.14); }
+      }
+    } else if (e.celebPhase === "slide") {
+      e.slideV = Math.max(0, e.slideV - e.slideA * dt); e.x = Math.min(e.x + e.slideV * dt, xAtYd(109.6)); e.wake.x1 = e.x;
+      if (e.slideV > 60 && Math.random() < dt * 40) spawnPart("splash", e.x + 16, e.y + rnd(-6, 6), 0, e.slideV * 0.5 + rnd(-20, 40), rnd(-60, 60), rnd(40, 110), rnd(0.25, 0.5));
+      if (e.slideV <= 0) { e.celebPhase = "soak"; e.soakT = 0.5; }
+    } else if (e.celebPhase === "soak") {
+      if ((e.soakT -= dt) <= 0) { e.belly = 0; e.celebPhase = "party"; e.jumpT = 0.4; }
+    } else if (e.celebPhase === "watch") {   // the rest jog up to the paint to see it
+      const go = e.x < xAtYd(94) + (e.bodyId % 7) * 6;
+      e.vx = go ? 120 : 0; e.vy = 0; if (go) { e.x += 120 * dt; e.animT += dt * 3; } else if (!(e.jumpT > 0)) e.jumpT = 0.4;
+    }
+  }
+  // Head up, belly down, legs trailing: built from his own standing sprite, so
+  // every dino and every quarterback keeps his face and his gear. The body is
+  // turned a quarter turn, the head is not. Four-legged dinos just lose their legs.
+  const BELLY = new WeakMap();
+  function bellyCel(img, quad) {
+    let c = BELLY.get(img); if (c) return c;
+    const w = img.width, h = img.height, k = document.createElement("canvas"); k.width = w; k.height = h;
+    const g = k.getContext("2d"); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, w, h).data; let x0 = w, x1 = 0, y0 = h, y1 = 0;
+    for (let i = 3, n = 0; i < d.length; i += 4, n++) if (d[i] > 40) { const x = n % w, y = (n / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    c = document.createElement("canvas"); BELLY.set(img, c);
+    if (y1 <= y0) { c.width = w; c.height = h; return c; }
+    const H0 = y1 - y0 + 1, W0 = x1 - x0 + 1;
+    if (quad) { const keep = Math.round(H0 * 0.8); c.width = W0; c.height = keep; c.getContext("2d").drawImage(img, x0, y0, W0, keep, 0, 0, W0, keep); return c; }
+    // the head stays whole; the body goes long and low behind it, feet kicked out the back
+    const px = Math.max(1, Math.round(w / 20)), neck = Math.round(H0 * 0.54 / px) * px, hip = Math.round(H0 * 0.84 / px) * px;
+    const back = Math.round(W0 * 0.3 / px) * px, bw = W0, bh = hip - neck;
+    c.width = W0 + back + px * 3; c.height = neck + px * 2; const q = c.getContext("2d"); q.imageSmoothingEnabled = false;
+    const by = c.height - bh;
+    q.drawImage(img, x0, y0 + hip, W0, H0 - hip, px * 2, c.height - (H0 - hip) - px, Math.round(W0 * 0.7), H0 - hip);        // feet, trailing flat
+    q.drawImage(img, x0, y0 + neck, W0, bh, px * 3, by, bw, bh);
+    q.drawImage(img, x0, y0 + neck, W0, bh, px * 3 + Math.round(back * 0.6), by, bw, bh);
+    q.drawImage(img, x0, y0, W0, neck, back + px * 3, 0, W0, neck);
+    return c;
+  }
+  function drawBelly(e, img) {
+    const c = bellyCel(img, e.species === "trike" || e.species === "stego"), fly = e.celebPhase === "flop" ? e.flopT / SLIDE.AIR : 1;
+    const x = Math.round(e.x - G.camX), z = Math.round(Math.sin(fly * Math.PI) * 20 + (1 - fly) * 6), y = Math.round(e.y + 5 - z);
+    cx.fillStyle = "rgba(0,0,0,.28)"; cx.fillRect(x - 20, Math.round(e.y + 3), 40, 4);
+    cx.save(); cx.translate(x, y); if (fly < 1) cx.rotate((fly - 0.45) * 0.5);
+    cx.drawImage(c, -Math.round(c.width / 2), -c.height); cx.restore();
+    if (fly < 1) return;
+    // the bow wave: two sheets of water peeling off his chest, as big as he is fast
+    const v = e.slideV / SLIDE.POP, n = Math.round(v * 9), t = Math.floor(performance.now() / 50);
+    for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
+      const a = i / 9, j = (t + i * 5 + (s > 0 ? 2 : 0)) % 4;
+      cx.fillStyle = (i + t) % 3 ? "#d8eefb" : "#8cc3ea";
+      cx.fillRect(Math.round(x + c.width / 2 - 4 - a * 46 * v), Math.round(e.y + 2 + s * (3 + a * 17) - Math.sin(a * Math.PI) * 20 * v - j * 2), 4 + (i % 2) * 2, 4);
+    }
+    cx.fillStyle = "rgba(216,238,251,.8)"; for (let i = 0; i < 7; i++) cx.fillRect(x - 24 + i * 7 + (t + i) % 2, Math.round(e.y + 3 + (i % 2)), 5, 2);   // he sits IN it
+  }
+  // the lake in the end zone, and the lane each of them carves through it
+  function drawLake(cam) {
+    if (!G.weather || G.weather.type !== "RAIN" || (G.my !== "CHI" && G.opp !== "CHI")) return;
+    const c = G.celebrate && G.celebrate.style === "slide" ? G.celebrate : null, f = c && c.win ? 1 : gameFrac(), x0 = xAtYd(98 - f * 2) - cam, x1 = xAtYd(110) - cam;
+    if (x0 > W || f < 0.12) return;
+    const t = Math.floor(performance.now() / 260);
+    for (let y = TOP + 4, i = 0; y < BOT - 4; y += 8, i++) {   // ragged edge, never a rectangle
+      const bay = ((i * 37) % 11) * 5 + Math.abs(Math.sin(i * 0.7)) * 26, w = x1 - x0 - bay;
+      cx.fillStyle = "rgba(38,84,128," + (0.2 + f * 0.26).toFixed(2) + ")"; cx.fillRect(Math.round(x0 + bay), y, Math.round(w), 8);
+      const gx = Math.max(x0 + bay, xAtYd(100) - cam); cx.fillStyle = "rgba(38,84,128," + (f * 0.34).toFixed(2) + ")"; cx.fillRect(Math.round(gx), y, Math.round(x1 - gx), 8);   // painted turf hides water, so it sits deeper there
+      if ((i + t) % 3 === 0) { cx.fillStyle = "rgba(190,224,246,.32)"; cx.fillRect(Math.round(x0 + bay + ((i * 71 + t * 9) % Math.max(20, w - 30))), y + 3, 22, 2); }
+    }
+    for (const k of (c && c.wakes) || []) {
+      const a = Math.round(k.x0 - cam), b = Math.round(k.x1 - cam); if (b <= a) continue;
+      cx.fillStyle = "rgba(150,200,234,.5)"; cx.fillRect(a, k.y - 5, b - a, 12);
+      cx.fillStyle = "rgba(235,247,255,.75)"; for (let x = a; x < b; x += 10) { const s = Math.min(9, (b - x) / 14); cx.fillRect(x + t % 3, Math.round(k.y - 6 - s), 6, 2); cx.fillRect(x + 4 - t % 3, Math.round(k.y + 7 + s), 6, 2); }
+    }
+  }
   // styles: "slide" (rain slip-n-slide) · "hop" (bounce mob) · "spike" (the
   // scorer slams the ball, teammates mob around) — every TD gets one
   function startCelebration(side, style, scorer) {
     const team = side === G.drive ? "off" : "def";
+    if (style === "slide") {   // he scores and just keeps going; whoever is close piles in behind him
+      const men = [scorer].concat(slideOrder(G.players.filter((e) => e.team === team && e.x > xAtYd(76)), scorer).slice(0, 5));
+      G.celebrate = { t: 5, style, scorer };
+      sendSliders(men, 0); scorer.flopX = Math.min(scorer.flopX, scorer.x); scorer.slideFor = Math.max(40, Math.min(scorer.slideFor, xAtYd(109) - scorer.x - SLIDE.POP * SLIDE.AIR));
+      return;
+    }
     G.celebrate = { t: 3.2, style, scorer, spiked: false };
     const focus = scorer && scorer.team === team ? { x: clamp(scorer.x, xAtYd(101), xAtYd(108)), y: clamp(scorer.y, TOP + 40, BOT - 40) } : null;
     for (const e of G.players) {
       if (e.team !== team) continue;
-      e.celebTarget = focus && style !== "slide"
+      e.celebTarget = focus
         ? { x: clamp(focus.x + rnd(-50, 50), xAtYd(100), xAtYd(109)), y: clamp(focus.y + rnd(-46, 46), TOP + 30, BOT - 30) }
         : { x: xAtYd(rnd(101, 108)), y: rnd(TOP + 40, BOT - 40) };
       e.celebPhase = "run"; e.celebDelay = rnd(0, 0.5);
@@ -5273,7 +5410,7 @@
   // stranded body never finishes its pose chain).
   function clearCelebration() {
     G.celebrate = null;
-    for (const e of G.players || []) e.celebPhase = null;
+    for (const e of G.players || []) { e.celebPhase = null; e.belly = 0; e.kneelT = 0; }
   }
   function updateCelebration(dt) {
     const c = G.celebrate;
@@ -5284,23 +5421,16 @@
       if (!e.celebPhase) continue;
       e.animT += dt * 8;
       if (e.jumpT > 0) e.jumpT -= dt;   // the game clock is dead — tick hops here
-      if (e.celebDelay > 0) { e.celebDelay -= dt; continue; }
+      if (e.kneelT > 0) e.kneelT -= dt;
+      if (e.celebDelay > 0) { e.celebDelay -= dt; e.vx = e.vy = 0; continue; }
+      if (c.style === "slide" && e.celebPhase !== "party") { slideTick(e, c, dt); continue; }
       if (e.celebPhase === "run") {
         const d = dist(e, e.celebTarget);
         moveToward(e, e.celebTarget, e.spd * 1.1, dt);
         if (d < 24) {
           e.jumpT = 0.4;
-          if (c.style === "slide") { e.celebPhase = "slide"; e.slideV = e.spd * 1.2; }
-          else e.celebPhase = "party";
+          e.celebPhase = "party";
         }
-      } else if (e.celebPhase === "slide") {
-        e.proneT = 0.4;                       // rendered laid-out
-        e.x += e.dir * e.slideV * dt;
-        e.slideV = Math.max(30, e.slideV * 0.965);
-        if (G.weather.type === "RAIN" && Math.random() < dt * 22) {
-          for (let i = 0; i < 3; i++) spawnPart("splash", e.x + rnd(-8, 8), e.y + rnd(-4, 6), 0, rnd(-50, 50), rnd(-30, 30), rnd(30, 90), rnd(0.3, 0.6));
-        }
-        if (e.x > xAtYd(109)) { e.dir *= -1; e.slideV = 60; } // don't slide into the stands
       } else if (e.celebPhase === "party") {
         // bounce and shuffle around the scorer
         if (e.jumpT <= 0) {
@@ -5370,11 +5500,11 @@
     // squad bounces in a mob around him
     startCelebration(t, Math.random() < 0.5 ? "spike" : "hop", G.carrier);
     // ★ EASTER EGG: Bears touchdown in the rain — the whole team storms the
-    // endzone and slides through the puddles (Chicago vs SF, 2022)
-    if (scoringAbbr === "CHI" && rainParty) {
+    // endzone and slides through the puddles. The full thing is victorySlide().
+    if (scoringAbbr === "CHI" && rainParty && G.carrier && G.carrier.x > xAtYd(96)) {
       startCelebration(t, "slide", G.carrier);
-      banner("BEAR WEATHER!", "The whole team hits the slip-n-slide!", 3.2);
-      G.deadT = 3.4;
+      G.banner.tier = "mid"; G.banner.t = 1.1;   // the big card would cover the slide
+      G.deadT = 4.4;
     }
     // ★ EASTER EGG: a Seattle running back scores — BEAST QUAKE. The ground
     // itself shakes and the crowd registers on the Richter scale.
@@ -5519,7 +5649,7 @@
       cx.font = PF(14); cx.fillStyle = "#f4f6f1";
       cx.fillText(c.kind === "XP" ? "1 PT" : "2 PT", r2.x + r2.w / 2, r2.y + 34);
       cx.font = PF(7); cx.fillStyle = "rgba(244,246,241,.75)";
-      cx.fillText(c.kind === "XP" ? "[1] drag-kick the extra point" : "[2] one snap from the 2", r2.x + r2.w / 2, r2.y + 58);
+      fitText(G.touch ? (c.kind === "XP" ? "drag-kick the extra point" : "one snap from the 2") : c.kind === "XP" ? "[1] drag-kick the extra point" : "[2] one snap from the 2", r2.x + r2.w / 2, r2.y + 58, r2.w - 14, 7, 7);
     });
     // the opt-in replay/GIF chip (see ptClick for why it lives on this card).
     // Tap OR R, so mobile gets the same door as the keyboard.
@@ -5995,7 +6125,7 @@
       cx.font = PF(Math.round(11 + 5 * pop)); cx.textAlign = "center"; cx.fillStyle = "#ffd23f"; cx.fillText(h.tag.text, W / 2, WALL_Y - 120 - pop * 6);
       cx.restore();
     }
-    drawHalfFrame("🦖 " + T.name + " — " + Math.ceil(Math.max(0, h.t)) + "s", "MOUSE AIM · CLICK/SPACE THROW · A/D SIDESTEP THE RED LANE · MOUTH OR EYE = x2");
+    drawHalfFrame("🦖 " + T.name + " — " + Math.ceil(Math.max(0, h.t)) + "s", G.touch ? "TAP HIS FACE TO THROW · LEFT THUMB DODGES THE RED LANE · MOUTH OR EYE = x2" : "MOUSE AIM · CLICK/SPACE THROW · A/D SIDESTEP THE RED LANE · MOUTH OR EYE = x2");
   }
   function updateHalftime(dt) {
     const h = G.half;
@@ -6216,7 +6346,7 @@
       cx.fillStyle = "rgba(5,12,8,.75)"; cx.fillRect(W / 2 - 190, H - 118, 380, 92);
       cx.strokeStyle = "#ffd23f"; cx.strokeRect(W / 2 - 190, H - 118, 380, 92);
       cx.font = PF(9); cx.textAlign = "center"; cx.fillStyle = "#f4f6f1";
-      cx.fillText("KICK " + h.kickNo + "/" + h.kicks + " — " + h.fgd + " YDS", W / 2, H - 98);
+      fitText("KICK " + h.kickNo + "/" + h.kicks + " — " + h.fgd + " YDS", W / 2, H - 98, 190, 9, 8);
       cx.fillStyle = "#0d2519"; cx.fillRect(W / 2 - 160, H - 86, 320, 16);
       cx.fillStyle = h.stage === 0 ? "#e8622c" : "#3a4441";
       cx.fillRect(W / 2 - 160, H - 86, 320 * ((h.stage === 0 ? h.val : h.power) / 100), 16);
@@ -6311,6 +6441,8 @@
   }
 
   function gameOver() {
+    if (victorySlide()) return;
+    G.slidWon = false;
     G.state = "over";
     const win = G.score.A > G.score.B ? G.my : G.score.B > G.score.A ? G.opp : null;
     if (!G.humanB) {   // don't log 2-player results to the solo all-time record
@@ -7406,6 +7538,7 @@
     }
     if (S === "career_draft") { careerKey("enter"); return; }
     if (S === "presnap") {
+      const rc = readChipAt(mouse.x, mouse.y); if (rc) { callRead(rc); return; }
       // CHANGE PLAY chip (top-right): cycle the callsheet at the line
       if (!G.patMode && mouse.x > W - 200 && mouse.y > 40 && mouse.y < 86 &&
         (iAmOnOffense() || iAmOnDefense())) { audible(1); return; }
@@ -7558,31 +7691,177 @@
   }
 
   // ----------------------------------------------------- on-screen touch buttons
+  // `left` buttons belong to the other thumb: on a pass the right one is busy
+  // holding the throw. In the canvas (tablets) they stack under the rest.
   function touchButtons() {
     if (!G.touch) return [];
     const b = []; const rx = W - 48; let ry = 150; const R = 28;
-    const add = (id, label, key) => { b.push({ id, label, key, x: rx, y: ry, r: R }); ry += 64; };
+    const add = (id, label, key, left) => { b.push({ id, label, key, x: rx, y: ry, r: R, left: !!left }); ry += 64; };
+    const big = (id, label, x, y, r) => b.push({ id, label, key: " ", x, y, r, big: true });
     if (G.state === "presnap") {
-      b.push({ id: "snap", label: "SNAP", key: " ", x: W / 2, y: H - 46, r: 38 });
+      if (readOpen()) { add("run", "RUN", "1"); add("pass", "PASS", "2"); }
+      big("snap", iAmOnOffense() ? "SNAP" : "START", W / 2, H - 46, 38);
       // no audible buttons: the play chip up top is the tap target, and two more
       // circles here sat on the end-zone routes
     } else if (G.state === "live") {
+      const cc = G.controlled;
       // ball in the air: ONE button matters — time the leap
-      if (G.phase === "air" && G.ball.mode === "air" && !G.ball.away) {
-        b.push({ id: "jump", label: "JUMP!", key: " ", x: W - 64, y: H - 84, r: 40 });
-      } else if (iAmOnOffense()) {
-        if (G.phase === "drop") { add("bullet", "BULLET", " "); add("away", "AWAY", "x"); }
-        else if (G.phase === "carry") { add("juke", "JUKE", "shift"); add("stiff", "STIFF", "f"); add("dive", "DIVE", "e"); add("lat", "LATRL", "q"); if (rampAvail("A")) add("ramp", "🦖", "r"); }
+      if (G.phase === "air" && G.ball.mode === "air" && !G.ball.away) big("jump", "JUMP!", W - 64, H - 84, 40);
+      else if (iAmOnOffense()) {
+        if (G.phase === "drop") { add("bullet", "BULLET", " ", true); add("away", "AWAY", "x", true); }
+        else if (G.phase === "carry") { add("juke", "JUKE", "shift"); add("stiff", "STIFF", "f"); add("dive", "DIVE", "e"); add("lat", "LATRL", "q"); if (rampAvail("A")) add("ramp", "🦖", "r", true); }
       } else {
-        add("switch", "SWITCH", "tab"); add("jump", "JUMP", " "); add("dive", "DIVE", "e"); add("punch", "PUNCH", "f"); add("soar", "SOAR", "shift"); if (rampAvail("A")) add("ramp", "🦖", "r");
+        add("punch", "PUNCH", "f"); add("dive", "DIVE", "e"); add("jump", "JUMP", " ");
+        if (cc && cc.blockedBy) add("soar", "SPIN", "shift"); else if (cc && cc.species === "quetz") add("soar", "SOAR", "shift");
+        add("switch", "SWITCH", "tab", true); if (rampAvail("A")) add("ramp", "🦖", "r", true);
       }
-      if (G.weather && G.weather.type === "SNOW" && snowCover() >= SNOW_DEEP) add("snow", "☃THROW", "v");
-    } else if (G.state === "kick" && !G.kick.cpu) {
-      b.push({ id: "kick", label: "KICK", key: " ", x: W / 2, y: H - 46, r: 38 });
-    }
+      if (G.weather && G.weather.type === "SNOW" && snowCover() >= SNOW_DEEP) add("snow", "☃THROW", "v", true);
+    } else if (G.state === "kick" && !G.kick.cpu) big("kick", "KICK", W / 2, H - 46, 38);
     return b;
   }
+  // THE THUMB PAD. Every phone held sideways is wider than the field, so the
+  // buttons live in the empty strips beside it and nothing covers the play. In
+  // portrait they sit underneath. A tablet has no strips and keeps the circles
+  // on the canvas. The empty strip on the left is also the movement stick.
+  const PAD = { mode: "", sig: "", at: 0 };
+  function padSetup() {
+    if (PAD.root || !document.body || !document.body.appendChild) return;
+    const css = document.createElement("style");
+    css.textContent = ".frame{z-index:1;transform:translate(var(--dx,0px),var(--dy,0px))}#padback{position:fixed;inset:0;z-index:0;touch-action:none}" +
+      "#pad{position:fixed;inset:0;z-index:50;pointer-events:none;font-family:'Press Start 2P',monospace}" +
+      "#pad button{position:fixed;pointer-events:auto;touch-action:none;margin:0;padding:0;border:3px solid #0a1f14;border-radius:14px;background:#1f6b45;color:#f4f6f1;font-family:inherit;line-height:1;box-shadow:inset 0 3px 0 rgba(255,255,255,.22),0 4px 0 #0f3a25;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}" +
+      "#pad button.big,#pad button.hot{background:#ffd23f;color:#2a1a02;box-shadow:inset 0 3px 0 #fff0a8,0 4px 0 #a8650f}#pad button.down{transform:translateY(3px);filter:brightness(1.25)}" +
+      "#pad i{position:fixed;border-radius:50%;display:none}#pad .ring{width:92px;height:92px;margin:-46px;border:3px solid rgba(255,255,255,.35);background:rgba(5,12,8,.35)}#pad .knob{width:42px;height:42px;margin:-21px;background:rgba(255,210,63,.75)}" +
+      "#pad p{position:fixed;left:0;right:0;bottom:calc(10px + env(safe-area-inset-bottom,0px));margin:0;text-align:center;font-size:8px;color:#9db0a4}#padsafe{position:fixed;visibility:hidden;padding:0 env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px)}";
+    document.head.appendChild(css);
+    const mk = (id) => { const d = document.createElement("div"); d.id = id; document.body.appendChild(d); return d; };
+    PAD.back = mk("padback"); PAD.safe = mk("padsafe"); PAD.root = mk("pad");
+    PAD.ring = document.createElement("i"); PAD.ring.className = "ring"; PAD.knob = document.createElement("i"); PAD.knob.className = "knob";
+    PAD.tip = document.createElement("p"); PAD.btns = document.createElement("div");
+    for (const e of [PAD.btns, PAD.ring, PAD.knob, PAD.tip]) PAD.root.appendChild(e);
+    PAD.back.addEventListener("touchstart", (e) => {   // beside the field: a thumb here steers, and does nothing else
+      e.preventDefault(); G.touch = true;
+      for (const t of e.changedTouches) { const p = canvasPosT(t); if ((controllableNow() || wallNow()) && t.clientX < innerWidth / 2) touches[t.identifier] = { role: "move", ox: p.x, oy: p.y, cx: t.clientX, cy: t.clientY }; }
+    }, { passive: false });
+    PAD.back.addEventListener("touchmove", onTouchMove, { passive: false });
+    PAD.back.addEventListener("touchend", onTouchEnd, { passive: false }); PAD.back.addEventListener("touchcancel", onTouchEnd, { passive: false });
+  }
+  // Where the field and the thumbs go. Read off the real page, so a rotated
+  // phone, a hidden address bar or the full-screen button all just work.
+  function padLayout() {
+    if (!PAD.root) return;
+    const vw = innerWidth, vh = innerHeight, r = cv.getBoundingClientRect(), cs = getComputedStyle(PAD.safe);
+    const L = parseFloat(cs.paddingLeft) || 0, R = parseFloat(cs.paddingRight) || 0, spare = vw - r.width, frame = cv.parentElement;
+    PAD.mode = !G.touch ? "" : vh > vw * 1.1 && vh - r.height > 240 ? "below" : spare >= 110 || vh < 480 ? "side" : "";
+    let dx = 0, dy = 0;
+    if (PAD.mode === "side") dx = -clamp(76 + R - spare / 2, 0, Math.max(0, spare / 2 - L));
+    if (PAD.mode === "below") dy = -Math.max(0, (vh - r.height) / 2 - 56);
+    frame.style.setProperty("--dx", Math.round(dx) + "px"); frame.style.setProperty("--dy", Math.round(dy) + "px");
+    G.phone = G.touch && r.width < 820;
+    Object.assign(PAD, { vw, vh, L, R, w: spare / 2 - dx - R - 8, lw: spare / 2 + dx - L - 8, top: PAD.mode === "below" ? (vh + r.height) / 2 + dy + 18 : 0, sig: "" });
+    PAD.tip.textContent = PAD.mode === "below" ? "TURN YOUR PHONE SIDEWAYS FOR A BIGGER FIELD" : "";
+  }
+  function padTick() {
+    if (!G.touch) return;
+    padSetup(); if (!PAD.root) return;
+    if (performance.now() - PAD.at > 400) { PAD.at = performance.now(); const k = innerWidth + "|" + innerHeight + "|" + Math.round(cv.getBoundingClientRect().width) + document.body.className; if (k !== PAD.key) { PAD.key = k; padLayout(); } }
+    const list = PAD.mode && !G.paused && !G.help ? touchButtons() : [], sig = list.map((b) => b.id + b.label + (b.id === readPick())).join();
+    if (sig !== PAD.sig) { PAD.sig = sig; padButtons(list); }
+    const m = Object.values(touches).find((t) => t.role === "move"), on = !!(m && m.cx != null && PAD.mode);
+    PAD.ring.style.display = PAD.knob.style.display = on ? "block" : "none";
+    if (on) { PAD.ring.style.left = m.cx + "px"; PAD.ring.style.top = m.cy + "px"; PAD.knob.style.left = m.cx + G.touchMove.x * 34 + "px"; PAD.knob.style.top = m.cy + G.touchMove.y * 34 + "px"; }
+  }
+  function padButtons(list) {
+    PAD.btns.textContent = "";
+    const below = PAD.mode === "below", side = [list.filter((b) => !b.left), list.filter((b) => b.left)];
+    side.forEach((col, left) => {
+      const n = col.length, gap = 10, top = 52, room = PAD.vh - top - 12;
+      const s = below ? 74 : Math.round(clamp(Math.min(left ? Math.max(58, PAD.lw) : PAD.w, (room - gap * (n - 1)) / n), 48, 76));
+      col.forEach((b, i) => {
+        const e = document.createElement("button"), k = b.big && !below ? Math.min(Math.max(s, 58), 84) : s;
+        e.textContent = b.label; e.className = (b.big ? "big" : "") + (b.id === readPick() ? " hot" : "");
+        let x, y;
+        if (below) { const c = left ? 0 : i === n - 1 && n % 2 ? 1 : i % 2, row = left ? i : Math.floor(i / 2), rows = left ? n : Math.ceil(n / 2); x = left ? 14 : PAD.vw - 14 - (2 - c) * s - (1 - c) * gap; y = Math.max(PAD.top, PAD.vh - 70 - rows * (s + gap)) + row * (s + gap); }
+        // stacked from the bottom on the right, where a thumb rests; from the top on the left, clear of the stick
+        else { x = left ? PAD.L + 4 : PAD.vw - PAD.R - 4 - k; y = left ? top + i * (s + gap) : PAD.vh - 14 - (n - i) * s - (n - 1 - i) * gap; }
+        e.style.cssText = (!below && (left ? PAD.lw : PAD.w) < k - 14 ? "opacity:.82;" : "") + "left:" + Math.round(x) + "px;top:" + Math.round(y) + "px;width:" + k + "px;height:" + k + "px;font-size:" + (b.id === "ramp" ? 26 : Math.floor(Math.min(14, (k - 10) / b.label.length))) + "px";
+        const up = () => { e.className = e.className.replace(" down", ""); };
+        e.addEventListener("touchstart", (ev) => { ev.preventDefault(); e.className += " down"; pressTouchButton(b.id); }, { passive: false });
+        e.addEventListener("touchend", up); e.addEventListener("touchcancel", up);
+        PAD.btns.appendChild(e);
+      });
+    });
+  }
+  // ------------------------------------------------------- THE PRE-SNAP READ
+  // On defense you look for a tell and call RUN or PASS before the ball moves.
+  //   the LINE  leaning in = run, sitting back = pass. Sometimes a disguise.
+  //   the BACK  bouncing on his toes = he is getting the ball. He never lies.
+  // Right: your whole defense jumps the play and one man comes through clean.
+  // Wrong: everybody takes a false step. No call, no change. Nothing is rolled:
+  // the disguise is fixed when they line up and everything is on screen.
+  const READ = { FOOL: [10, 20, 30, 20], FAST: 1.14, FAST_T: 1.2, CLEAN: 0.8, CLEAN_PASS: 0.5, SLOW: 0.4, SLOW_T: 0.6 };
+  const readOpen = () => G.state === "presnap" && !!G.tell;
+  const readPick = () => (readOpen() ? G.tell.call : null);
+  const isRunCall = (p) => p.type === "run" && !p.hbPass && !p.sweepPass;
+  function setTell() {
+    G.tell = null; G.readFx = null;
+    if (!G.curPlay || Net.role || G.humanB || !iAmOnDefense()) return;
+    const run = isRunCall(G.curPlay), h = seedHash(G.curPlay.name + (G.playNo || 0) + G.opp + Math.round(G.clock * 10)) % 100;
+    const trick = (G.curPlay.type === "run") !== run || h < (READ.FOOL[G.diff] || 18);
+    G.tell = { run, line: trick ? !run : run, trick, call: null };
+  }
+  function callRead(id) {
+    if (!readOpen()) return;
+    G.tell.call = G.tell.call === id ? null : id; sfx.juke();
+  }
+  let readSeen = { n: 0, fooled: 0 };
+  try { readSeen = Object.assign(readSeen, JSON.parse(localStorage.getItem("dinobowl_read") || "{}")); } catch (_) { }
+  function settleRead() {   // the ball is snapped
+    const t = G.tell; G.tell = null; G.readFx = null;
+    if (!t) return;
+    readSeen.n++;
+    if (t.call) {
+      const right = (t.call === "run") === t.run, fooled = !right && t.trick && (t.call === "run") === t.line;
+      G.readFx = { right, run: t.run, text: right ? (t.trick ? "SAW THROUGH IT!" : "READ IT!") : fooled ? "FOOLED!" : "WRONG READ!" };
+      if (fooled) readSeen.fooled++;
+      if (right) {   // the man nearest the ball shoots the gap
+        const ball = G.players.find((e) => e.role === "QB" && e.team === "off");
+        const men = G.players.filter((e) => e.team === "def" && e.state === "rush").sort((a, b) => dist(a, ball) - dist(b, ball));
+        if (men[0]) men[0].freeT = t.run ? READ.CLEAN : READ.CLEAN_PASS;
+      }
+    }
+    try { localStorage.setItem("dinobowl_read", JSON.stringify(readSeen)); } catch (_) { }
+  }
+  const readSpeed = (e) => { const f = G.readFx; return !f || e.team !== "def" ? 1 : f.right ? (G.playT < READ.FAST_T ? (f.run ? READ.FAST : 1) : 1) : (G.playT < READ.SLOW_T ? READ.SLOW : 1); };
+  // what the sprite does while he waits: [forward, up, squash]
+  function tellPose(e) {
+    if (e.kneelT > 0) return [0, 0, 0.74];
+    if (!readOpen() || e.team !== "off") return null;
+    if (e.role === "OL") return G.tell.line ? [5, 0, 0.86] : [-8, 0, 1];
+    if (e.role === "RB" && G.tell.run) return [0, Math.abs(Math.sin(performance.now() / 150)) * 4, 1];
+    return null;
+  }
+  const readHint = () => readSeen.fooled && readSeen.fooled < 4 ? "THE LINE CAN BLUFF. THE BACK CAN'T: BOUNCING = RUN"
+    : "LINE LEANS IN = RUN  ·  SITS BACK = PASS" + (G.touch ? "" : "  ·  1 / 2 TO CALL IT");
+  const READ_CHIPS = [["run", "1  RUN", 388], ["pass", "2  PASS", 520]];
+  function readChipAt(x, y) { return !G.touch && readOpen() && y > H - 74 && y < H - 36 ? (READ_CHIPS.find((c) => x >= c[2] && x <= c[2] + 122) || [])[0] : null; }
+  function drawReadChips() {
+    if (G.touch || !readOpen()) return;
+    for (const [id, label, x] of READ_CHIPS) {
+      const on = G.tell.call === id;
+      cx.fillStyle = on ? "#ffd23f" : "rgba(4,10,7,.88)"; cx.fillRect(x, H - 74, 122, 34);
+      cx.strokeStyle = "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(x, H - 74, 122, 34);
+      cx.textAlign = "center"; cx.fillStyle = on ? "#2a1a02" : "#f4f6f1"; fitText(label, x + 61, H - 51, 106, 11, 8);
+    }
+  }
+  function drawReadFx() {
+    const f = G.readFx, c = G.controlled;
+    if (!f || G.state !== "live" || G.playT > 1.1 || !c) return;
+    cx.textAlign = "center"; cx.font = PF(11);
+    uiShout(f.text, Math.round(clamp(c.x - G.camX, 90, W - 90)), Math.round(c.y - 98 - G.playT * 14), f.right ? "#4ee36b" : "#ff7a6b", 2);
+  }
   function touchButtonAt(p) {
+    if (PAD.mode) return null;   // they are real buttons beside the field
     for (const btn of touchButtons()) if (Math.hypot(p.x - btn.x, p.y - btn.y) <= btn.r + 6) return btn;
     return null;
   }
@@ -7591,7 +7870,7 @@
     if (btn) onKey(btn.key);
   }
   function drawTouchButtons() {
-    if (!G.touch) return;
+    if (!G.touch || PAD.mode) return;
     // left joystick base while moving
     for (const id in touches) {
       const tr = touches[id];
@@ -7697,6 +7976,7 @@
     }
     if (k === "d" && G.state === "title") { G.diff = (G.diff + 1) % DIFFS.length; saveRecord(); return; }
     if (k === "b" && !["title", "select", "live"].includes(G.state)) { G.showBox = !G.showBox; return; }
+    if (G.state === "dead" && G.celebrate && G.celebrate.win && (k === " " || k === "enter" || k === "escape")) { slideSkip(); return; }
     if (k === "c" && G.state === "dead" && !G.challengeUsed) { throwChallenge(); return; }
     // G on a scoring/turnover dead beat = watch it back AND save the GIF. It
     // is guarded by highlightBeat() rather than by state alone so that a G
@@ -7749,6 +8029,7 @@
       if (k === " " || k === "enter") snap();
       if (k === "q") audible(-1);
       if (k === "e") audible(1);
+      if (k === "1" || k === "2") callRead(k === "1" ? "run" : "pass");
       return;
     }
     if (S === "kick" && !G.kick.cpu && (k === " " || k === "enter")) { kickLocked(); return; }
@@ -8911,7 +9192,10 @@
       wantZ = Math.max(wantZ, 1 + G.zoomPunch);
       G.zoomPunch = Math.max(0, G.zoomPunch - dt * 0.35);
     }
-    G.zoom += (wantZ - G.zoom) * Math.min(1, dt * 5);
+    // the slip-n-slide gets the close camera the real one had
+    const sl = G.celebrate && G.celebrate.style === "slide" && G.state === "dead" && G.celebrate.scorer;
+    if (sl) wantZ = sl.celebPhase === "run" && sl.celebDelay > 0 ? 1.5 : 1.75;
+    G.zoom += (wantZ - G.zoom) * Math.min(1, dt * (sl ? 2.6 : 5));
   }
 
   // ----------------------------------------------------------- ball physics
@@ -9296,7 +9580,7 @@
         // after he was already upright. LESSON #3 is satisfied by the live rise.
       }
     }
-    const sp = e.spd * speedMod;
+    const sp = e.spd * speedMod * readSpeed(e);
 
     if (e.soarCd > 0) e.soarCd -= dt;
     // the wings recharge on the ground — full tank in ~1 second
@@ -11922,6 +12206,7 @@
   // match-internal flips (live/dead/playcall) never fade, they must be instant
   const SHELL_STATES = { title: 1, menu: 1, allmodes: 1, select: 1, hub: 1, settings: 1, standings: 1, qbs: 1, tutorial: 1, scout: 1, editor: 1, offseason: 1, upgrade: 1, week: 1, squad: 1, office: 1, sznstats: 1, pregame: 1, over: 1, online_wait: 1 };
   function render() {
+    padTick();
     if (G._lastRState !== G.state) {
       if ((SHELL_STATES[G._lastRState] || SHELL_STATES[G.state]) && G._lastRState !== undefined) G.transT = 0.18;
       G._lastRState = G.state;
@@ -12040,7 +12325,10 @@
     if (zoomed) {
       cx.save();
       const fx = clamp((G.ball ? G.ball.x - G.camX : W / 2), 220, W - 220);
-      cx.translate(fx, H * 0.55); cx.scale(G.zoom, G.zoom); cx.translate(-fx, -H * 0.55);
+      const sl = G.celebrate && G.celebrate.style === "slide" && G.celebrate.scorer, z = G.zoom;
+      if (sl) {   // keep him in the middle, and never show past the edge of the picture
+        cx.scale(z, z); cx.translate(-clamp(sl.x - G.camX - W * 0.5 / z, 0, W - W / z), -clamp(sl.y - 300 / z, TOP - TOP / z, H - H / z));
+      } else { cx.translate(fx, H * 0.55); cx.scale(z, z); cx.translate(-fx, -H * 0.55); }
     }
     drawField();
     drawPlayers();
@@ -12126,7 +12414,12 @@
     fitText(tips + "     [P] SWITCH DRILL · [ESC] QUIT", W / 2, H - 13, W - 24, 7, 6);
   }
 
-  const PF = (s) => s + "px 'Press Start 2P', monospace";
+  // On a phone the 960-wide picture is squeezed to about 600, so an 8px label
+  // lands at 5. Small sizes are drawn bigger there. fitFont hands back exact
+  // sizes (tagged with a fraction) so they are not enlarged a second time.
+  const PHONE_PX = { 5: 8, 6: 9, 7: 10, 8: 11, 9: 12, 10: 13, 11: 14, 12: 14, 13: 15 };
+  const bigPx = (s) => (G.phone && Number.isInteger(s) && PHONE_PX[s]) || Math.floor(s);
+  const PF = (s) => bigPx(s) + "px 'Press Start 2P', monospace";
 
   // ------------------------------------------------- text that fits its box
   // Almost every string on every screen is drawn into a box of a known width,
@@ -12152,12 +12445,13 @@
   // The largest INTEGER size <= base at which text fits maxW, floored at min.
   function fitFont(text, maxW, base, min) {
     const lo = Math.max(1, min == null ? base : min | 0);
+    const tag = G.phone ? 0.25 : 0;
     return withFont(cx.font, () => {
-      for (let s = base | 0; s > lo; s--) {
-        cx.font = PF(s);
-        if (cx.measureText(text).width <= maxW) return s;
+      for (let s = tag ? bigPx(base | 0) : base | 0; s > lo; s--) {
+        cx.font = PF(s + tag);
+        if (cx.measureText(text).width <= maxW) return s + tag;
       }
-      return lo;
+      return lo + tag;
     });
   }
   // Every string ellipsize() actually had to cut. Copy loss is the only thing
@@ -12415,7 +12709,7 @@
         if (px > -80 && px < W) cx.fillRect(px, p.y, p.w, p.h);
       }
     }
-    drawTurfMarks(cam); drawSnowman(cam); drawCraters(cam);
+    drawLake(cam); drawTurfMarks(cam); drawSnowman(cam); drawCraters(cam);
   }
   // Fans build him by the rail while the snow piles up: a ball, two balls, then
   // the head, the hat and a scarf in home colours.
@@ -12898,6 +13192,7 @@
       const visual = compactVisualPlacement(e, artPack, spriteFrame.action);
       const pose = spriteFrame.pose, jump = visual.jump;
       const x = Math.round(visual.x - G.camX), y = visual.y;
+      if (e.belly) { drawBelly(e, (artSheet(sheet, e.species, lookFor(e)).R)[0]); continue; }
       // shadow (stays on the ground; shrinks as they leap)
       cx.fillStyle = "rgba(0,0,0,.28)";
       const shW = 16 - jump * 0.5;
@@ -12939,7 +13234,9 @@
         cx.rotate((1 - e.spinT / 0.32) * Math.PI * 2 * e.dir);
         cx.drawImage(img, -spr.w / 2 + (artPack.ox || 0), -spr.h / 2 + (artPack.oy || 0)); cx.restore();
       } else {
-        cx.drawImage(img, x + (artPack.ox || 0), y + (artPack.oy || 0));
+        const tp = tellPose(e);
+        if (tp) { const ih = img.height, hh = Math.round(ih * tp[2]); cx.drawImage(img, Math.round(x + (artPack.ox || 0) + tp[0]), Math.round(y + (artPack.oy || 0) + ih - hh - tp[1]), img.width, hh); }
+        else cx.drawImage(img, x + (artPack.ox || 0), y + (artPack.oy || 0));
         // Compact species action cels own throws, catches, and contact.  The
         // old canvas stroke overlays drew humanoid white/orange arms over the
         // dinosaur sprites, so they are deliberately not used as a fallback.
@@ -14173,7 +14470,7 @@
     cx.fillStyle = UI.edge; cx.fillRect(x + 4, y, w - 8, 2);
     if (title) {
       cx.fillStyle = UI.hi; cx.fillRect(x + 4, y + 2, w - 8, 22);
-      cx.textAlign = "left"; cx.font = PF(8); cx.fillStyle = UI.gold; cx.fillText(title, x + 12, y + 18);
+      cx.textAlign = "left"; cx.fillStyle = UI.gold; fitText(title, x + 12, y + 18, w - 24, 8, 7);
     }
   }
   function drawTeamBand(ab, rec, sub) {
@@ -14491,7 +14788,7 @@
       cx.fillStyle = "#ffd23f";
       fitText(tag, gx + 54, gy + 77, 100, 7, 6);
       cx.fillStyle = "#9db0a4";
-      cx.fillText("A" + Math.round(qb.arm) + " C" + Math.round(qb.acc) + " S" + Math.round(qb.spd), gx + 54, gy + 89);
+      fitText("A" + Math.round(qb.arm) + " C" + Math.round(qb.acc) + " S" + Math.round(qb.spd), gx + 54, gy + 89, 104, 7, 7);
     }
     const ab = ABBRS[sel];
     cx.textAlign = "center";
@@ -14528,6 +14825,9 @@
       "Q lateral · X throw it away"]],
     ["DEFENSE — CONTROLS", [
       "Click a dino before the snap to control HIM (or TAB mid-play).",
+      "1 RUN / 2 PASS . call it before the snap. Right = you jump the play,",
+      "                 wrong = a false step. Line leans in = run, but it",
+      "                 can bluff. A bouncing BACK never lies = run.",
       "WASD chase · CLICK or E = dive tackle · SPACE = JUMP",
       "F .............. PEANUT PUNCH: hit the BALL, not the man",
       "SPACE (ball up)  TIME the leap — pick the pass off at its peak",
@@ -15037,7 +15337,7 @@
       cx.fillStyle = "#f4f6f1"; cx.fillText((s.home ? "" : "@") + s.opp, x + cw / 2, y0 + 42);
       if (res) {
         cx.fillStyle = "#f4f6f1"; cx.fillText(res.my > res.them ? "W" : res.my < res.them ? "L" : "T", x + cw / 2, y0 + 56);
-        cx.fillStyle = "#9db0a4"; cx.fillText(res.my + "-" + res.them, x + cw / 2, y0 + 68);
+        cx.fillStyle = "#9db0a4"; fitText(res.my + "-" + res.them, x + cw / 2, y0 + 68, cw - 4, 7, 7);
       } else if (cur) { cx.fillStyle = "#ffd23f"; cx.fillText("NEXT", x + cw / 2, y0 + 60); }
     }
     if (tt && z.phase === "regular") {
@@ -16222,6 +16522,7 @@
   }
   function presnapHint() {
     if (iAmOnOffense()) return G.touch ? "PULL BACK ON YOUR QB TO THROW" : "PULL BACK ON YOUR QB TO THROW  ·  SPACE TO SNAP";
+    if (readOpen() && (readSeen.n < 8 || (readSeen.fooled && readSeen.fooled < 4))) return readHint();
     return G.touch ? "TAP A DINO TO CONTROL HIM" : "CLICK A DINO TO CONTROL HIM  ·  SPACE TO START";
   }
   // The footer strip. It starts right of the player plate (and stops short of the
@@ -16309,6 +16610,7 @@
     cx.textAlign = "center"; cx.font = PF(9);
     // one line, only what this moment needs, in the words of the device in use
     footerHint(presnapHint());
+    drawReadChips();
     // first-3-snaps coach bubble floats over the QB himself
     if (iAmOnOffense() && (G.snapTaught || 0) < 3 && !G.patMode) {
       const qb2 = G.players.find((p) => p.team === "off" && p.role === "QB");
@@ -16459,6 +16761,7 @@
       pxRing(fb.to.x - G.camX, fb.to.y, 11 + 15 * left, fb.T - fb.t <= 0.35 ? "#4ee36b" : "#ffd23f");
     }
 
+    drawReadFx();
     // floating contextual key prompt over the controlled dino
     const cc = G.controlled;
     if (punchable(G.controlled, G.carrier) && !iAmOnOffense() && dist(G.controlled, G.carrier) < PUNCH.SEE) return;   // the fight has its own picture
@@ -16560,7 +16863,7 @@
       const hint = k.mode === "drag" ? "PULL BACK FOR POWER  ·  RELEASE TO KICK  ·  EASE OFF TO REGRIP"
         : k.mode === "meter" ? "TAP OR SPACE TO STOP THE BAR  ·  " + (powerStage ? "POWER" : "AIM")
           : "PULL BACK & RELEASE TO KICK  ·  OR TAP / SPACE FOR THE METER";
-      cx.fillText(hint, W / 2, 236);
+      fitText(hint, W / 2, 236, 480, 8, 7);
     }
     // wind
     const wd = G.weather.wind;
@@ -17009,7 +17312,7 @@
       " QB sneak / handoff behind the line can still THROW",
       "",
       "DEFENSE — you control the ▼ dino. TAB switch · SPACE dive.",
-      " F ............... PEANUT PUNCH: aim for the ball!",
+      " F ............... PEANUT PUNCH  ·  1 / 2 before the snap: RUN or PASS",
       " SHIFT (safety) .... QUETZALCOATLUS SOARS in a straight line",
       "",
       "R = RAMPAGE when the ★ APEX dino's meter is full.",
@@ -17017,7 +17320,7 @@
       "SNOWBALL HITS = cold + slow (except ICEMAN Caleb) · V = throw snowball",
       "OOB inside 1:00 stops the clock · M mute · H close help",
     ];
-    lines.forEach((l, i) => cx.fillText(l, 120, 130 + i * 21));
+    lines.forEach((l, i) => fitText(l, 120, 130 + i * 21, 735, 9, 8));
   }
 
   function drawCenterText(a, b, y) {
@@ -17054,7 +17357,7 @@
     // rather than quietly un-fixing an overflow.
     textfit: { withFont, fitFont, fitText, ellipsize, wrapLines, wrapText },
     cardGeom: () => ({ cw: cardRects([{}, {}, {}, {}])[0].w, gap: 16 }),
-    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, runPlays: () => RUN_PLAYS, CHASE, chaseCam, chaseTick, depth, starters, roster, teamOvr, weekGoal, WEEK_GOALS, EVENTS, openSquad, openOffice, depthBtns, depthPress, goHub, moodOf, energyOf, genMarket, secretCode, secretsOpen, snowman, snowballSplat, gripOf, tuckOf, fistAt, swingAtBall, PUNCH, meteorTick, startGame, startOffseason, offseasonPick, TITANS, titanDue, gate, PRICES, genEgg, rivalOf, fran, makeDaily, ageOf, retiring, openStadium, loadFranchise, saveFranchise, lookFor, finishOffseason, playoffOpp, OWNER, divRank, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
+    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, READ, callRead, readOpen, tellPose, PAD, touchButtons, victorySlide, bellyCel, SLIDE, runPlays: () => RUN_PLAYS, CHASE, chaseCam, chaseTick, depth, starters, roster, teamOvr, weekGoal, WEEK_GOALS, EVENTS, openSquad, openOffice, depthBtns, depthPress, goHub, moodOf, energyOf, genMarket, secretCode, secretsOpen, snowman, snowballSplat, gripOf, tuckOf, fistAt, swingAtBall, PUNCH, meteorTick, startGame, startOffseason, offseasonPick, TITANS, titanDue, gate, PRICES, genEgg, rivalOf, fran, makeDaily, ageOf, retiring, openStadium, loadFranchise, saveFranchise, lookFor, finishOffseason, playoffOpp, OWNER, divRank, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
     ptReplayGeom: ptReplayRect,
     kickTitleW: () => KICK_TITLE_W,
     selCardGeom: selCardRect,
