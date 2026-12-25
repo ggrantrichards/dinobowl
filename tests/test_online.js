@@ -34,10 +34,19 @@ function makeSharedDb() {
     const last = ps[ps.length - 1];
     if (v === null || v === undefined) delete n[last]; else n[last] = v;
   }
+  // The real database is stricter than a JS object, and a mock that is not hides
+  // real bugs: null, {} and [] are not stored at all, and . # $ / [ ] in a key,
+  // undefined and NaN are refused outright.
   function resolve(v) {
+    if (v === undefined || (typeof v === "number" && !Number.isFinite(v))) throw new Error("set failed: value is " + v);
     if (v && typeof v === "object") {
       if (v[".sv"] === "timestamp") return Date.now();
-      const o = Array.isArray(v) ? [] : {}; for (const k in v) o[k] = resolve(v[k]); return o;
+      const o = Array.isArray(v) ? [] : {};
+      for (const k in v) {
+        if (/[.#$/\[\]]/.test(k)) throw new Error("set failed: invalid key " + k);
+        const r = resolve(v[k]); if (r != null) o[k] = r;
+      }
+      return Object.keys(o).length ? o : null;
     }
     return v;
   }
@@ -82,7 +91,7 @@ function makeSharedDb() {
 
 // ---------------- one sandboxed game instance ----------------
 let uidSeq = 0;
-function makeInstance(label, sharedDb) {
+function makeInstance(label, sharedDb, search) {
   const elements = {};
   const winListeners = {};
   const canvas = {
@@ -120,9 +129,9 @@ function makeInstance(label, sharedDb) {
     URLSearchParams, TextEncoder, TextDecoder, Uint8ClampedArray, Uint32Array,
     requestAnimationFrame: (cb) => { rafCb = cb; },
     alert: () => { },
-    history: { replaceState() { } },
+    history: { replaceState(a, b, u) { sandbox.location.search = u.includes("?") ? u.slice(u.indexOf("?")) : ""; } },
     navigator: {},
-    location: { search: "", pathname: "/game/" },
+    location: { search: search || "", pathname: "/game/" },
     localStorage: {
       getItem: (k) => (store.has(k) ? store.get(k) : null),
       setItem: (k, v) => store.set(k, String(v)),
@@ -153,6 +162,7 @@ function makeInstance(label, sharedDb) {
     get G() { return sandbox.window.__game; },
     status: () => (elements["online-status"] ? elements["online-status"].textContent : ""),
     uid: () => myUid,
+    search: () => sandbox.location.search,
     step(ms = 16.7) { simTime += ms; const cb = rafCb; rafCb = null; if (cb) cb(simTime); },
     stepFor(sec) { for (let i = 0; i < Math.ceil(sec * 60); i++) inst.step(16.7); },
     key(k) {
@@ -297,7 +307,8 @@ function makeInstance(label, sharedDb) {
       if (A.G.state === "playcall" || A.G.state === "defcall") A.G.debug.choosePlay(A.G.callsheet[0], A.G.state === "defcall");
       A.step(); B.step();
     }
-    if (A.G.state === "presnap") { A.key(" "); }
+    // the offense snaps, after a second to line up; the defender's key does nothing
+    if (A.G.state === "presnap") { for (let i = 0; i < 54; i++) { A.step(); B.step(); } (drive === "A" ? A : B).key(" "); }
     for (let i = 0; i < 6; i++) { A.step(); B.step(); }
   };
 
@@ -331,6 +342,113 @@ function makeInstance(label, sharedDb) {
     !!flipA && !!flipB && flipB.team === "off" && flipA.team === "def",
     "A=" + (flipA && flipA.team) + " B=" + (flipB && flipB.team));
 
+  // ---- THE GUEST CAN ACTUALLY PLAY. The pull-back used to read the HOST's
+  // mouse, so the second player could never throw or kick.
+  {
+    const inputs = db.ref("dinobowl/rooms/" + roomA + "/inputs");
+    if (A.G.state !== "live" || A.G.phase !== "drop") liveSnap("B");
+    const qb = A.G.ball.holder, sx = qb.x - A.G.camX, sy = qb.y;
+    await inputs.push({ type: "press", x: sx, y: sy });
+    await inputs.push({ type: "move", x: sx - 160, y: sy + 10 });
+    for (let i = 0; i < 4; i++) { A.step(); B.step(); }
+    check("the guest can pull back to aim", !!A.G.aim, "state " + A.G.state + " aim " + A.G.aim);
+    await inputs.push({ type: "release", x: sx - 160, y: sy + 10 });
+    A.step();
+    check("...and throw", A.G.ball.mode === "air", A.G.ball.mode);
+  }
+
+  // ---- THE NEW FEATURES, ONLINE
+  const inp = db.ref("dinobowl/rooms/" + roomA + "/inputs");
+  const both = (n) => { for (let i = 0; i < n; i++) { A.step(); B.step(); } };
+  const lineUp = (drive, type) => {
+    liveSnap.line = true;
+    for (const inst of [A, B]) Object.assign(inst.G, { state: "dead", deadT: 0, deadNext: null, half: null, replay: null, celebrate: null, patMode: false, drive, losYd: 35, down: 1, toGain: 10, lastOffSide: drive, clock: 90, quarter: 1 });
+    A.G.debug.enterPlaycall();
+    for (let i = 0; i < 260 && A.G.state !== "presnap"; i++) {
+      if (A.G.state === "playcall") A.G.debug.choosePlay(type === "run" ? A.G.debug.runPlays().find((p) => p.name === "HB DIVE") : A.G.callsheet.find((p) => p.type === "pass") || A.G.callsheet[0], false);
+      else if (A.G.state === "defcall") A.G.debug.choosePlay(A.G.callsheet[0], true);
+      A.step(); B.step();
+    }
+    both(8);
+  };
+  {
+    lineUp("A", "run");
+    check("the read is on online, and reaches the other screen", !!(A.G.tell && A.G.tell.duel && B.G.tell && B.G.state === "presnap"), B.G.state);
+    check("the line is honest until the man with the ball bluffs", A.G.tell.line === true && !A.G.tell.trick);
+    B.key(" "); both(3); check("the defense cannot snap the offense's ball", A.G.state === "presnap");
+    A.key("1"); both(8); check("the offense can bluff, and the other screen shows the lie", A.G.tell.line === false && B.G.tell.line === false);
+    const rb = () => B.G.players.find((p) => p.team === "off" && p.role === "RB");
+    check("the back keeps still at first, so a quick snap hides it", !(B.G.debug.tellPose(rb()) || [])[2]);
+    B.key("1"); both(6); check("the defense's guess lands on the host", A.G.tell.call === "run", A.G.tell.call);
+    both(130); check("...but the back gives a slow bluff away", A.G.state === "presnap" && !!(B.G.debug.tellPose(rb()) || [])[2]);
+    A.key(" "); both(10);
+    check("both sides hear how the guess went", !!(B.G.readFx && B.G.readFx.off === "THEY READ IT!"), JSON.stringify(B.G.readFx));
+  }
+  {
+    lineUp("B", "run"); both(50);
+    B.key("1"); both(6); check("the guest can bluff when he has the ball", A.G.tell.trick === true);
+    A.key(" "); both(2); check("and the host cannot snap it for him", A.G.state === "presnap");
+    const until = A.G.tell.age; both(Math.ceil((18.5 - until) * 60)); check("a player who walked away cannot hold the game: the clock snaps it", A.G.state !== "presnap", A.G.state);
+  }
+  {
+    lineUp("A", "pass"); both(55); A.key(" "); both(8);
+    A.G.banner = { text: "HELLO", sub: "", t: 5 }; both(8); check("a banner crosses the wire", B.G.banner && B.G.banner.text === "HELLO");
+    A.G.banner = null; both(8); check("...and goes away again (the database drops nulls)", !B.G.banner);
+    A.G.gameStats["A|A.J. Brown"] = { name: "A.J. Brown", side: "A", recYds: 12 }; A.G.lastErr = null;
+    A.G.state = "dead"; A.G.deadT = 1; A.G.playNo = (A.G.playNo || 0) + 1; both(12);
+    check("a name with a dot in it does not break the box score", !!B.G.gameStats["A|A.J. Brown"] && !A.G.lastErr, A.G.lastErr);
+  }
+  {
+    // breakaway: the runner gets the behind view, the defender keeps the field
+    lineUp("A", "run"); both(55); A.key(" "); both(20);
+    const c = A.G.carrier || A.G.players.find((p) => p.role === "RB"); A.G.carrier = c; A.G.phase = "carry"; A.G.ball.mode = "held"; A.G.ball.holder = c;
+    A.G.ctrl.A = c; A.G.controlled = c; c.controlled = true; c.ctrlSide = "A"; c.steered = true;
+    for (const p of A.G.players) if (p.team === "def") { p.x = c.x - 60 - Math.abs(p.y - c.y) * .3; p.blockedBy = null; }
+    const far = A.G.players.filter((p) => p.team === "def")[0]; far.x = c.x + 200; far.y = c.y + 60;
+    c.x = Math.max(c.x, (10 + A.G.losYd + 8) * 24); for (const p of A.G.players) if (p.team === "def" && p !== far) p.x = c.x - 80; far.x = c.x + 220;
+    both(20);
+    check("a breakaway starts online", !!A.G.chase, A.G.state + " " + A.G.phase);
+    check("...the guest knows about it, with the real man in it", !!(B.G.chase && B.G.chase.e && B.G.chase.e.name === c.name));
+    A.G.chase = null; A.G.state = "dead"; both(10); check("...and it ends there too", !B.G.chase);
+  }
+  {
+    // peanut punch: the guest sees the ball move, and his fist counts where he saw it
+    lineUp("A", "run"); both(55); A.key(" "); both(30);
+    check("the guest can see how loose the ball is", !B.G.carrier || !A.G.carrier || !A.G.grip || !A.G.grip[A.G.carrier.team + A.G.carrier.name] || !!B.G.grip[A.G.carrier.team + A.G.carrier.name]);
+    const e = { x: 100, y: 100 }, c = { x: 120, y: 110 };
+    A.G.playT = 2; const now = A.G.debug.fistAt(e, c); A.G.fistT = 1.8; const seen = A.G.debug.fistAt(e, c); A.G.fistT = null;
+    check("a fist can be judged at the moment it was seen", now.y !== seen.y);
+  }
+  {
+    // a phone as the second player: taps, stick
+    lineUp("B", "pass"); both(55); await inp.push({ type: "key", key: " " }); both(8);
+    A.G.ctrl.B && (A.G.ctrl.B.state = "idle");
+    await inp.push({ type: "stick", x: 0, y: 1 }); both(2);
+    const m = A.G.ctrl.B, y0 = m.y; both(14); check("the guest's thumb stick moves his dino", m.y > y0 + 2, (m.y - y0).toFixed(1) + " " + A.G.state);
+    await inp.push({ type: "stick", x: 0, y: 0 }); both(2);
+  }
+  {
+    // halftime: the same show on both screens, better score wins the meter
+    for (const inst of [A, B]) inst.G.halftimeShow = true;
+    A.G.state = "live"; A.G.rampage = { A: 0, B: 0 }; let after = 0;
+    A.G.debug.startHalftimeShow(() => { after = 1; A.G.state = "playcall"; }); both(12);
+    check("both screens are in the same halftime show", A.G.state === "halftime" && B.G.state === "halftime" && A.G.half && B.G.half && A.G.half.kind === B.G.half.kind, A.G.state + "/" + B.G.state);
+    A.key("enter"); both(2); check("nobody can skip a show the other is still in", A.G.state === "halftime");
+    B.G.half.score = 9; B.G.half.kind = "snack"; B.G.half.t = 0.01; A.G.half.score = 3; A.G.half.kind = "snack";
+    B.stepFor(0.3); A.step(); check("the guest's score crosses over", A.G.halfGo && A.G.halfGo.b === 9, JSON.stringify(A.G.halfGo));
+    A.G.half.t = 0.01; both(20);
+    check("the better score feeds that side's meter", A.G.rampage.B > A.G.rampage.A && A.G.rampage.A > 0, JSON.stringify(A.G.rampage));
+    check("both see the result", /WIN HALFTIME/.test((B.G.banner || {}).text), JSON.stringify(B.G.banner));
+    both(260); check("and the third quarter starts", after === 1 && !B.G.half);
+    // the other player vanishes mid-show
+    A.G.state = "live"; after = 0; A.G.debug.startHalftimeShow(() => { after = 1; A.G.state = "playcall"; }); A.step(); A.G.half.t = 0.01; A.stepFor(12);
+    check("a player who vanished at halftime cannot hold the game up", after === 1, A.G.state + " " + A.G.deadT);
+  }
+  {
+    A.G.diff = 0; A.G.cpuLv = 9; check("the host's difficulty setting does not matter online", A.G.debug.diff().name === "VETERAN");
+    check("neither machine threw", !A.G.lastErr && !B.G.lastErr, A.G.lastErr + " / " + B.G.lastErr);
+  }
+
   // the call sheet belongs to the side it was drawn for
   {
     A.G.state = "defcall"; A.G.callFor = "A"; A.G.callsheet = A.G.debug.diffTable ? A.G.callsheet : A.G.callsheet;
@@ -346,6 +464,29 @@ function makeInstance(label, sharedDb) {
   // the guest can reach the defensive call screen at all (it used to be mute there)
   check("defcall is a state the guest may act in", /"defcall"/.test(
     fs.readFileSync(GAME_DIR + "game.js", "utf8").match(/const GUEST_PLAY_STATES = \[[^\]]*\]/)[0]));
+
+  // ---- A PRIVATE LINK, end to end. The host used to lock a team and wait for
+  // ever: nothing on that path listened for the guest's pick.
+  {
+    const P = makeInstance("P", db);
+    for (let i = 0; i < 40 && P.G.state !== "title"; i++) { P.step(); await sleep(10); }
+    P.key("Enter"); P.key("d"); P.key("d"); P.key("Enter"); P.key("s"); P.key("s"); P.key("s"); P.key("Enter");
+    for (let i = 0; i < 30 && !/room=/.test(P.search()); i++) { P.step(); await sleep(10); }
+    check("a private room gives you a link", /\?room=\w+/.test(P.search()), P.search() + " " + P.G.state);
+    const Q = makeInstance("Q", db, P.search());
+    for (let i = 0; i < 200 && !(P.G.state === "select" && Q.G.state === "select"); i++) { P.step(); Q.step(); await sleep(15); }
+    check("opening it puts both players on the team board", P.G.state === "select" && Q.G.state === "select", P.G.state + "/" + Q.G.state);
+    P.G.selA = 4; P.key("Enter"); Q.G.selA = 11; Q.key("Enter");
+    for (let i = 0; i < 80 && P.G.state === "select"; i++) { P.step(); Q.step(); await sleep(5); }
+    for (let i = 0; i < 30; i++) { P.step(); Q.step(); }
+    check("...and the game starts with both teams", P.G.state !== "select" && Q.G.my === P.G.my && Q.G.state !== "select", P.G.state + "/" + Q.G.state);
+    for (let i = 0; i < 1500 && !["playcall", "defcall"].includes(P.G.state); i++) { if (i % 60 === 0) P.key("Enter"); P.step(); Q.step(); }
+    // one leaves: the other is told, not frozen
+    Q.key("Escape"); Q.step(); Q.key("q"); await sleep(10); P.step(); Q.step();
+    check("leaving takes you to the menu", Q.G.state === "menu", Q.G.state);
+    check("...and the other player is told", P.G.state === "menu", P.G.state);
+    check("the used link is out of the address bar", !/room=/.test(P.search() + Q.search()), P.search() + Q.search());
+  }
 
   // ---- cancel path: a lone searcher can back out and clear its slot ----
   const C = makeInstance("C", db);

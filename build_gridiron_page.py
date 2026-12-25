@@ -945,7 +945,10 @@ BODY = r"""
       syncDock();
       if (dinoFrame.src) dinoMute.hidden = false;
     }
-    dinoBtn.addEventListener('click', () => openPanel(!dinoPanel.classList.contains('open')));
+    // on a phone the dock was a postcard-sized game inside the page: open the real one,
+    // which fills the screen (Back returns here)
+    const onPhone = () => matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 560;
+    dinoBtn.addEventListener('click', () => { if (onPhone()) { location.href = '/game/'; return; } openPanel(!dinoPanel.classList.contains('open')); });
     $('dinoMin').addEventListener('click', () => openPanel(false));
     // MUTE. The state lives in localStorage, which the game reads at boot and
     // writes when you press M inside it, so the two always agree.

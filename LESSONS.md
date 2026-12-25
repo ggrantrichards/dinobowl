@@ -308,3 +308,27 @@ before touching physics, animation, clock, or audio code.
     flops one after another, ten yards each. Look the moment up, list the beats, build
     those. No big banner over it, camera close, and `bellyCel` keeps the head whole:
     turning a small sprite on its side makes a jumble.
+48. **Online, "the mouse" is a question: whose?** The host runs everything, so any
+    per-frame read of `mouse`, `keys` or `G.drive === "A"` is the HOST's unless it is
+    inside `withActor(side, …)`. That is how the second player could not throw or
+    kick for months. New pointer polling goes through `withActor`; new touch input
+    goes through `onlineInput`; test it from the guest's seat.
+49. **The mock database must be as strict as the real one.** Firebase drops null, {}
+    and [], and refuses "." in a key. The frame is now one JSON string (`netSend`), a
+    player inside another object travels as `{$p: index}` (`netRevive`), and what the
+    guest should see must be IN `netFrame`. Sending "I left" detaches listeners first.
+50. **Difficulty is about the other team, and more is not harder until measured.**
+    Sharper coverage also sharpened the user's own AI corners; faster receivers outran
+    their quarterback's timing (twice the interceptions); a faster-thinking passer
+    dumped it off (4.6 yards a pass against 5.4). `iq` (arm, broken tackles) is what
+    makes a CPU offense better. Bench BOTH sides at levels 0, 5 and 10.
+    Two people always play on the VETERAN row, whatever the host has set.
+51. **On a phone the canvas IS the screen (`VP`), and there are two pictures in it.**
+    The FIELD goes through the lens (`lensIn()` … `cx.restore()`): anything pinned to a
+    dinosaur or a blade of grass belongs there. The scoreboard, cards and chips are the
+    old 960x540 picture, placed at `VP.ox/oy`. So never turn the mouse into a field spot
+    by hand (`mouse.x + camX`): use `pointer()`. Never `setTransform` to identity, use
+    `fillAll()` / `fullBar()` for anything edge to edge, and cull with `lensL()/lensR()`.
+    The lens only draws; the simulation may not read it. Online, a tap travels with its
+    field spot (`wx, wy`) because the two players' lenses differ. Check
+    844x390, 844x331 (address bar showing), 667x375 and a phone held upright.

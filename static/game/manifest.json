@@ -1,0 +1,22 @@
+{
+  "name": "Dino Bowl",
+  "short_name": "Dino Bowl",
+  "start_url": "/game/",
+  "scope": "/game/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0a1f14",
+  "theme_color": "#0a1f14",
+  "icons": [
+    {
+      "src": "/game/icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/game/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
