@@ -185,7 +185,9 @@ before touching physics, animation, clock, or audio code.
     4-7 with well-timed cuts. Cutting must always beat doing nothing.
 28. **Long plays are sped up, not shortened.** `openFieldRate()` runs the whole sim
     faster only while nobody can reach the carrier. Never raise player speed to
-    fix pace (LESSON #5).
+    fix pace (LESSON #5). Cap 1.6x, built up over nearly two seconds: 2.6x in under
+    one read as the game bolting after a catch (owner, 2026-12-25). Legs run on
+    `animT`, never the wall clock, or a sped-up runner looks like he is flying.
 29. **Out-of-game screens are built from one kit** (`uiPage`, `panel`, `uiButton`,
     `uiDino`, `uiIcon`, `uiFoot`). No flat dark boxes, no emoji in labels: emoji
     render tiny or blank in the pixel font. Every screen needs a dinosaur or a

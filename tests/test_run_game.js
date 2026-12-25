@@ -101,8 +101,10 @@ function check(name, ok, detail) {
   const d = { team: "def", x: 900, y: 296, proneT: 0 };
   const keep = { s: g.state, p: g.phase, c: g.carrier, pl: g.players };
   g.state = "live"; g.phase = "carry"; g.carrier = c; g.players = [c, d]; g.openRate = 1;
-  let rate = 1; for (let i = 0; i < 60; i++) rate = dbg.openFieldRate(1 / 60);
-  check("alone in the open field the play speeds up", rate > 1.8, rate);
+  let rate = 1; for (let i = 0; i < 30; i++) rate = dbg.openFieldRate(1 / 60);
+  check("half a second after he is clear you can hardly tell", rate > 1 && rate <= 1.2, rate);
+  for (let i = 0; i < 240; i++) rate = dbg.openFieldRate(1 / 60);
+  check("alone in the open field the play speeds up, gently", rate >= 1.4 && rate <= 1.6, rate);
   d.x = 1100; for (let i = 0; i < 15; i++) rate = dbg.openFieldRate(1 / 60);
   check("a defender ahead brings it back to normal within a quarter second", rate === 1, rate);
   g.state = keep.s; g.phase = keep.p; g.carrier = keep.c; g.players = keep.pl;
