@@ -4,6 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Dino Bowl">
+  <link rel="apple-touch-icon" href="/game/icon-180.png">
+  <link rel="manifest" href="/game/manifest.json">
   <title>Dino Bowl — 8-bit football with dinosaurs</title>
   <meta name="description" content="Dino Bowl — 8-bit football with dinosaurs. Real rosters, pull-back passing, rampages, seasons and careers. Free in the browser.">
   <meta name="theme-color" content="#0a1f14">
@@ -82,6 +87,9 @@
       }
       btn.addEventListener("click", function (e) {
         e.stopPropagation();
+        // iPhone browsers give a web page no full screen at all. Opened from the home
+        // screen the game gets the whole glass, so say how, instead of doing nothing.
+        if (isMobileFallback() && matchMedia("(pointer: coarse)").matches) { fsTip(); return; }
         want = !want;
         var root = document.documentElement;
         try {
@@ -103,6 +111,19 @@
           apply();
         });
       });
+      function fsTip() {
+        var t = document.getElementById("fstip");
+        if (t) { t.remove(); return; }
+        t = document.createElement("div"); t.id = "fstip";
+        t.style.cssText = "position:fixed;inset:0;z-index:80;background:rgba(4,12,8,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:20px;font-size:11px;line-height:1.7;color:#f4f6f1;touch-action:manipulation";
+        ["FULL SCREEN ON THIS PHONE", "1. TAP SHARE IN YOUR BROWSER", "2. TAP ADD TO HOME SCREEN", "3. OPEN DINO BOWL FROM THE NEW ICON", "TAP TO CLOSE"].forEach(function (x, i) {
+          var d = document.createElement("div"); d.textContent = x; if (i === 0) d.style.cssText = "color:#ffd23f;font-size:15px"; if (i === 4) d.style.color = "#9db0a4"; t.appendChild(d);
+        });
+        t.addEventListener("click", function () { t.remove(); });
+        document.body.appendChild(t);
+      }
+      // already opened from the home screen: nothing left to hide
+      if (navigator.standalone || matchMedia("(display-mode: fullscreen)").matches || matchMedia("(display-mode: standalone)").matches) btn.style.display = "none";
       function isMobileFallback() {
         return !(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
       }
@@ -115,7 +136,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" onerror="window.DINO_BOWL_SCRIPT_BLOCKED=1"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" onerror="window.DINO_BOWL_SCRIPT_BLOCKED=1"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js" onerror="window.DINO_BOWL_SCRIPT_BLOCKED=1"></script>
-  <script src="/game/sprites.js?v=dinobowl-2-6-20261225h"></script>
-  <script src="/game/game.js?v=dinobowl-2-6-20261225h"></script>
+  <script src="/game/sprites.js?v=dinobowl-2-6-20261225i"></script>
+  <script src="/game/game.js?v=dinobowl-2-6-20261225i"></script>
 </body>
 </html>
