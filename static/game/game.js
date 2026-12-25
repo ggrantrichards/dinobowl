@@ -8264,8 +8264,9 @@
   // the clock) runs faster while nobody is near him and eases back to normal
   // before anyone can make a play, so no contest is ever played at speed.
   // The aim is a sprint on screen, not a multiplier: a runner this far gone is
-  // tired and down near 3 yd/s. 8 yd/s is half the pace LESSON #5 calls too fast.
-  const OPEN_FIELD_PXS = 8 * YPX, OPEN_FIELD_MAX = 2.6;
+  // tired and down near 3 yd/s. It was 8 yd/s, 2.6x, reached in under a second:
+  // "accelerating a little TOO fast" (owner). Now a build you barely notice.
+  const OPEN_FIELD_PXS = 6 * YPX, OPEN_FIELD_MAX = 1.6, OPEN_FIELD_RAMP = 0.35;
   function openFieldRate(dt) {
     let want = 1;
     const c = G.carrier;
@@ -8279,7 +8280,7 @@
       if (clear) want = clamp(OPEN_FIELD_PXS / Math.max(1, Math.abs(c.vx || 0)), 1, OPEN_FIELD_MAX);
     }
     const k = G.openRate || 1;
-    G.openRate = want > k ? Math.min(want, k + dt * 2) : Math.max(want, k - dt * 8);
+    G.openRate = want > k ? Math.min(want, k + dt * OPEN_FIELD_RAMP) : Math.max(want, k - dt * 8);
     return G.openRate;
   }
 
@@ -12813,11 +12814,15 @@
       if (cam.t < 0.5) {   // not round behind him yet: he still shows his side
         const sheet = G.sheets[teamOf(e)], spr = sheet && artSheet(sheet, G.ramp && G.ramp.ent === e ? "rampage" : e.species, lookFor(e));
         if (!spr) continue;
-        const cel = (e.dir >= 0 ? spr.R : spr.L)[move ? Math.floor(now / 95 + e.y) % spr.R.length : 0], z = a.k;
-        cx.drawImage(cel, Math.round(a.x + (-spr.w / 2 + (spr.ox || 0)) * z), Math.round(a.y + (-spr.h + 3 + (spr.oy || 0)) * z), cel.width * z, cel.height * z);
+        // the same cel the side view picks: cycling the whole sheet put the
+        // pterosaur's flight frames into an ordinary run
+        const f = selectActionSpriteFrame(e, spr, e.species === "quetz" && e.soarT > 0), pk = f.pack, z = a.k;
+        const cel = (e.dir >= 0 ? pk.R : pk.L)[f.fi];
+        cx.fillStyle = "rgba(0,0,0,.28)"; cx.fillRect(Math.round(a.x - 8 * z), Math.round(a.y + 2 * z), Math.round(16 * z), Math.round(4 * z));   // no shadow = flying
+        cx.drawImage(cel, Math.round(a.x + (-pk.w / 2 + (pk.ox || 0)) * z), Math.round(a.y + (-pk.h + 6 + (pk.oy || 0)) * z), cel.width * z, cel.height * z);
         continue;
       }
-      const img = endSprite(e, e.team !== c.team, move ? Math.floor(now / 95 + e.y) % 4 : 0);
+      const img = endSprite(e, e.team !== c.team, move ? (e.animT | 0) % 4 : 0);
       const jump = (e.z || 0) * a.k;
       cx.fillStyle = "rgba(0,0,0,.3)"; cx.fillRect(Math.round(a.x - size * .3), Math.round(a.y - 2 * a.k), Math.round(size * .6), Math.max(2, Math.round(5 * a.k)));
       cx.save(); cx.translate(Math.round(a.x), Math.round(a.y - jump));
