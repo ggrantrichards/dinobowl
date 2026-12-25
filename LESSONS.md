@@ -269,3 +269,23 @@ before touching physics, animation, clock, or audio code.
     arrives from off camera in the first beat). Dodge AWAY from him; into him or
     nothing must fail. Check good, wrong AND idle pilots. `?breakaway` in the
     address bar plays nothing else. `tests/test_breakaway.js`.
+41. **A name typed into the code outlives every roster refresh.** "Edmunds is not
+    a Bear" was `RAMPAGERS`, a hand-written legend table, not the data. It had
+    ten men on old teams. When rosters change (`python3 build_rosters.py`),
+    check that table too. The starting QBs are the owner's list
+    (`qb_starters.APPROVED`): snap counts and injury lists do not overrule it.
+42. **The franchise is a loop, so every part has to feed another.** Prices move
+    the crowd, the crowd moves the noise, results move the paper, the men you
+    let go come back as rivals, stars become statues and then eggs. Greed has to
+    lose over a year, not on the screen: gouging earns 10-20% less per game
+    because the fans leave. Three simulated years end at 80-88 overall for good
+    and bad teams alike. NO INJURIES (owner). `tests/test_franchise_life.js`.
+43. **The peanut punch is aimed, not rolled.** Hit the ball and his grip drops,
+    hit the man and your hand hurts, and while you swing you are not tackling.
+    Real time, no cutaway (owner). Measured per game: no punches 0 fumbles,
+    mashing F 0.25 and a dozen sore hands, perfect timing 1.6. Keep that order.
+    The CPU's rare strip is still the old one-roll-per-play path.
+44. **Secret teams live in `TEAMS` and never in `ABBRS`.** Seasons, standings and
+    online use `ABBRS`; only exhibition's `pool()` shows what has been found.
+    Snowballs, the snowman and the crowd's throws all wait for `snowCover()`.
+    `tests/test_easter_eggs.js`.

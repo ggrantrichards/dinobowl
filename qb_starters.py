@@ -52,7 +52,7 @@ def apply(data):
             for i, p in enumerate(team["offense"]):
                 if p.get("role") == "QB":
                     keep = p["stats"] if p["name"] == name else {}
-                    team["offense"][i] = dict(_qb(name, vals), stats=keep)
+                    team["offense"][i] = dict(_qb(name, vals), stats=keep, **({"age": p["age"]} if p["name"] == name and p.get("age") else {}))
                     break
             ovrs = [p["ovr"] for g in ("offense", "oline", "defense") for p in team.get(g, []) if p.get("ovr")]
             team["ovr"] = round(sum(ovrs) / len(ovrs))

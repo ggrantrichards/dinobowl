@@ -19,7 +19,7 @@ function check(name, ok, detail) {
   const g = G(), dbg = g.debug, YPX = 24;
   for (let i = 0; i < 6; i++) key("Enter");
   stepFor(2.6);
-  const teams = Object.keys(dbg.QB_ID);
+  const teams = Object.keys(dbg.QB_ID).filter((t) => !["LEG", "FOS", "CHK", "YET"].includes(t));
   check("all 32 starters have a power with a description", teams.length === 32 && teams.every((t) => dbg.QB_POWERS[dbg.QB_POWER[t]]), teams.length);
   check("every power belongs to somebody, none to more than five", Object.keys(dbg.QB_POWERS).every((k) => { const n = teams.filter((t) => dbg.QB_POWER[t] === k).length; return n >= 1 && n <= 5; }), "");
 

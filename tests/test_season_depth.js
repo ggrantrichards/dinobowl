@@ -49,7 +49,9 @@ function check(name, ok, detail) {
   const wr = dbg.starters().filter((p) => p.pos === "WR");
   check("a receiver with no catches is less happy than one with six", dbg.moodOf(g.szn, wr[0].name) > dbg.moodOf(g.szn, wr[1].name), wr.map((p) => dbg.moodOf(g.szn, p.name)).join());
   g.state = "over"; key("Enter");
-  check("the final whistle leads to the week's report", g.state === "week" && btns().length === 2, g.state);
+  check("the final whistle leads to the paper first", g.state === "daily", g.state);
+  key("Enter");
+  check("...then to the week's report", g.state === "week" && btns().length === 2, g.state);
   const saved = JSON.parse(localStorage.getItem("dinobowl_season"));
   check("an unanswered call survives a reload", saved.report && !saved.report.done, "");
   g.szn.bones = 20; const before = JSON.stringify([g.szn.bones, g.szn.fans, g.szn.mood, g.szn.trainPts, g.szn.condition]);
@@ -103,19 +105,21 @@ function check(name, ok, detail) {
   check("the owner pays up", g.szn.ownerPaid > 0, g.szn.ownerPaid);
   g.szn.devF = { [qb().name]: { arm: 2 } };
   const keepB = g.szn.bones = 60, sig = g.szn.signed.map((p) => p.name), lvl = g.szn.fac.stadium;
-  g.state = "hub"; key("Enter");
+  g.szn.daily.read = true; g.state = "hub"; key("Enter");
+  const bye = g.off.bye.map((p) => p.name); while (g.off.step === -2) key("Enter");
   check("contracts come up before the draft", g.state === "offseason" && g.off.step === -1 && g.off.deals.length >= 1, g.off && g.off.step);
   const d0 = g.off.deals[0], gone = g.off.deals.slice(1).map((d) => d.p.name);
   key("1"); check("keeping a man costs bones", g.szn.bones === keepB - d0.price && d0.keep, g.szn.bones);
   key("1"); key("1"); check("changing your mind refunds, once", g.szn.bones === keepB - d0.price, g.szn.bones);
   key("Enter"); check("then the draft", g.off.step === 0, g.off.step);
-  key("1"); key("1");
+  key("2"); key("2"); check("two eggs go home, then they hatch", g.off.step === 2 && g.off.chosen.eggs.length === 2, g.off.step);
+  stepFor(3.2); key("Enter"); check("then one free agent", g.off.step === 1, g.off.step); key("1");
   const n2 = g.szn, names = dbg.roster("KC").offense.concat(dbg.roster("KC").defense).map((p) => p.name);
   check("year two keeps bones, buildings and training", n2.year === 2 && n2.bones === keepB - d0.price && n2.fac.stadium === lvl && Object.keys(n2.devF).length === 1 && n2.titles === 1, JSON.stringify([n2.year, n2.bones, n2.fac, n2.titles]));
   check("the man you kept is there, the ones you let go are not", names.includes(d0.p.name) && !gone.some((n) => names.includes(n)), gone.join());
   check("still a full squad", dbg.starters().length >= 16 && dbg.starters().every((p) => p.name && p.spd > 0), dbg.starters().length);
-  const stay = sig.filter((n) => !gone.includes(n));
-  check("signings are not lost over the winter", JSON.parse(localStorage.getItem("dinobowl_franchise")).adds.filter((a) => stay.includes(a.name)).length === stay.length, stay.join());
+  const stay = sig.filter((n) => !gone.includes(n) && !bye.includes(n));
+  check("signings are not lost over the winter", JSON.parse(localStorage.getItem("dinobowl_franchise")).adds.filter((a) => !a.egg && stay.includes(a.name)).length === stay.length, stay.join());
 
   // ---- old saves, other modes
   g.szn = { team: "KC", week: 3, phase: "regular", schedule: n2.schedule, records: n2.records, results: [], seasonStats: {}, playoffs: null, champion: null, dev: {} };

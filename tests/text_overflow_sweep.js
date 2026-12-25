@@ -455,15 +455,31 @@ async function drive(opts) {
     }));
     const rk = (n, pos, from) => ({ name: n, pos: pos, role: pos, spd: 88, hands: 84, str: 79,
       jump: 81, agi: 86, arm: 90, acc: 87, tkl: 72, stats: {}, fromTeam: from });
+    // the stadium, the paper, the rivals, the eggs
+    const zz = g.szn; zz.relics = ["ember", "storm", "frost", "king"];
+    D.saveFranchise({ team: tm, year: 3, titles: 1, adds: [], gone: [], exiles: [], kids: [], statues: D.starters().slice().sort((a, b) => b.name.length - a.name.length).slice(0, 6).map((p) => ({ name: p.name, pos: p.pos, look: "moss crown" })) });
+    for (const n of [1, 3, 5]) scene("stadium(" + tm + "," + n + ")", () => { for (const k in zz.prices) zz.prices[k] = n; D.openStadium(); });
+    scene("hub(" + tm + ",rival)", () => { zz.grudge[zz.schedule[6].opp] = { n: 4, my: 13, them: 34, last: "L" }; g.state = "hub"; });
+    const S0 = D.starters(), stat = (p, o) => Object.assign({ name: p.name, pos: p.pos, side: "A", passYds: 0, passTd: 0, passInt: 0, cmp: 0, att: 0, rushYds: 0, rushTd: 0, car: 0, recYds: 0, recTd: 0, rec: 0, tkl: 0, sacks: 0, defInt: 0, ff: 0 }, o);
+    [[28, 27, 14, 0, "ember"], [0, 35, 0, 0, null], [17, 20, 0, 13, "king"], [41, 0, 0, 0, null]].forEach(([a, b, tr, ld, ti], i) => scene("daily(" + tm + "," + i + ")", () => {
+      g.my = tm; g.opp = zz.schedule[6].opp; g.score = { A: a, B: b }; g.trailMax = tr; g.leadMax = ld; g.titanNews = ti ? { id: ti, won: a > b } : null;
+      g.gameStats = { a: stat(S0[0], { att: 40, passYds: 390, passTd: 4, passInt: 3 }), b: stat(S0.slice().sort((x, y) => y.name.length - x.name.length)[0], { recYds: 140, rec: 9, rushYds: 160, sacks: 3, defInt: 2, ff: 1 }) };
+      zz.daily = D.makeDaily(zz, a > b, false, i % 2 === 0, { fill: 0.94 }, D.rivalOf(zz, g.opp)); zz.daily.next = "BIG FOOTPRINTS near the stadium. Something may come at halftime."; if (ti) zz.daily.titan = ti; g.state = "daily";
+    }));
+    const eggs = [0, 1, 2, 3, 4].map(() => D.genEgg()); eggs.forEach((e, i) => { e.seen = i % 3; }); eggs[2].crest = true; eggs[2].p.kidOf = long; eggs[2].p.name = long + " Jr."; eggs[2].p.look = "moss crown";
+    scene("offseason(farewell," + tm + ")", () => { g.off = { step: -2, bye: S0.slice().sort((a, b) => b.name.length - a.name.length).slice(0, 2), deals: [], hatch: { eggs, looks: 4, left: 2, sel: 1, t: 0 }, chosen: {} }; g.state = "offseason"; });
+    scene("offseason(hatched," + tm + ")", () => { g.off.step = 2; eggs[2].taken = eggs[3].taken = true; g.off.hatch.t = 9; });
     scene("offseason(draft," + tm + ")", () => {
-      g.off = { step: 0, chosen: {},
-        picks: [rk("Nova Quickstep Jr.", "WR"), rk("Bruiser Yates Jr.", "LB"), rk("Sarge Fossil Jr.", "QB")],
+      g.off = { step: 0, chosen: {}, bye: [], deals: [], hatch: { eggs, looks: 4, left: 2, sel: 1, t: 0 },
         fas: [rk("Thunderfoot Bonecrusher", "TE", "JAX"), rk("Q", "S", "NE"), rk("Windshear Skyhunter", "WR", "LAC")] };
       g.state = "offseason";
     });
     scene("offseason(fa," + tm + ")", () => { g.off.step = 1; });
   }
 
+  for (const c of ["PANGAEA", "FOSSILS", "DRUMSTICK", "BLIZZARD"]) D.secretCode(c);
+  for (let i = 32; i < 36; i++) { scene("select(secret" + i + ")", () => { g.selectFor = "exh"; g.selStep = 0; g.selA = i; g.state = "select"; }); scene("select(vs secret" + i + ")", () => { g.selStep = 1; g.selA = 5; g.selB = i; }); }
+  scene("settings(code)", () => { g.state = "settings"; });
   D.newSeason("GB");
   scene("sznstats(full)", () => {
     const mk = (name, pos, o) => Object.assign({

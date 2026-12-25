@@ -51,6 +51,14 @@
     TEN: ["Titans", "#0c2340", "#4b92db"], WAS: ["Commanders", "#5a1414", "#ffb612"],
   };
   const ABBRS = Object.keys(TEAMS);
+  // Four teams that are on nobody's schedule. A code opens each one, in
+  // exhibition only. The classifieds in the Dino Daily give the codes away.
+  Object.assign(TEAMS, { LEG: ["All-Legends", "#14100a", "#ffd23f"], FOS: ["Fossils", "#d9cfb4", "#4a4033"], CHK: ["Fighting Chickens", "#f4f0e2", "#e2342a"], YET: ["Yetis", "#8fd0ee", "#f4fbff"] });
+  const SECRETS = { LEG: "PANGAEA", FOS: "FOSSILS", CHK: "DRUMSTICK", YET: "BLIZZARD" };
+  const secretsOpen = () => { try { const l = JSON.parse(localStorage.getItem("dinobowl_secrets") || "[]"); return Object.keys(SECRETS).filter((k) => l.includes(k)); } catch (_) { return []; } };
+  function openSecret(ab) { const l = secretsOpen(); if (l.includes(ab)) return false; try { localStorage.setItem("dinobowl_secrets", JSON.stringify(l.concat(ab))); } catch (_) { } return true; }
+  // the select screen's list: 32 teams, and in exhibition whatever you have found
+  const pool = () => G.selectFor === "exh" ? ABBRS.concat(secretsOpen()) : ABBRS;
 
   // ---------------------------------------------------------------- playbook
   // Routes: waypoints [dyd (yards downfield), dy (px lateral, +down)] then mode
@@ -528,6 +536,7 @@
   // pitch as everyone leaps to their feet, plus clap/whistle transients
   function crowdCheer(intensity) {
     if (!AC || muted || cheerBusy > AC.currentTime - 0.4) return;
+    intensity *= G.attend == null ? 1 : 0.35 + 0.65 * G.attend;   // an empty bowl does not roar
     try {
       cheerBusy = AC.currentTime;
       const sr = AC.sampleRate, dur = 2.0 + intensity * 1.3;
@@ -1704,7 +1713,7 @@
   // by freezing at the last in-canvas position).
   const canvasPosClamped = (e) => { const p = canvasPos(e); return { x: clamp(p.x, 0, W), y: clamp(p.y, 0, H) }; };
   window.addEventListener("mousemove", (e) => {
-    const p = canvasPosClamped(e); mouse.x = p.x; mouse.y = p.y;
+    const p = canvasPosClamped(e); mouse.x = p.x; mouse.y = p.y; mouse.moved = performance.now();
     if (Net.role === "guest" && canControlHere() && performance.now() - (Net.lastMove || 0) > 45) {
       Net.lastMove = performance.now(); sendRemoteInput({ type: "move", x: p.x, y: p.y });
     }
@@ -1718,7 +1727,7 @@
     mouse.down = true; onPress();
   });
   window.addEventListener("mouseup", (e) => {
-    const p = canvasPosClamped(e); mouse.x = p.x; mouse.y = p.y;
+    const p = canvasPosClamped(e); mouse.x = p.x; mouse.y = p.y; mouse.moved = performance.now();
     if (e.button === 0) { if (onlineInput({ type: "release", x: mouse.x, y: mouse.y })) return; mouse.down = false; onRelease(); }
   });
   cv.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -2068,7 +2077,38 @@
       kicker: { name: "Ptero Legsly", leg: 85 }, ovr: 82,
     };
   }
-  const rosterBase = (abbr) => (G.rosters && G.rosters[abbr]) || fallbackRoster(abbr);
+  // The All-Legends are the best man at every spot in the league, each in his own
+  // gear. The other three are cartoons with one thing they are very good at.
+  function secretRoster(ab) {
+    const L = SECRET_ROSTERS;
+    if (L[ab] && L[ab].src === G.rosters) return L[ab].r;
+    let r2;
+    if (ab === "LEG" && G.rosters) {
+      const men = []; for (const t of ABBRS) for (const s of ["offense", "oline", "defense"]) for (const p of G.rosters[t][s] || []) {
+        const star = (RAMPAGERS[t] || [])[0] === p.name;
+        men.push(Object.assign({}, p, { fromTeam: t, added: true, n: (p.ovr || 75) + (star ? 4 : 0) }, star && p.role !== "QB" ? { look: LEGEND_LOOK[t] } : {}));
+      }
+      const best = (f, n) => men.filter(f).sort((a, b) => b.n - a.n).slice(0, n), of = (x) => (p) => p.pos === x;
+      r2 = { offense: [...best((p) => p.role === "QB", 1), ...best(of("RB"), 2), ...best(of("WR"), 3), ...best(of("TE"), 1)], oline: best(of("OL"), 5), defense: [...best(of("DL"), 4), ...best(of("LB"), 3), ...best(of("DB"), 4)], kicker: ABBRS.map((t) => G.rosters[t].kicker).filter(Boolean).sort((a, b) => b.leg - a.leg)[0], ovr: 99 };
+    } else {
+      const S = { FOS: [["Old Bones", "Rib Cage", "Tibia Jones", "Shin Diggs", "Jaw Dropper", "Femur Franklin"], { spd: -7, str: 12, tkl: 12 }, "bone spikes", 84],
+        CHK: [["Cluck Norris", "Yolk Hogan", "Eggs Benedict", "Wing Commander", "Drumstick Dan", "Nugget Nate"], { spd: 14, str: -14, agi: 10, tkl: -8 }, "gold mohawk", 81],
+        YET: [["Abominable Al", "Frosty Fangs", "Slush Puppy", "Sno Problem", "Icicle Ike", "Avalanche Avery"], { spd: 2, str: 8, hands: 6 }, "frost beard beanie", 86] }[ab] || [[], {}, "moss", 80];
+      const mk = (name, pos, role) => { const p = { name, pos, role, stats: {}, ovr: S[3], look: S[2] }; for (const k of ["spd", "acc", "arm", "hands", "agi", "str", "tkl", "jump", "stam", "stiff", "blk"]) p[k] = clamp(82 + (S[1][k] || 0), 50, 99); if (pos === "DL" || pos === "OL") p.spd -= 14; return p; };
+      const pun = ["Fossil", "Pebble", "Boulder", "Rocky", "Dusty", "Crusty", "Rusty", "Musty", "Chip", "Flint", "Clay"], sur = { FOS: "Ribs", CHK: "Peck", YET: "Snow" }[ab] || "Dino";
+      r2 = { offense: ["QB", "RB", "WR", "WR", "WR", "TE"].map((p, i) => mk(S[0][i] || "Dino " + i, p, p)), oline: pun.slice(0, 5).map((n) => mk(n + " " + sur, "OL")),
+        defense: "DL DL DL DL LB LB LB DB DB DB DB".split(" ").map((p, i) => mk(pun[i] + " " + sur + " Jr.", p)), kicker: { name: "Toe " + sur, leg: 92, kacc: 86 }, ovr: S[3] };
+    }
+    L[ab] = { src: G.rosters, r: r2 }; return r2;
+  }
+  const SECRET_ROSTERS = {};
+  function secretCode(txt) {
+    const c = String(txt || "").toUpperCase().replace(/[^A-Z]/g, ""), ab = Object.keys(SECRETS).find((k) => SECRETS[k] === c);
+    if (ab) { openSecret(ab); G.codeMsg = "THE " + TEAMS[ab][0].toUpperCase() + " JOINED EXHIBITION!"; sfx.td(); return true; }
+    if (c === "METEOR") { G.meteorNext = true; G.codeMsg = "YOUR NEXT GAME: METEORS!"; sfx.roar(); return true; }
+    G.codeMsg = c ? "NOTHING HAPPENS. CHECK THE DINO DAILY" : ""; return false;
+  }
+  const rosterBase = (abbr) => SECRETS[abbr] ? secretRoster(abbr) : (G.rosters && G.rosters[abbr]) || fallbackRoster(abbr);
   // franchise continuity: your draft pick + free agent join the squad, and
   // everyone else's legs age a step each off-season
   const roster = (abbr) => {
@@ -2077,10 +2117,7 @@
     let r2 = base, cloned = false;
     if (G.szn && teamMoved(abbr, f)) {
       r2 = JSON.parse(JSON.stringify(base)); cloned = true;
-      if (f && f.team === abbr && G.szn.team === abbr) {
-        const agePen = Math.min(4, f.aged || 0);
-        for (const p2 of r2.offense) p2.spd = Math.max(58, (p2.spd || 75) - agePen);
-      }
+      if (f && f.team === abbr && G.szn.team === abbr) for (const side of [r2.offense, r2.defense || []]) for (const p2 of side) growOld(p2, f);
       applyMoves(r2, abbr, f);
     }
     // in-season development: hot streaks raise a player's ratings, slumps
@@ -2156,6 +2193,7 @@
     for (let y = 6, row = 0; y < 59; y += 10, row++) {
       for (let x = 4 + (row % 2) * 5; x < FIELD_LEN - 8; x += 12) {
         const seed = (((x * 37) ^ (row * 101) ^ (x >>> 1)) >>> 0);
+        if (uiHash(x * 0.71 + row * 13.3) > (G.attend == null ? 1 : G.attend)) { g.fillStyle = "#2b3743"; g.fillRect(x, y + 4, 6, 3); continue; }   // an empty seat
         if (seed % 11 !== 0) drawCrowdFanBlock(g, x, y + ((seed >>> 12) % 2), seed, palette);
       }
     }
@@ -2352,7 +2390,7 @@
       setEnergy(G.szn, s2.name, -Math.max(0, drop));   // it adds up now; it used to reset every week
     }
     depth(G.szn);
-    for (const n2 of Object.keys(G.szn.condition)) setEnergy(G.szn, n2, (100 - energyOf(G.szn, n2)) * (0.4 + 0.1 * (G.szn.fac.spa - 1)));   // rest gives back a share, so nobody sticks at the bottom
+    for (const n2 of Object.keys(G.szn.condition)) setEnergy(G.szn, n2, (100 - energyOf(G.szn, n2)) * (0.4 + 0.1 * (G.szn.fac.spa - 1)) + (G.szn.relics.includes("storm") ? 8 : 0));   // rest gives back a share, so nobody sticks at the bottom
     depthAfterGame(won, tied, G.szn.phase === "regular" ? !!G.szn.schedule[G.szn.week - 1].home : !!(G.szn.playoffs && G.szn.playoffs.seed <= 2));
     careerXpAfterGame();
     if (G.szn.phase === "regular") {
@@ -2369,7 +2407,7 @@
     } else if (G.szn.phase === "playoffs") {
       advancePlayoffs(won);
     }
-    depthSeasonDone();
+    depthSeasonDone(); dailyNext();
     saveSeason();
   }
 
@@ -2744,7 +2782,7 @@
   // ------------------------------------------------------- game flow control
   function startGame(opts) {
     opts = opts || {};
-    G.my = opts.my || ABBRS[G.selA]; G.opp = opts.opp || ABBRS[G.selB];
+    G.my = opts.my || pool()[G.selA] || ABBRS[0]; G.opp = opts.opp || pool()[G.selB] || ABBRS[1];
     G.homeAbbr = opts.home === false ? G.opp : G.my;
     G.sheets.A = DinoSprites.buildTeamSprites(TEAMS[G.my][1], TEAMS[G.my][2]);
     G.sheets.B = DinoSprites.buildTeamSprites(TEAMS[G.opp][1], TEAMS[G.opp][2]);
@@ -2762,6 +2800,13 @@
       ? (G.szn.phase === "playoffs" ? 18 : Math.min(18, G.szn.week))
       : 1 + ((Math.random() * 18) | 0);
     G.weather = pickWeather(G.stadium, G.gameWeek);
+    if (G.my === "YET" || G.opp === "YET") { G.stadium.dome = false; G.weather = Object.assign(G.weather, { type: "SNOW", catchMod: -0.03, speedMod: 0.93, fumbleMod: 0.02, kickMod: 0.1, dome: false, temp: 12 }); }
+    const szn = inSeason() && !G.humanB ? depth(G.szn) : null;
+    G.attend = szn ? (opts.home === false ? 0.95 : gate(szn).fill) : 1;
+    G.loud = !!szn && opts.home !== false && G.attend >= LOUD;
+    G.trailMax = G.leadMax = G.breakaways = 0; G.titanNews = null; G.snowmanHit = false; G.grip = {}; G.snowTold = false; G.craters = []; G.rocks = [];
+    G.meteorGame = !!G.meteorNext || (!!szn && G.szn.phase === "regular" && Math.random() < 0.025); G.meteorNext = false;
+    if (hasRelic("ember")) G.rampage.A = 30;
     buildCrowd(TEAMS[G.stadium.home][1]);
     G.openingDrive = Math.random() < 0.5 ? "A" : "B";
     G.drive = G.openingDrive;
@@ -2781,7 +2826,10 @@
   function kickoffAfterPregame() {
     const wtxt = G.weather.type === "CLEAR" ? "Clear skies in the Cretaceous." :
       G.weather.type === "RAIN" ? "Rain — slick ball, watch for fumbles!" : "Snow — heavy legs, short passes, and it piles up!";
-    banner(TEAMS[G.my][0].toUpperCase() + " vs " + TEAMS[G.opp][0].toUpperCase(), wtxt + "  " + (G.drive === "A" ? "You receive!" : (G.humanB ? "P2 receives!" : "CPU receives!")), 2.4);
+    const rv = inSeason() ? rivalOf(depth(G.szn), G.opp) : null;
+    if (G.meteorGame) banner("METEOR GAME!", "The sky is falling. Watch the shadows, and jump!", 2.6);
+    else if (rv) banner(rv.ex ? "REVENGE GAME" : "RIVALRY GAME", rv.ex ? lastName(rv.ex.name) + " is back, and he has not forgotten. Beat them for +3 bones!" : "They owe you one. Beat them for +3 bones!", 2.4);
+    else banner(TEAMS[G.my][0].toUpperCase() + " vs " + TEAMS[G.opp][0].toUpperCase(), wtxt + "  " + (G.drive === "A" ? "You receive!" : (G.humanB ? "P2 receives!" : "CPU receives!")), 2.4);
     // Kickoffs/returns are removed, so the opening possession is simply spotted
     // at the receiving team's 25 (startKickoff handles the placement). G.drive
     // is already the team receiving the toss.
@@ -3985,6 +4033,11 @@
       }
     }
 
+    const dressed = offR.offense.concat(defR.defense || []).filter((p) => p.look);
+    for (const e of P) { const p = dressed.find((x) => x.name === e.name); if (p) e.look = p.look; }
+    if (G.loud && G.drive === "B") eqb.acc = Math.max(40, eqb.acc - 4);
+    if (hasRelic("frost") && G.weather && G.weather.speedMod < 1) for (const e of P) if ((e.team === "off") === (G.drive === "A")) { e.spd /= G.weather.speedMod; if (e.hands) e.hands = Math.min(99, e.hands + 6); }
+
     // apex rampager: mark the starter whose role matches the franchise pick,
     // and give it that franchise star's signature passive ability
     const offApex = APEX_ROLE[offAb], defApex = APEX_ROLE[defAb];
@@ -4170,7 +4223,8 @@
     // pancake is a once-per-PLAY beat, so a latch that outlived the snap would
     // silently downgrade it to once per GAME (LESSON #20 — a latch or
     // accumulator model has to be reset wherever the play resets).
-    G.punchDrawn = false;   // the strip question is asked once per play (LESSON #20)
+    for (const k in G.grip || {}) { const g = G.grip[k]; g.v = Math.min(100, g.v + PUNCH.REGAIN); }   // he gets some of it back in the huddle
+    G.punchTag = null; G.punchDrawn = false;   // the strip question is asked once per play (LESSON #20)
     // ...and so are these two. A celebration that somehow outlived its beat
     // would freeze the quarter clock for the whole of the next snap (P0-21),
     // and the 0:00 latch is per-play by definition (P0-20). LESSON #20: a
@@ -5502,7 +5556,9 @@
     const last = lsGet("dinobowl_lasthalf");
     const pool = HALF_GAMES.filter((k) => k !== last);
     // once in ten halftimes THE KING shows up instead of a mascot game
-    const kind = (Math.random() < 0.10 && last !== "trex") ? "trex" : pool[(Math.random() * pool.length) | 0];
+    // ...and in a season he comes when it is his week, no dice
+    const due = !G.humanB && !Net.role ? titanDue() : null;
+    const kind = due || (Math.random() < 0.10 && last !== "trex") ? "trex" : pool[(Math.random() * pool.length) | 0];
     lsSet("dinobowl_lasthalf", kind);
     const camX = clamp(xAtYd(50) - W / 2, 0, FIELD_LEN - W);
     G.half = {
@@ -5519,8 +5575,9 @@
     } else if (kind === "snack") {
       Object.assign(h, { spawnT: 0.3, combo: 0 });
     } else if (kind === "trex") {
-      Object.assign(h, { t: 32, hp: 16, hpMax: 16, hearts: 3, px: W / 2, aimX: W / 2, aimY: 150, balls: [], sparks: [], atk: null, atkT: 3.0,
-        rise: 0, riseT: 0, roar: 0, jaw: 0, sway: 0, lunge: 0, flash: 0, throwPose: 0, hits: 0, crits: 0, thrown: 0, won: false, tag: null, cracks: [], hpGhost: 16 });
+      const id = due || Object.keys(TITANS)[(Math.random() * 4) | 0], hp = TITANS[id].hp;
+      Object.assign(h, { titan: id, season: !!due, vx: 0, fires: [], t: 32, hp, hpMax: hp, hearts: 3, px: W / 2, aimX: W / 2, aimY: 150, balls: [], sparks: [], atk: null, atkT: 3.0,
+        rise: 0, riseT: 0, roar: 0, jaw: 0, sway: 0, lunge: 0, flash: 0, throwPose: 0, hits: 0, crits: 0, thrown: 0, won: false, tag: null, cracks: [], hpGhost: hp });
     }
     G.state = "halftime";
   }
@@ -5556,7 +5613,7 @@
   // He BITES (rears back, then the head drops onto your lane) and SWIPES (a
   // claw comes over the wall and slams your lane). Three hearts, 16 HP, 32 s.
   const KS = 8;   // pixels per cell of the head art
-  const KING_PAL = { K: "#1a120c", B: "#7a4a22", D: "#4a2c12", S: "#5e3818", L: "#a86a36", H: "#c88a4a", W: "#f4f0e0", E: "#d9d2bc",
+  const KING_BASE = { K: "#1a120c", B: "#7a4a22", D: "#4a2c12", S: "#5e3818", L: "#a86a36", H: "#c88a4a", W: "#f4f0e0", E: "#d9d2bc",
     R: "#ff2a1a", Y: "#ffd23f", N: "#2a1608", G: "#8a2a2a" };
   const KING_SKULL = [
     "..........KK..KKKKKKKKKKKK..KK..........",
@@ -5625,11 +5682,13 @@
     return c;
   }
   let KING_ART = null;
-  function kingArt() {
-    const jersey = (TEAMS[G.my] && TEAMS[G.my][1]) || "#2d6a4f";
-    if (KING_ART && KING_ART.jersey === jersey) return KING_ART;
+  function kingArt(id) {
+    id = id || (G.half && G.half.titan) || "king";
+    const jersey = ((TEAMS[G.my] && TEAMS[G.my][1]) || "#2d6a4f"), T = TITANS[id] || TITANS.king;
+    if (KING_ART && KING_ART.jersey === jersey && KING_ART.id === id) return KING_ART;
+    const KING_PAL = {}; for (const k in KING_BASE) KING_PAL[k] = T.tint && !"KWEYR".includes(k) ? mixHex(KING_BASE[k], T.tint, T.mix) : KING_BASE[k];
     const dp = { K: "#1a120c", G: "#3f8f4a", D: "#2b6a35", J: jersey, O: "#c8742a" };
-    KING_ART = { jersey, skull: pixCanvas(KING_SKULL, KING_PAL, KS), jaw: pixCanvas(KING_JAW, KING_PAL, KS),
+    KING_ART = { id, jersey, skull: pixCanvas(KING_SKULL, KING_PAL, KS), jaw: pixCanvas(KING_JAW, KING_PAL, KS),
       claw: pixCanvas(KING_CLAW, KING_PAL, 8), dino: pixCanvas(KING_DINO, dp, 4), dinoThrow: pixCanvas(KING_DINO_THROW, dp, 4) };
     return KING_ART;
   }
@@ -5667,6 +5726,7 @@
     for (let i = 0; i < 14; i++) h.sparks.push({ x: a.x + rnd(-a.w / 2, a.w / 2), y: WALL_Y + rnd(0, 6), vx: rnd(-90, 90), vy: rnd(-160, -30), t: rnd(0.3, 0.6), c: i % 3 ? "#9aa3a8" : "#d9d2bc" });
     h.cracks.push({ x: a.x, w: a.w });
     if (h.cracks.length > 6) h.cracks.shift();
+    if (h.titan === "ember") h.fires.push({ x: a.x, w: a.w * 0.6, t: 2.6 });
     sfx.tackle();
   }
   function updateHalfTrex(dt) {
@@ -5685,7 +5745,15 @@
     if (h.tag && (h.tag.t -= dt) <= 0) h.tag = null;
     h.hpGhost += (h.hp - h.hpGhost) * Math.min(1, dt * 4);
     const kd = kdir();
-    if (h.stun <= 0) h.px = clamp(h.px + kd.x * 320 * dt, 70, W - 70);
+    if (h.titan === "frost") {   // ice: you glide, and stopping takes planning
+      h.vx = h.stun > 0 ? h.vx * 0.96 : h.vx + (kd.x * 380 - h.vx) * Math.min(1, dt * 2.4);
+      h.px = clamp(h.px + h.vx * dt, 70, W - 70);
+    } else if (h.stun <= 0) h.px = clamp(h.px + kd.x * 320 * dt, 70, W - 70);
+    for (const f of h.fires) {
+      f.t -= dt;
+      if (h.stun <= 0 && Math.abs(h.px - f.x) < f.w / 2) { f.t = 0; h.hearts--; h.stun = 0.7; G.shake = Math.max(G.shake || 0, 0.35); crowdAww(0.7); h.tag = { text: "HOT FEET!", t: 0.8 }; }
+    }
+    h.fires = h.fires.filter((f) => f.t > 0);
     if (mouse.x || mouse.y) { h.aimX = clamp(mouse.x, 0, W); h.aimY = clamp(mouse.y, 0, WALL_Y - 30); }
     const Z = kingZones(h);
     const inR = (b, r) => r && b.tx > r.x && b.tx < r.x + r.w && b.ty > r.y && b.ty < r.y + r.h;
@@ -5727,7 +5795,8 @@
           a.hit = true; h.hearts--; h.stun = 0.7; G.shake = Math.max(G.shake || 0, 0.5); crowdAww(0.8);
         }
         if (a.kind === "bite" && a.strike > 0.3) h.jaw = Math.max(0, h.jaw - dt * 6);
-        if (a.strike >= 0.8) { h.atk = null; h.atkT = rnd(1.5, 2.4) - Math.min(0.7, h.hits * 0.06); }
+        if (a.strike >= 0.55 && h.titan === "storm" && !a.again) h.atk = { kind: "claw", side: h.px < W / 2 ? 1 : -1, x: h.px, w: 150, tele: 0.55, strike: 0, hit: false, slammed: false, again: true };
+        else if (a.strike >= 0.8) { h.atk = null; h.atkT = rnd(1.5, 2.4) - Math.min(0.7, h.hits * 0.06); }
       }
     }
     // the bite: a snap down, then a slower recovery
@@ -5738,10 +5807,36 @@
     if (h.hp <= 0 && !h.won) { h.won = true; halfReward(70); sfx.td(); crowdCheer(1); endHalftime(); return; }
     if (h.hearts <= 0 || h.t <= 0) { halfReward(10 + h.hits * 3); endHalftime(); }
   }
+  // no two titans share a silhouette: horns, lightning fins, an ice beard, a crown
+  function titanGear(id, x, y, open, now) {
+    const px = (i, j, w, hh, c) => { cx.fillStyle = c; cx.fillRect(x + i * KS, y + j * KS, w * KS, hh * KS); };
+    const both = (i, j, w, hh, c, on) => { i += on ? 0 : 5; px(i, j, w, hh, c); px(40 - i - w, j, w, hh, c); };   // the skull starts five blocks in
+    if (id === "ember") {
+      [[-1, 7, 4, 4], [-4, 5, 4, 4], [-7, 2, 4, 5], [-8, -2, 3, 5], [-7, -5, 2, 4]].forEach(([i, j, w, hh], k) => { both(i - .5, j - .5, w + 1, hh + 1, "#1d0805"); both(i, j, w, hh, ["#5c2a1a", "#7d3a22", "#a8532c", "#e8842c", "#ffd23f"][k]); });
+      for (let k = 0; k < 8; k++) { const t = (now / 900 + k / 8) % 1; cx.globalAlpha = 1 - t; both(14 - t * 9 + (k % 3), 15 - t * 16, 2 + t * 2, 2 + t * 2, k % 2 ? "#4a3a38" : "#6d5a55", true); } cx.globalAlpha = 1;
+    } else if (id === "storm") {
+      const hot = ((now / 120) | 0) % 7 < 2;
+      for (let k = 0; k < 4; k++) { const n = 9 - k * 1.6; both(-n + 1, 4 + k * 5, n, 3, "#12164a"); both(-n + 2, 4.5 + k * 5, n - 1, 1.6, hot ? "#eaf6ff" : "#7a86f0"); both(-n, 2.5 + k * 5, 2.2, 3, hot ? "#ffffff" : "#ffd23f"); }
+      [[19, 1], [18, 3], [20, 5], [19, 7]].forEach(([i, j]) => px(i, j, 2, 2.4, hot ? "#ffffff" : "#ffd23f"));
+    } else if (id === "frost") {
+      const jy = 28 + open / KS;
+      for (let k = 0; k < 9; k++) { const n = 4 + (k * 5) % 7 + (k > 2 && k < 6 ? 4 : 0); px(8 + k * 2.7, jy, 2.4, n, "#2b6f92"); px(8.4 + k * 2.7, jy, 1.6, n - 1, k % 2 ? "#d8f4ff" : "#9fdcf5"); }
+      [[-3, 9, 5], [-5, 4, 6], [-2, 1, 5]].forEach(([i, j, w]) => { both(i, j, w, 3.4, "#2b6f92"); both(i + .6, j + .6, w - 1, 2, "#eafaff"); });
+    } else if (id === "king") {
+      for (let k = 0; k < 5; k++) { px(9 + k * 4.6, -5, 3, 5, "#1d0805"); px(9.5 + k * 4.6, -4.5, 2, 5, "#ffd23f"); }
+      px(8.5, -1, 23, 4, "#1d0805"); px(9, -.5, 22, 3, "#e8a820"); for (let k = 0; k < 4; k++) px(11 + k * 5, .2, 1.8, 1.6, k % 2 ? "#4db4ff" : "#e23b2e");
+    }
+  }
   function drawHalfTrex() {
-    const h = G.half, art = kingArt(), Z = kingZones(h), now = performance.now();
+    const h = G.half, art = kingArt(), Z = kingZones(h), now = performance.now(), T = TITANS[h.titan] || TITANS.king;
+    const skinOf = (c) => T.tint ? mixHex(c, T.tint, T.mix) : c;
     // night over the rim of the stadium
-    cx.fillStyle = "#070d1c"; cx.fillRect(0, 0, W, H);
+    cx.fillStyle = T.sky; cx.fillRect(0, 0, W, H);
+    if (h.titan === "storm" && ((now / 90) | 0) % 41 < 2) { cx.fillStyle = "rgba(190,205,255,.28)"; cx.fillRect(0, 0, W, H); }
+    if (h.titan !== "storm" && h.titan !== "king") for (let i = 0; i < 40; i++) {   // ash falls up, snow falls down
+      const y = (uiHash(i) * WALL_Y + now / (h.titan === "ember" ? -14 : 18) * (0.6 + uiHash(i + 50))) % WALL_Y;
+      cx.fillStyle = h.titan === "ember" ? (i % 3 ? "#ff8a3c" : "#ffd23f") : "#eafaff"; cx.fillRect(Math.round(uiHash(i + 99) * W + Math.sin(now / 700 + i) * 12), Math.round(y < 0 ? y + WALL_Y : y), 3, 3);
+    }
     cx.fillStyle = "#e8ecf4";
     for (let i = 0; i < 46; i++) cx.fillRect(((i * 197 + 31) % W), (i * 53) % (WALL_Y - 40), 2, 2);
     cx.fillStyle = "#f4e9c0"; cx.fillRect(W - 110, 30, 18, 18);
@@ -5750,9 +5845,9 @@
     for (let y = neckTop; y < WALL_Y; y += KS) {
       const q = (y - neckTop) / Math.max(1, WALL_Y - neckTop);
       const w = 22 * KS + q * 14 * KS, x0 = Math.round(Z.headX + 20 * KS - w / 2);
-      cx.fillStyle = ((y - neckTop) / KS) % 3 === 2 ? "#3f2510" : "#4a2c12"; cx.fillRect(x0, y, Math.round(w), KS);
-      cx.fillStyle = "#3a2010"; cx.fillRect(x0, y, Math.round(w * 0.18), KS);
-      cx.fillStyle = "#5e3818"; cx.fillRect(x0 + Math.round(w * 0.7), y, Math.round(w * 0.12), KS);
+      cx.fillStyle = skinOf(((y - neckTop) / KS) % 3 === 2 ? "#3f2510" : "#4a2c12"); cx.fillRect(x0, y, Math.round(w), KS);
+      cx.fillStyle = skinOf("#3a2010"); cx.fillRect(x0, y, Math.round(w * 0.18), KS);
+      cx.fillStyle = skinOf("#5e3818"); cx.fillRect(x0 + Math.round(w * 0.7), y, Math.round(w * 0.12), KS);
     }
     // the head: skull, mouth (tongue when open), jaw
     cx.save(); cx.imageSmoothingEnabled = false;
@@ -5762,13 +5857,14 @@
       cx.fillStyle = "#8a2a2a"; cx.fillRect(Math.round(Z.headX + 14 * KS), Math.round(Z.headY + 22 * KS + Z.open * 0.45), 12 * KS, Math.round(Z.open * 0.55));
     }
     cx.drawImage(art.jaw, Math.round(Z.headX), Math.round(Z.headY + 22 * KS + Z.open));
+    titanGear(h.titan, Math.round(Z.headX), Math.round(Z.headY), Math.round(Z.open), now);
     if (h.flash > 0) { cx.fillStyle = "rgba(255,255,255," + (0.45 * h.flash / 0.16) + ")"; cx.fillRect(Math.round(Z.head.x), Math.round(Z.head.y), Z.head.w, Z.head.h + Z.open + 8 * KS); }
     cx.restore();
     // eyes burn, and the pupils follow you along the wall
     const pulse = 0.3 + 0.3 * Math.sin(now / 90) + (h.atk && h.atk.kind === "bite" ? 0.3 : 0);
     const look = clamp((h.px - (Z.headX + 20 * KS)) / 420, -1, 1);
     for (const e of Z.eyes) {
-      cx.fillStyle = "rgba(255,40,20," + Math.min(0.8, pulse) + ")"; cx.fillRect(Math.round(e.x) - 5, Math.round(e.y) - 5, e.w + 10, e.h + 10);
+      cx.fillStyle = "rgba(" + T.eye + "," + Math.min(0.8, pulse) + ")"; cx.fillRect(Math.round(e.x) - 5, Math.round(e.y) - 5, e.w + 10, e.h + 10);
       cx.fillStyle = "#1a0a06"; cx.fillRect(Math.round(e.x + e.w / 2 - 4 + look * 11), Math.round(e.y + 8), 8, 8);
       cx.fillStyle = "#ffd23f"; cx.fillRect(Math.round(e.x + e.w / 2 - 4 + look * 11), Math.round(e.y + 8), 3, 3);
     }
@@ -5797,6 +5893,9 @@
     cx.fillStyle = "#6f7a80"; cx.fillRect(0, WALL_Y + 10, W, 50);
     cx.fillStyle = "#5a646a";
     for (let r = 0; r < 4; r++) for (let x = (r % 2) * 24 - 24; x < W; x += 48) cx.fillRect(x, WALL_Y + 12 + r * 12, 46, 10);
+    if (h.titan === "frost") { cx.fillStyle = "#d8f4ff"; cx.fillRect(0, WALL_Y, W, 6); cx.fillStyle = "#9fdcf5"; for (let x = 0; x < W; x += 26) cx.fillRect(x, WALL_Y + 6, 8, 6 + (x * 7) % 13); }
+    for (const f of h.fires) for (let k = 0; k < f.w / 9; k++) { const hh = 10 + ((now / 60 + k * 5) | 0) % 5 * 5; cx.fillStyle = k % 2 ? "#ff8a3c" : "#ffd23f"; cx.fillRect(Math.round(f.x - f.w / 2 + k * 9), WALL_Y - hh, 7, hh); }
+    if (h.t > 27) { chunk(W / 2 - 230, WALL_Y + 14, 460, 34, UI.ink); cx.textAlign = "center"; cx.fillStyle = "#ffd23f"; fitText(T.tip, W / 2, WALL_Y + 36, 430, 11, 8); }
     cx.fillStyle = "#2f3a40";
     for (const c of h.cracks) for (let k = 0; k < 7; k++) cx.fillRect(Math.round(c.x - c.w / 2 + 10 + k * ((c.w - 20) / 6) + ((k * 13) % 7)), WALL_Y + 2 + (k % 3) * 3, 4, 7 - (k % 2) * 3);
     cx.fillStyle = "#0b1410"; cx.fillRect(0, WALL_Y + 60, W, H - WALL_Y - 60);
@@ -5825,7 +5924,7 @@
     cx.fillText("♥".repeat(Math.max(0, h.hearts)) + "♡".repeat(Math.max(0, 3 - h.hearts)), 20, H - 14);
     const bx = 30, by = 96;   // top-left: the head can wander to the right lane
     cx.fillStyle = "rgba(4,10,7,.8)"; cx.fillRect(bx - 6, by - 6, 232, 40);
-    cx.font = PF(8); cx.textAlign = "left"; cx.fillStyle = "#ff5533"; cx.fillText("THE KING  " + Math.max(0, h.hp) + "/" + h.hpMax, bx, by + 6);
+    cx.font = PF(8); cx.textAlign = "left"; cx.fillStyle = "#ff5533"; cx.fillText(T.name + "  " + Math.max(0, h.hp) + "/" + h.hpMax, bx, by + 6);
     cx.fillStyle = "#3a1010"; cx.fillRect(bx, by + 14, 220, 12);
     cx.fillStyle = "#f4f6f1"; cx.fillRect(bx, by + 14, Math.round(220 * clamp(h.hpGhost / h.hpMax, 0, 1)), 12);
     cx.fillStyle = "#ff4444"; cx.fillRect(bx, by + 14, Math.round(220 * clamp(h.hp / h.hpMax, 0, 1)), 12);
@@ -5836,7 +5935,7 @@
       cx.font = PF(Math.round(11 + 5 * pop)); cx.textAlign = "center"; cx.fillStyle = "#ffd23f"; cx.fillText(h.tag.text, W / 2, WALL_Y - 120 - pop * 6);
       cx.restore();
     }
-    drawHalfFrame("🦖 THE KING — " + Math.ceil(Math.max(0, h.t)) + "s", "MOUSE AIM · CLICK/SPACE THROW · A/D SIDESTEP THE RED LANE · MOUTH OR EYE = x2");
+    drawHalfFrame("🦖 " + T.name + " — " + Math.ceil(Math.max(0, h.t)) + "s", "MOUSE AIM · CLICK/SPACE THROW · A/D SIDESTEP THE RED LANE · MOUTH OR EYE = x2");
   }
   function updateHalftime(dt) {
     const h = G.half;
@@ -5956,14 +6055,16 @@
     fg: (h) => ["FIELD GOAL FRENZY: " + h.score + "/" + h.kicks + "!", (h.score >= 4 ? "ICE IN THE VEINS — " : "") + "every make fed the rampage meter!"],
     dash: (h) => ["DINO DASH: " + Math.max(0, Math.round(ydAtX(h.px))) + " YARDS!", h.stumbles ? h.stumbles + " faceplant" + (h.stumbles > 1 ? "s" : "") + " — hurdles are undefeated" : "CLEAN RUN! The crowd is losing it!"],
     snack: (h) => ["SNACK SCRAMBLE: " + h.score + " SNACKS!", "golden drumsticks are 3 · the rampage meter thanks you"],
-    trex: (h) => [h.won ? "THE KING BACKS OFF! " + h.hits + " HITS" : (h.hearts <= 0 ? "EATEN OFF THE WALL" : "THE KING GOT BORED"),
-      h.won ? (h.crits ? h.crits + " down the hatch / in the eye · " : "") + "the whole stadium is shaking · rampage meter FED" : "he'll be back · a little meter for trying"],
+    trex: (h) => [h.won ? (TITANS[h.titan] || TITANS.king).name + " BACKS OFF!" : (h.hearts <= 0 ? "EATEN OFF THE WALL" : (TITANS[h.titan] || TITANS.king).name + " GOT BORED"),
+      h.loot ? "RELIC WON · " + h.loot : h.won ? (h.crits ? h.crits + " down the hatch / in the eye · " : "") + "the whole stadium is shaking · rampage meter FED" : "he'll be back · a little meter for trying"],
   };
   function endHalftime() {
-    const h = G.half; G.half = null;
+    const h = G.half; if (h.kind === "trex" && !h.quit) titanResult(h);
+    G.half = null;
     const [t1, t2] = (HALF_TITLES[h.kind] || HALF_TITLES.meteor)(h);
-    banner(t1, t2, 2.2);
-    G.state = "dead"; G.deadT = 2.2; G.deadNext = h.cont;
+    const beat = h.loot ? 3.6 : 2.2;
+    banner(t1, t2, beat);
+    G.state = "dead"; G.deadT = beat; G.deadNext = h.cont;
   }
   function drawHalftime() {
     const h = G.half;
@@ -6111,8 +6212,10 @@
         G.drive = G.openingDrive === "A" ? "B" : "A"; G.losYd = 25; G.down = 1; G.toGain = 10; enterPlaycall();
       };
       if (G.halftimeShow) {
-        banner("HALFTIME", "Mascot minigame time — four shows in the rotation!", 2.0, { tier: "card" });
-        deadBeat(2.0);
+        const due = !G.humanB && !Net.role ? titanDue() : null;
+        if (due) { banner(TITANS[due].name + " IS HERE", "The ground is shaking. To the wall!", 2.4, { tier: "card" }); G.shake = 0.8; sfx.roar(); }
+        else banner("HALFTIME", "Mascot minigame time — four shows in the rotation!", 2.0, { tier: "card" });
+        deadBeat(due ? 2.4 : 2.0);
         G.deadNext = () => startHalftimeShow(secondHalf);
       } else {
         // Retro Bowl style: a beat on the score, straight into the 3rd
@@ -7225,7 +7328,8 @@
       return;
     }
     if (S === "upgrade") { upgradeClick(); return; }
-    if (S === "week" || S === "squad" || S === "office") { depthTap(); return; }
+    if (S === "daily") { dailyDone(); return; }
+    if (S === "week" || S === "squad" || S === "office" || S === "stadium") { depthTap(); return; }
     if (S === "standings" || S === "sznstats") { G.state = "hub"; return; }
     if (S === "select") { selectClick(); return; }
     if (S === "playcall" || S === "defcall") { playcallClick(); return; }
@@ -7351,8 +7455,10 @@
   }
 
   // ---------------------------------------------------- snowball fight (V key)
+  const SNOW_DEEP = 0.45;   // enough on the ground to pack one, early in the second quarter
   function throwSnowball() {
     if (!G.weather || G.weather.type !== "SNOW" || G.state !== "live") return;
+    if (snowCover() < SNOW_DEEP) { if (!(G.snowCd > 0)) { const e = G.controlled || G.ball.holder; G.snowCd = 1.5; if (e) G.punchTag = { text: "NOT ENOUGH SNOW YET", col: "#d8f4ff", x: e.x, y: e.y - 50, t: 1 }; } return; }
     if (G.snowCd > 0) return;
     const from = G.controlled || G.ball.holder || G.players.find((e) => e.team === "off");
     if (!from) return;
@@ -7366,6 +7472,13 @@
   }
   // A snowball makes its victim cold, blue, and slower for a few seconds.
   function snowballSplat(p) {
+    const sm = snowman();
+    if (sm && sm.stage === 3 && !G.snowmanHit && Math.abs(p.x - sm.x) < 22 && p.y < TOP + 16) {
+      G.snowmanHit = true; sm.fall = { t: 0, x: 0, y: 0, v: rnd(30, 60) };
+      for (let i = 0; i < 16; i++) spawnPart("puff", sm.x + rnd(-8, 8), sm.y - 26, 10, rnd(-80, 80), rnd(-20, 40), rnd(30, 110), 0.6);
+      G.punchTag = { text: "YOU MONSTER!", col: "#ffd23f", x: sm.x, y: TOP + 40, t: 1.8 }; crowdAww(1); sfx.tackle();
+      return;
+    }
     for (const e of G.players) {
       if (dist(e, p) >= 15 || e.proneT > 0) continue;
       // Caleb Williams is the Iceman: snowballs bounce off his frozen visor.
@@ -7403,7 +7516,7 @@
       } else {
         add("switch", "SWITCH", "tab"); add("jump", "JUMP", " "); add("dive", "DIVE", "e"); add("punch", "PUNCH", "f"); add("soar", "SOAR", "shift"); if (rampAvail("A")) add("ramp", "🦖", "r");
       }
-      if (G.weather && G.weather.type === "SNOW") add("snow", "☃THROW", "v");
+      if (G.weather && G.weather.type === "SNOW" && snowCover() >= SNOW_DEEP) add("snow", "☃THROW", "v");
     } else if (G.state === "kick" && !G.kick.cpu) {
       b.push({ id: "kick", label: "KICK", key: " ", x: W / 2, y: H - 46, r: 38 });
     }
@@ -7554,7 +7667,8 @@
     if (S === "pregame" && (k === "enter" || k === " ")) { kickoffAfterPregame(); return; }
     if (S === "hub") { hubKey(k); return; }
     if (S === "standings" || S === "sznstats") { if (k === "enter" || k === "escape" || k === "b" || k === "s") G.state = "hub"; return; }
-    if (S === "week" || S === "squad" || S === "office") { depthKey(k); return; }
+    if (S === "daily") { if (k === "enter" || k === " " || k === "escape") dailyDone(); return; }
+    if (S === "week" || S === "squad" || S === "office" || S === "stadium") { depthKey(k); return; }
     if (S === "upgrade") { if (k === "escape" || k === "enter" || k === "u") G.state = "hub"; return; }
     if (S === "settings") { settingsKey(k); return; }
     if (S === "dead" && k === "t") { useTimeout(G.humanB ? G.drive : "A"); return; }
@@ -7935,6 +8049,8 @@
       () => setVol("crowd", volCrowd >= 0.99 ? 0 : volCrowd + 0.25)],
     ["CRT SCANLINES", G.crt ? "ON — phosphor and vignette over the field" : "OFF — clean pixels",
       () => { G.crt = !G.crt; settingSet("dinobowl_crt", G.crt); applyCrt(); }],
+    ["SECRET CODE", "TYPE IT — " + (G.codeMsg || "the Dino Daily's classifieds know a few"),
+      () => { let c = ""; try { c = window.prompt("Secret code?") || ""; } catch (_) { } secretCode(c); }],
   ];
   function applyCrt() {
     try {
@@ -7970,6 +8086,7 @@
     if (k === "u") openUpgrade();
     if (k === "r") openSquad();
     if (k === "f") openOffice();
+    if (k === "g") openStadium();
     if (k === "escape") { saveSeason(); G.state = "menu"; G.menuIdx = 0; }
   }
 
@@ -8003,10 +8120,11 @@
   function selectKey(k) {
     const cols = 8;
     let sel = G.selStep === 0 ? G.selA : G.selB;
-    if (k === "arrowright" || k === "d") sel = (sel + 1) % 32;
-    if (k === "arrowleft" || k === "a") sel = (sel + 31) % 32;
-    if (k === "arrowdown" || k === "s") sel = (sel + cols) % 32;
-    if (k === "arrowup" || k === "w") sel = (sel + 32 - cols) % 32;
+    const n = pool().length;
+    if (k === "arrowright" || k === "d") sel = (sel + 1) % n;
+    if (k === "arrowleft" || k === "a") sel = (sel + n - 1) % n;
+    if (k === "arrowdown" || k === "s") sel = sel >= 32 ? sel - 32 : sel + cols < n ? sel + cols : sel >= 24 && n > 32 ? n - 1 : (sel + cols) % 32;
+    if (k === "arrowup" || k === "w") sel = sel >= cols ? sel - cols : n > 32 ? Math.min(n - 1, sel + 32) : sel + 24;
     if (G.selStep === 0) G.selA = sel; else G.selB = sel;
     if (k === "enter" || k === " ") {
       if (G.selectFor === "season") { newSeason(ABBRS[G.selA]); G.state = "hub"; return; }
@@ -8136,7 +8254,7 @@
     const men = chaseMen(c);
     if (!men.length || men.length > CHASE.MEN || men.some((p) => dist(p, c) < CHASE.CLEAR || p.x - c.x > CHASE.FAR || p.x < c.x + 40)) return;
     if (G.players.some((p) => p.team !== c.team && !(p.proneT > 0) && !(p.staggerT > 0) && (p.soarT > 0 || dist(p, c) < CHASE.ROOM))) return;
-    G.chaseUsed = true;
+    G.chaseUsed = true; G.breakaways = (G.breakaways || 0) + 1;
     G.chase = { e: c, t: 0, v: 0, out: 0, cy: c.y, last: men.map((p) => ({ p })) };
     sfx.juke(); crowdCheer(0.35);
   }
@@ -8218,7 +8336,11 @@
     try {
       if (!G.qaStill) {
         const fast = openFieldRate(dt);
-        breakawayDrill(); chaseTick(dt);
+        breakawayDrill(); chaseTick(dt); meteorTick(sdt);
+        if (G.punchTag && (G.punchTag.t -= dt) <= 0) G.punchTag = null;
+        for (const k in G.grip || {}) if (G.grip[k].flash > 0) G.grip[k].flash -= dt;
+        if (!G.snowTold && G.state === "presnap" && !G.banner && snowCover() >= SNOW_DEEP) { G.snowTold = true; banner("THE SNOW IS PACKING", G.touch ? "Tap the snowball button during a play" : "Press V during a play to throw a snowball at the mouse", 1.8); }
+        if (G.score) { G.trailMax = Math.max(G.trailMax || 0, G.score.B - G.score.A); G.leadMax = Math.max(G.leadMax || 0, G.score.A - G.score.B); }
         update(sdt);
         // the extra time runs as its own ordinary-sized steps, so nothing moves
         // further per tick than it does at normal speed
@@ -8277,7 +8399,7 @@
     if (G.paused) return;   // ESC pause: nothing ticks, nothing burns
     // scorebug punch: when points land, the score flashes gold and a +N tag
     // floats off the bug — the scoreboard itself celebrates
-    if (G._hudA == null) { G._hudA = G.score.A; G._hudB = G.score.B; }
+    if (G._hudA == null || G.score.A < G._hudA || G.score.B < G._hudB) { G._hudA = G.score.A; G._hudB = G.score.B; }
     if (G.score.A !== G._hudA) { G._popA = { amt: G.score.A - G._hudA, t: 1.2 }; G._hudA = G.score.A; }
     if (G.score.B !== G._hudB) { G._popB = { amt: G.score.B - G._hudB, t: 1.2 }; G._hudB = G.score.B; }
     if (G._popA) { G._popA.t -= dt; if (G._popA.t <= 0) G._popA = null; }
@@ -8341,6 +8463,7 @@
     G.pteros = G.pteros.filter((p) => p.x < G.camX + W + 100);
     // ★ once in a while, a meteor streaks across the sky. The crowd pretends
     // not to notice. (it IS a dinosaur game — a little existential dread is thematic)
+    if (G.state === "offseason" && G.off && G.off.step === 2) G.off.hatch.t += dt;
     if (!G.meteor && Math.random() < dt * 0.004 && !["title", "select", "menu"].includes(G.state)) {
       G.meteor = { x: -60, y: rnd(4, 20), vx: rnd(500, 700), vy: rnd(20, 45), t: 2.2 };
     }
@@ -8935,6 +9058,7 @@
     if (e.tackleCd > 0) e.tackleCd -= dt;
     if (e.spinCd > 0) e.spinCd -= dt;
     if (e.punchCd > 0) e.punchCd -= dt;
+    if (e.soreT > 0) e.soreT -= dt;
     if (e.stiffT > 0) e.stiffT -= dt;
     if (e.jukePlantT > 0) e.jukePlantT -= dt;
     if (e.stiffPlantT > 0) e.stiffPlantT -= dt;
@@ -10700,12 +10824,73 @@
   }
 
   // ------------------------------------------------------------- tackling
+  // THE PEANUT PUNCH, owner's design (2026-12-25): a fight inside the play. You
+  // have to hit the BALL. Good punches wear down his grip, a miss that finds his
+  // ribs hurts your hand. While you swing you are not tackling: that is the bet.
+  // Nothing here is a dice roll, and nothing slows down or cuts away.
+  const PUNCH = { SEE: 78, REACH: 36, CLEAN: 5, BALL: 11, MAN: 34, DMG: 34, DMG_CLEAN: 55, REGAIN: 8, SORE: 2, SWING: 0.3, CD: 0.55 };
+  const gripOf = (c) => { const g = G.grip = G.grip || {}; const k = c.team + c.name; return g[k] || (g[k] = { v: 100, side: 1, cover: 0 }); };
+  const punchable = (e, c) => G.phase === "carry" && c && e && e.controlled && e.team !== c.team && !(G.ramp && G.ramp.ent === c) && e.proneT <= 0;
+  // where the ball is tucked. It changes arms each time you get a piece of it.
+  const tuckOf = (c) => ({ x: c.x + (c.dir || 1) * 7, y: c.y - 19 + gripOf(c).side * 9 });
+  // the fist: your mouse if it is on him, otherwise it swings up and down and you time it
+  function fistAt(e, c) {
+    const t = tuckOf(c), mx = mouse.x + G.camX, my = mouse.y;
+    if (!Net.role && !G.touch && performance.now() - (mouse.moved || 0) < 2500 && Math.hypot(mx - c.x, my - (c.y - 18)) < 46) return { x: mx, y: my, aimed: true };
+    return { x: t.x, y: c.y - 19 + Math.sin(G.playT * 6.2) * 21 };
+  }
+  function swingAtBall(e) {
+    const c = G.carrier;
+    if (e.punchCd > 0 || e.punching > 0 || e.proneT > 0 || e.staggerT > 0 || e.soreT > 0) return;
+    e.punching = PUNCH.SWING; e.swingT = 0.3; e.fist = null;
+    if (punchable(e, c)) { const f = fistAt(e, c), t = tuckOf(c); e.fist = { dx: f.x - t.x, dy: f.y - t.y, mx: f.x - c.x, my: f.y - (c.y - 19) }; }
+    sfx.juke();
+  }
+  function landPunch(e, c) {
+    const f = e.fist, g = gripOf(c), off = Math.hypot(f.dx, f.dy), t = tuckOf(c);
+    e.fist = null; e.punching = 0; e.punchCd = PUNCH.CD;
+    const say = (text, col) => { G.punchTag = { text, col, x: t.x, y: c.y - 66, t: 0.8 }; };
+    for (let i = 0; i < 6; i++) spawnPart("puff", t.x + rnd(-6, 6), t.y + rnd(-6, 6), 8, rnd(-60, 60), rnd(-40, 40), rnd(20, 70), 0.3);
+    if (off > PUNCH.BALL) {
+      if (Math.hypot(f.mx, f.my) > PUNCH.MAN) { say("MISSED", "#cfe3d5"); return; }
+      e.soreT = PUNCH.SORE; e.staggerT = Math.max(e.staggerT || 0, 0.22); say("OW! MY HAND!", "#ff7a6b"); sfx.tackle(); G.shake = Math.max(G.shake || 0, 0.08);
+      return;
+    }
+    const clean = off <= PUNCH.CLEAN, wet = G.weather && G.weather.fumbleMod > 0 ? 1.15 : 1;
+    const hit = Math.round((clean ? PUNCH.DMG_CLEAN : PUNCH.DMG) * wet * (1 + ((e.str || 75) - 75) / 200 - (((c.str || 75) + (c.hands || 75)) / 2 - 75) / 150));
+    g.v = Math.max(0, g.v - hit); g.side = -g.side; g.flash = 0.25;
+    e.punched = true;
+    if (g.v <= 0) { g.v = 60; G.punchTag = null; fumble(c, e); return; }
+    say(clean ? "CLEAN! -" + hit : "-" + hit, clean ? "#ffd23f" : "#f4f6f1");
+    sfx.tackle(); impactMoment(0.03, 0, 1); G.shake = Math.max(G.shake || 0, clean ? 0.16 : 0.1); crowdCheer(clean ? 0.35 : 0.2);
+  }
+  // his grip, the ball to hit, and your fist: drawn on the play itself
+  function drawPunch() {
+    if (G.punchTag) { const t = G.punchTag; cx.textAlign = "center"; cx.font = PF(9); cx.globalAlpha = Math.min(1, t.t * 3); uiShout(t.text, Math.round(t.x - G.camX), Math.round(t.y - (0.8 - t.t) * 22), t.col, 2); cx.globalAlpha = 1; }
+    const e = G.controlled, c = G.carrier;
+    if (G.state !== "live" || iAmOnOffense() || !punchable(e, c)) return;
+    if (e.soreT > 0) { cx.textAlign = "center"; cx.font = PF(7); uiShout("SORE HAND", Math.round(e.x - G.camX), Math.round(e.y + 16), "#ff7a6b", 1); return; }
+    const d = dist(e, c); if (d > PUNCH.SEE) return;
+    const g = gripOf(c), t = tuckOf(c), f = fistAt(e, c), near = d < PUNCH.REACH + 8, X = Math.round(t.x - G.camX), Y = Math.round(t.y), bx = Math.round(c.x - G.camX - 23), by = Math.round(c.y - 58);
+    cx.globalAlpha = near ? 1 : 0.55;
+    cx.fillStyle = "#07130e"; cx.fillRect(bx - 2, by - 2, 50, 9); cx.fillStyle = "#3a2218"; cx.fillRect(bx, by, 46, 5);
+    cx.fillStyle = g.flash > 0 ? "#fff" : g.v > 60 ? "#4ee36b" : g.v > 30 ? "#ffd23f" : "#ff5533"; cx.fillRect(bx, by, Math.round(46 * g.v / 100), 5);
+    const hot = Math.hypot(f.x - t.x, f.y - t.y) <= PUNCH.BALL;
+    cx.strokeStyle = "#07130e"; cx.lineWidth = 4; cx.strokeRect(X - 9, Y - 7, 18, 14); cx.strokeStyle = hot ? "#4ee36b" : "#ffd23f"; cx.lineWidth = 2; cx.strokeRect(X - 9, Y - 7, 18, 14);
+    drawFootballAt(X, Y);
+    if (near) {   // the glove
+      const fx = Math.round(f.x - G.camX) - (f.aimed ? 0 : (c.dir || 1) * -16), fy = Math.round(f.y);
+      cx.fillStyle = "#07130e"; cx.fillRect(fx - 6, fy - 5, 13, 11); cx.fillStyle = hot ? "#4ee36b" : "#ff5533"; cx.fillRect(fx - 4, fy - 3, 9, 7); cx.fillStyle = "#fff"; cx.fillRect(fx - 3, fy - 2, 3, 2);
+      if (hot && !G.touch) { cx.textAlign = "center"; cx.font = PF(9); uiShout("F", fx, fy + 20, "#4ee36b", 2); }
+    }
+    cx.globalAlpha = 1;
+  }
+
   // wind up a peanut-punch swing: the leap + swat that goes for the BALL,
   // not the man. Success is decided at contact, based on how well you
   // timed the press relative to your arrival on the carrier.
   function startPunch(e) {
-    // A peanut punch is an airborne swat.  Jump (or soar) first; F from the
-    // turf no longer manufactures a free leap-and-strip.
+    if (e.controlled) { swingAtBall(e); return; }
     if (e.punchCd > 0 || e.punching > 0 || e.proneT > 0 || (e.jumpT <= 0 && e.soarT <= 0)) return;
     e.punching = 0.5;
     e.punchDist = G.carrier ? dist(e, G.carrier) : 60;
@@ -10763,14 +10948,14 @@
             }
           }
         }
+        if (e.controlled) {
+          if (e.punching > 0 && e.fist && dist(e, c) < PUNCH.REACH && punchable(e, c)) { landPunch(e, c); if (G.phase !== "carry") return; }
+          continue;
+        }
         if (e.punching > 0 && (e.jumpT > 0 || e.soarT > 0) && dist(e, c) < 26 && !(G.ramp && G.ramp.ent === c)) {
           e.punching = 0; e.punchCd = 1.1;
           for (let s2 = 0; s2 < 6; s2++) G.parts.push({ x: c.x + rnd(-6, 6), y: c.y - 12 + rnd(-6, 6), z: 8, vx: rnd(-60, 60), vy: rnd(-40, 40), vz: rnd(20, 70), t: 0.3, puff: true });
-          // human punch is timing-based & reliable; an AI strip is a long shot
-          const timing = clamp(1 - Math.abs((e.punchDist == null ? 60 : e.punchDist) - 30) / 42, 0, 1);
-          let odds = e.controlled
-            ? 0.22 + timing * 0.5 + ((e.str || 75) - 75) / 250
-            : 0.10 + ((e.str || 75) - 75) / 600;   // AI: low base, small strength bonus
+          let odds = 0.10 + ((e.str || 75) - 75) / 600;   // an AI strip is a long shot: low base, small strength bonus
           odds -= (((c.str || 75) - 75) + ((c.hands || 75) - 75)) / 900;   // ball security
           if (Math.random() < odds) { e.punched = true; fumble(c, e); return; }
           e.staggerT = 0.3;   // whiffed the swat — a beat to recover
@@ -10778,6 +10963,7 @@
       }
       for (const e of G.players) {
         if (e.team === c.team || e.staggerT > 0 || e.proneT > 0 || e.tackleCd > 0) continue;
+        if (e.controlled && e.fist && e.punching > 0) continue;   // both hands are on the job of hitting the ball
         // Body separation means centers no longer enter the old 14px
         // overlap-only tackle gate.  A normal wrap starts at true shoulder
         // contact; a dive/soar earns a little reach with the leading shoulder.
@@ -11333,7 +11519,7 @@
     if (fumbleImmuneSpot(c.x)) { tele("imm:goal"); return false; }
     // --- STAGE 1: integer trigger, hard-hit ceiling 1-in-11 ---
     let bound = 10 - fumbleDiffBonus();
-    if (G.weather.fumbleMod > 0) bound -= 2;   // rain/snow/freezing
+    if (G.weather.fumbleMod > 0 && !(hasRelic("frost") && offenseIsUser())) bound -= 2;   // rain/snow/freezing
     const big = h.hardHit || h.bigDrive;
     if (big) {
       if (h.freshCatch) bound -= 3;            // ball not tucked yet
@@ -11613,7 +11799,7 @@
       // ICEMAN banner), and on a guest those are local fictions the host's
       // next authoritative frame overwrites 83ms later. Ambient snowballs are
       // host-side only; everything else here is pure decoration.
-      if (G.state === "live" && !Net.remoteView && Math.random() < dt * 0.1) {
+      if (G.state === "live" && !Net.remoteView && snowCover() >= SNOW_DEEP && Math.random() < dt * 0.1) {
         const fromTop = Math.random() < 0.5;
         spawnPart("snowball",
           G.camX + rnd(60, W - 60), fromTop ? TOP - 8 : BOT + 8, 4,
@@ -11760,6 +11946,8 @@
     if (S === "week") { drawWeek(); cx.restore(); return; }
     if (S === "squad") { drawSquad(); cx.restore(); return; }
     if (S === "office") { drawOffice(); cx.restore(); return; }
+    if (S === "stadium") { drawStadium(); cx.restore(); return; }
+    if (S === "daily") { drawDaily(); cx.restore(); return; }
     if (S === "sznstats") { drawSznStats(); cx.restore(); return; }
     if (S === "select") { drawSelect(); cx.restore(); return; }
     if (["career_create", "career_quiz", "career_drill", "career_draft"].includes(S)) { drawCareer(); cx.restore(); return; }
@@ -11799,7 +11987,7 @@
     drawGoalpostTop(xAtYd(-8) - G.camX, false);
     drawGoalpostTop(xAtYd(108) - G.camX, G.fgFlashT > 0);
     drawBall();
-    drawJumpMeter();
+    drawJumpMeter(); drawPunch(); drawRocks();
     drawWeatherFX();
     if (zoomed) cx.restore();
     if (S === "presnap") drawPresnapUI();
@@ -11869,7 +12057,7 @@
     cx.textAlign = "center"; cx.font = PF(7); cx.fillStyle = "#ffd23f";
     const tips = off
       ? "OFFENSE DRILL — PULL BACK=aim, release=throw · SPACE=bullet · W/S=cut · SHIFT=juke · F=stiff · Q=lateral · R=RAMPAGE"
-      : "DEFENSE DRILL — TAB=switch · SPACE=jump · JUMP+F=punch · SHIFT=soar · R=RAMPAGE";
+      : "DEFENSE DRILL — TAB=switch · SPACE=jump · F=punch the ball · SHIFT=soar · R=RAMPAGE";
     // 151 characters at PF(7) is 1057px wide on a 960px canvas — the offence
     // line hung 48.5px off BOTH edges of the screen. The strip is already the
     // full width of the game, so size is the only lever left: the offence line
@@ -12166,7 +12354,72 @@
         if (px > -80 && px < W) cx.fillRect(px, p.y, p.w, p.h);
       }
     }
-    drawTurfMarks(cam);
+    drawTurfMarks(cam); drawSnowman(cam); drawCraters(cam);
+  }
+  // Fans build him by the rail while the snow piles up: a ball, two balls, then
+  // the head, the hat and a scarf in home colours.
+  function snowman() {
+    const c = snowCover(); if (!c || !G.stadium) return null;
+    const m = G.snowmanAt && G.snowmanAt.home === G.stadium.home ? G.snowmanAt : (G.snowmanAt = { home: G.stadium.home, x: xAtYd(38 + seedHash(G.stadium.home + "snow") % 26), y: TOP + 5 });
+    m.stage = c < 0.36 ? 0 : c < 0.5 ? 1 : c < 0.66 ? 2 : 3;
+    return m;
+  }
+  function drawSnowman(cam) {
+    const m = snowman(); if (!m || !m.stage) return;
+    const x = Math.round(m.x - cam), y = m.y; if (x < -60 || x > W + 60) return;
+    const ball = (bx, by, w) => { cx.fillStyle = "#6e848e"; cx.fillRect(bx - w / 2 - 1, by - w + 1, w + 2, w - 2); cx.fillRect(bx - w / 2 + 2, by - w - 1, w - 4, w + 1); cx.fillStyle = "#f4f9fc"; cx.fillRect(bx - w / 2, by - w + 2, w, w - 4); cx.fillRect(bx - w / 2 + 2, by - w, w - 4, w); cx.fillStyle = "#c3d6e0"; cx.fillRect(bx + w / 2 - 4, by - w + 4, 3, w - 7); };
+    const kid = (kx, col, up) => { cx.fillStyle = "#07130e"; cx.fillRect(kx - 5, y - 19 - up, 10, 19 + up); cx.fillStyle = col; cx.fillRect(kx - 4, y - 11 - up, 8, 8); cx.fillStyle = "#7ddb3c"; cx.fillRect(kx - 4, y - 18 - up, 8, 7); cx.fillStyle = "#07130e"; cx.fillRect(kx + (kx < x ? 1 : -3), y - 16 - up, 2, 2); };
+    const t = TEAMS[G.stadium.home] || TEAMS.GB, hop = ((performance.now() / 260) | 0) % 2 * 2;
+    cx.fillStyle = "rgba(0,0,0,.25)"; cx.fillRect(x - 15, y - 1, 30, 3);
+    ball(x, y, 19); if (m.stage > 1) ball(x, y - 15, 15);
+    if (m.stage > 2) {
+      const f = m.fall; let hx = x, hy = y - 27;
+      if (f) { f.t = Math.min(1.2, f.t + 1 / 60); hx = Math.round(x + f.v * f.t); hy = Math.round(Math.min(y, y - 27 - 60 * f.t + 190 * f.t * f.t)); }
+      ball(hx, hy, 12); cx.fillStyle = "#07130e"; cx.fillRect(hx - 3, hy - 9, 2, 2); cx.fillRect(hx + 2, hy - 9, 2, 2); cx.fillStyle = "#f08a2e"; cx.fillRect(hx, hy - 6, 7, 2);
+      cx.fillStyle = "#07130e"; cx.fillRect(hx - 8, hy - 13, 16, 2); cx.fillRect(hx - 5, hy - 19, 10, 7); cx.fillStyle = t[2]; cx.fillRect(hx - 5, hy - 15, 10, 2);
+      cx.fillStyle = t[1]; cx.fillRect(x - 7, y - 29, 14, 3); cx.fillRect(x + 3, y - 27, 4, 8); cx.fillStyle = t[2]; cx.fillRect(x - 3, y - 29, 3, 3); cx.fillRect(x + 3, y - 22, 4, 2);
+      cx.fillStyle = "#5c4024"; cx.fillRect(x - 17, y - 24, 10, 2); cx.fillRect(x + 8, y - 24, 10, 2); cx.fillStyle = "#07130e"; cx.fillRect(x - 1, y - 23, 2, 2); cx.fillRect(x - 1, y - 19, 2, 2);
+    }
+    if (m.stage < 3 || !m.fall) { kid(x - 25, t[1], hop); kid(x + 25, t[2], 2 - hop); } else { kid(x - 25, t[1], 0); kid(x + 25, t[2], 0); }
+  }
+
+  // ---- THE METEOR GAME: rocks fall during live plays. Each one paints its shadow
+  // first, and hits anyone standing there, on either team.
+  const ROCK = { WARN: 1.35, R: 30 };
+  function meteorTick(dt) {
+    if (!G.meteorGame || G.state !== "live" || chaseOn() || Net.remoteView) return;
+    G.rockIn = (G.rockIn == null ? 1.2 : G.rockIn) - dt;
+    if (G.rockIn <= 0 && G.players.length) {
+      G.rockIn = rnd(2.2, 4.2);
+      const at = G.players[(Math.random() * G.players.length) | 0];
+      G.rocks.push({ x: clamp(at.x + (at.vx || 0) * 0.9 + rnd(-40, 40), xAtYd(-6), xAtYd(106)), y: clamp(at.y + rnd(-40, 40), TOP + 14, BOT - 10), t: ROCK.WARN });
+    }
+    for (const k of G.rocks) {
+      k.t -= dt; if (k.t > 0) continue;
+      G.shake = Math.max(G.shake || 0, 0.3); sfx.tackle(); noiseBurst({ from: 400, to: 60, dur: 0.35, vol: 0.09, q: 0.6 });
+      for (let i = 0; i < 18; i++) spawnPart("puff", k.x + rnd(-10, 10), k.y + rnd(-6, 6), 4, rnd(-130, 130), rnd(-70, 70), rnd(40, 150), 0.5);
+      G.craters.push({ x: k.x, y: k.y }); if (G.craters.length > 9) G.craters.shift();
+      for (const e of G.players) if (dist(e, k) < ROCK.R && e.proneT <= 0 && !(e.jumpT > 0) && !(e.soarT > 0)) { e.staggerT = Math.max(e.staggerT || 0, 0.75); e.vx = (e.x - k.x) * 3; e.vy = (e.y - k.y) * 3; }
+    }
+    G.rocks = G.rocks.filter((k) => k.t > 0);
+  }
+  function drawCraters(cam) {
+    for (const k of G.craters || []) {
+      const x = Math.round(k.x - cam), y = Math.round(k.y); if (x < -50 || x > W + 50) continue;
+      cx.fillStyle = "#6b5233"; cx.fillRect(x - 20, y - 6, 40, 12); cx.fillRect(x - 14, y - 9, 28, 18); cx.fillStyle = "#2e1f12"; cx.fillRect(x - 15, y - 4, 30, 8); cx.fillRect(x - 10, y - 6, 20, 12);
+      cx.fillStyle = ((performance.now() / 300 + k.x) | 0) % 3 ? "#c2410f" : "#ff8a3c"; cx.fillRect(x - 5, y - 2, 4, 3); cx.fillRect(x + 3, y + 1, 3, 2);
+    }
+  }
+  function drawRocks() {
+    if (!G.meteorGame) return;
+    for (const k of G.rocks || []) {
+      const p = 1 - k.t / ROCK.WARN, x = Math.round(k.x - G.camX), y = Math.round(k.y), w = Math.round(12 + p * 48);
+      cx.fillStyle = "rgba(20,6,2," + (0.2 + 0.4 * p) + ")"; cx.fillRect(x - w / 2, y - w / 8, w, w / 4); cx.fillRect(x - w / 3, y - w / 5, w / 1.5, w / 2.5);
+      if (((performance.now() / 110) | 0) % 2) { cx.strokeStyle = "#ff5533"; cx.lineWidth = 2; cx.strokeRect(x - 30, y - 12, 60, 24); }
+      const h = (1 - p) * 460, rx = x + (1 - p) * 190, ry = y - h - 8;
+      for (let i = 1; i < 7; i++) { const s = 20 - i * 2.4; cx.fillStyle = i < 3 ? "#ffd23f" : i < 5 ? "#ff8a3c" : "#c2410f"; cx.fillRect(Math.round(rx + i * 7 - s / 2), Math.round(ry - i * 16 - s / 2), s, s); }
+      cx.fillStyle = "#1d0f08"; cx.fillRect(rx - 13, ry - 11, 26, 22); cx.fillRect(rx - 9, ry - 14, 18, 28); cx.fillStyle = "#7a5638"; cx.fillRect(rx - 10, ry - 9, 20, 18); cx.fillStyle = "#4a3120"; cx.fillRect(rx - 5, ry - 4, 6, 5); cx.fillRect(rx + 3, ry + 3, 5, 4);
+    }
   }
   function drawTurfMarks(cam) {
     const marks = (G.scars || []).concat(G.tracks || []); if (!marks.length) return;
@@ -13538,7 +13791,7 @@
   // One list draws them and hit-tests them, so a finger can do what a key does.
   function uiHeaderBtns() {
     const S = G.state, back = { label: "BACK", key: "escape", x: 14, w: 96 }, out = [];
-    if (S === "standings" || S === "upgrade" || S === "squad" || S === "office" || S === "sznstats" || S === "allmodes" || S === "settings" || S === "qbs") out.push(back);
+    if (S === "standings" || S === "upgrade" || S === "squad" || S === "office" || S === "stadium" || S === "sznstats" || S === "allmodes" || S === "settings" || S === "qbs") out.push(back);
     if (S === "tutorial") {
       const last = (G.tut || 0) >= TUT_PAGES.length - 1;
       out.push({ label: G.tutFirst ? "SKIP" : "BACK", key: "escape", x: 14, w: 96 }, { label: last ? "DONE" : "NEXT", key: "enter", x: W - 134, w: 120, hot: true });
@@ -13618,7 +13871,7 @@
   // a big dinosaur standing on (x, footY); one cached sheet per team + species
   function uiSheet(species, ab, hd, look) {
     G.uiSheets = G.uiSheets || {};
-    const key = [species, ab, hd, look ? JSON.stringify(look) : ""].join(":"), t = TEAMS[ab];
+    const key = [species, ab, hd, look ? JSON.stringify(look) : ""].join(":"), t = ab === "STONE" ? ["", "#828c85", "#aab2ab"] : TEAMS[ab];
     return G.uiSheets[key] = G.uiSheets[key] || DinoSprites.buildSpeciesSprites(species, t[1], t[2], 2, look, hd);
   }
   function uiDino(species, ab, x, footY, size, o) {
@@ -13884,7 +14137,7 @@
     }
   }
   function settingsKey(k) {
-    const rows = SETTINGS_ROWS(), n = parseInt(k, 10);
+    const rows = SETTINGS_ROWS(), n = k === "0" ? 10 : parseInt(k, 10);
     if (n >= 1 && n <= rows.length) { G.setIdx = n - 1; rows[n - 1][2](); sfx.juke(); return; }
     const i = G.setIdx || 0;
     if (k === "arrowdown" || k === "s") G.setIdx = (i + 1) % rows.length;
@@ -13918,21 +14171,20 @@
         cx.textAlign = "center"; cx.fillStyle = UI.gold; fitText(head, rx - 64, y + 40, 112, 11, 7);
       }
     }
-    panel(492, 432, 444, 68);
-    uiDino("trex", "KC", 536, 494, 56);
-    cx.textAlign = "left"; cx.font = PF(9); cx.fillStyle = UI.sage; cx.fillText("ALL-TIME RECORD", 580, 472);
-    cx.textAlign = "right"; cx.font = PF(16); cx.fillStyle = UI.gold; cx.fillText(recStr(G.record), 920, 476);
+    cx.textAlign = "right"; cx.fillStyle = UI.gold; fitText("ALL-TIME RECORD " + recStr(G.record), 936, 98, 230, 8, 6);
   }
   const SEL = { x: 36, y: 262, cw: 112, ch: 62, w: 104, h: 52 };
+  const selRow = () => pool().length > 32 ? [50, 41] : [SEL.ch, SEL.h];   // a fifth row when you have found somebody
   function teamCellAt(mx, my) {
-    for (let i = 0; i < 32; i++) {
-      const x = SEL.x + (i % 8) * SEL.cw, y = SEL.y + ((i / 8) | 0) * SEL.ch;
-      if (mx >= x && mx < x + SEL.w && my >= y && my < y + SEL.h) return i;
+    const n = pool().length, [ch, h] = selRow();
+    for (let i = 0; i < n; i++) {
+      const x = SEL.x + (i % 8) * SEL.cw, y = SEL.y + ((i / 8) | 0) * ch;
+      if (mx >= x && mx < x + SEL.w && my >= y && my < y + h) return i;
     }
     return -1;
   }
   function drawSelect() {
-    const step = G.selStep, sel = step === 0 ? G.selA : G.selB, ab = ABBRS[sel], ros = roster(ab), t = TEAMS[ab];
+    const step = G.selStep, sel = step === 0 ? G.selA : G.selB, list = pool(), [rowH, cellH] = selRow(), ab = list[sel] || ABBRS[0], ros = roster(ab), t = TEAMS[ab];
     const cta = onlinePick() ? "LOCK IT IN" : step === 0 && G.selectFor === "exh" ? "PICK THE OPPONENT" : step === 1 ? "KICK OFF" : "START";
     uiPage(step === 0 || onlinePick() ? "PICK YOUR TEAM" : "PICK YOUR OPPONENT",
       onlinePick() && Net.teamSent ? "TEAM LOCKED — WAITING FOR THE OTHER PLAYER…"
@@ -13945,7 +14197,7 @@
       uiDino(starSpecies(a), a, left ? x + 104 : x + w - 104, 234, 160, { left: !left });
     };
     if (step === 1) {
-      const me = ABBRS[G.selA], rm = roster(me);
+      const me = list[G.selA] || ABBRS[0], rm = roster(me);
       half(me, rm, 0, W / 2, true); half(ab, ros, W / 2, W / 2, false);
       for (const [a, r, x] of [[me, rm, 310], [ab, ros, W - 310]]) {
         cx.textAlign = "center"; cx.fillStyle = onTeam(a);
@@ -13962,7 +14214,7 @@
       half(ab, ros, 0, W, true);
       cx.textAlign = "left"; cx.fillStyle = onTeam(ab);
       fitText(t[0].toUpperCase(), 210, 122, 370, 30, 16);
-      cx.font = PF(9); cx.fillText(divisionOf(ab), 210, 146);
+      cx.font = PF(9); cx.fillText(divisionOf(ab) || "NOBODY KNOWS WHERE THEY LIVE", 210, 146);
       cx.font = PF(26); cx.fillText(String(ros.ovr), 210, 194);
       cx.font = PF(8); cx.fillText("OVERALL", 274, 178);
       uiBar(276, 184, 200, 10, ovrBar(ros.ovr), UI.gold);
@@ -13981,15 +14233,15 @@
     }
     G.qbSheetBudget = QB_SHEETS_PER_FRAME;
     const other = step === 1 ? G.selA : -1;
-    for (let i = 0; i < 32; i++) {
-      const a = ABBRS[i], c = TEAMS[a], x = SEL.x + (i % 8) * SEL.cw, y = SEL.y + ((i / 8) | 0) * SEL.ch, on = i === sel;
-      chunk(x - (on ? 5 : 3), y - (on ? 5 : 3), SEL.w + (on ? 10 : 6), SEL.h + (on ? 10 : 6), on ? UI.gold : UI.ink);
-      chunk(x, y, SEL.w, SEL.h, c[1]);
-      cx.fillStyle = c[2]; cx.fillRect(x + 4, y + SEL.h - 6, SEL.w - 8, 6);
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i], c = TEAMS[a], x = SEL.x + (i % 8) * SEL.cw, y = SEL.y + ((i / 8) | 0) * rowH, on = i === sel;
+      chunk(x - (on ? 5 : 3), y - (on ? 5 : 3), SEL.w + (on ? 10 : 6), cellH + (on ? 10 : 6), on ? UI.gold : UI.ink);
+      chunk(x, y, SEL.w, cellH, c[1]);
+      cx.fillStyle = c[2]; cx.fillRect(x + 4, y + cellH - 6, SEL.w - 8, 6);
       const sh = qbSheet(a);
-      if (sh && sh.troodon) cx.drawImage(sh.troodon.R[on ? Math.floor(performance.now() / 160) % sh.troodon.R.length : 0], x + 1, y + SEL.h - 56);
-      cx.textAlign = "center"; cx.fillStyle = onTeam(a); cx.font = PF(13); cx.fillText(a, x + 74, y + (i === other ? 24 : 30));
-      if (i === other) { cx.font = PF(7); cx.fillText("YOU", x + 74, y + 38); }
+      if (sh && sh.troodon) cx.drawImage(sh.troodon.R[on ? Math.floor(performance.now() / 160) % sh.troodon.R.length : 0], x + 1, y + cellH - 56);
+      cx.textAlign = "center"; cx.fillStyle = onTeam(a); cx.font = PF(13); cx.fillText(a, x + 74, y + (i === other ? 20 : cellH / 2 + 4));
+      if (i === other) { cx.font = PF(7); cx.fillText("YOU", x + 74, y + 32); }
     }
   }
 
@@ -14067,6 +14319,7 @@
     cocoa: ["#7d5238", "#4c2f1f", "#c79f80", "#ffd23f"], bone: ["#d8cdb4", "#978a6c", "#f6f0e0", "#8a2f1d"],
     ink: ["#4a4f63", "#292c3b", "#959cb3", "#b48cff"], lime: ["#8fc53a", "#567f1a", "#dcf0a0", "#7a2f9c"],
     frost: ["#a9dcf2", "#6aa5c4", "#eafaff", "#ffffff"], tiger: ["#f08a2e", "#b0561a", "#ffe6c4", "#1a1a20"],
+    stone: ["#9aa39d", "#6b746e", "#c6ccc6", "#7d8680"],
     fawn: ["#b8783f", "#7d4b22", "#f6e3c2", "#ffffff"], storm: ["#6470cc", "#3d4690", "#cdd2f7", "#fff04d"],
   };
   // one signature a stranger could match to the nickname in QB_ID, then a detail.
@@ -14109,9 +14362,14 @@
   function lookFor(e) {
     const ab = teamAbbrOf(sideOf(e));
     if (e.careerAcc) return Object.assign({}, blingLook(e.careerAcc), { skin: null });
+    if (e.look) return lookOf(e.look, true);   // a rare hatchling, or his father's son
     if (e.apex) return legendLook(ab);
     return e.role === "QB" ? qbLook(e.homeAb || ab) : null;
   }
+  Object.assign(QB_LOOK, { LEG: "gold crown chain", FOS: "bone spikes", CHK: "gold mohawk", YET: "frost beard beanie" });
+  Object.assign(LEGEND_LOOK, { LEG: "gold crown chain", FOS: "bone spikes", CHK: "gold mohawk", YET: "frost beard beanie" });
+  Object.assign(QB_ID, { LEG: ["ONE OF EVERY GREAT", "crown"], FOS: ["65 MILLION YEARS YOUNG", "crown"], CHK: ["HARD-BOILED", "crown"], YET: ["NEVER PHOTOGRAPHED", "crown"] });
+  Object.assign(RAMPAGERS, { LEG: ["Myles Garrett", "sack"], FOS: ["Rib Cage", "truck"], CHK: ["Yolk Hogan", "burner"], YET: ["Frosty Fangs", "truck"] });
   const artSheet = (sheet, species, look) => look && sheet.dressed ? sheet.dressed(species, look) : sheet[species];
   // WHAT WAS BROKEN: this built a FULL team sheet (every species, every action
   // pack, the rampager) for each of the 32 teams, all inside the gallery's
@@ -14206,7 +14464,7 @@
     ["DEFENSE — CONTROLS", [
       "Click a dino before the snap to control HIM (or TAB mid-play).",
       "WASD chase · CLICK or E = dive tackle · SPACE = JUMP",
-      "JUMP + F ....... PEANUT PUNCH: swat at the ball while airborne",
+      "F .............. PEANUT PUNCH: hit the BALL, not the man",
       "SPACE (ball up)  TIME the leap — pick the pass off at its peak",
       "SHIFT/hold-click SOAR (safety only): straight-line flight. The",
       "                 wings run on a 1s charge: short hops instantly,",
@@ -14463,23 +14721,30 @@
     }
     depth(G.szn);
     const deals = contractsUp();
-    G.off = { step: deals.length ? -1 : 0, deals, picks: [genRookie(0), genRookie(1), genRookie(2)], fas, chosen: {} };
+    const bye = retiring();
+    G.off = { step: bye.length ? -2 : deals.length ? -1 : 0, bye, deals, hatch: eggDraft(), fas, chosen: {} };
     G.state = "offseason";
   }
   function dict_star(p2, t) { const c = JSON.parse(JSON.stringify(p2)); c.fromTeam = t; return c; }
   function offseasonKey(k) {
-    if (G.off.step === -1) { depthKey(k); return; }
+    if (G.off.step === 0) { const h = G.off.hatch, mv = { arrowleft: -1, a: -1, arrowright: 1, d: 1 }[k]; if (mv) { h.sel = (h.sel + mv + 5) % 5; return; } }
+    if (G.off.step !== 1 && k !== "escape") { depthKey(k); return; }
+    if (G.off.step < 0) return;
     const n = parseInt(k, 10);
     if (n >= 1 && n <= 3) offseasonPick(n - 1);
     if (k === "escape") finishOffseason();
   }
   function offseasonClick() {
-    if (G.off.step === -1) { depthTap(); return; }
+    if (G.off.step !== 1) {
+      const e = Math.floor((mouse.x - 40) / 178);
+      if (!depthTap() && G.off.step === 0 && e >= 0 && e < 5 && mouse.y > 90 && mouse.y < 394) G.off.hatch.sel = e;
+      return;
+    }
     const i = Math.floor((mouse.x - 90) / 270);
     if (i >= 0 && i <= 2 && mouse.y > 150 && mouse.y < 420) offseasonPick(i);
   }
   function offseasonPick(i) {
-    if (G.off.step === 0) { G.off.chosen.draft = G.off.picks[i]; G.off.step = 1; sfx.td(); }
+    if (G.off.step === 0) eggTake(i);
     else { G.off.chosen.fa = G.off.fas[i]; finishOffseason(); }
   }
   function finishOffseason() {
@@ -14493,23 +14758,38 @@
     f.gone = (f.gone || []).concat(left.filter((n) => !f.adds.some((a) => a.name === n)));
     f.adds = f.adds.filter((a) => !left.includes(a.name));
     if (z.champion === z.team) f.titles = (f.titles || 0) + 1;
-    if (G.off && G.off.chosen.draft) f.adds.push(dictTeamAdd(G.off.chosen.draft));
-    if (G.off && G.off.chosen.fa) f.adds.push(dictTeamAdd(G.off.chosen.fa));
+    for (const p of (G.off && G.off.chosen.eggs) || []) f.adds.push(Object.assign(dictTeamAdd(p), { yr0: f.year }));
+    f.kids = (f.kids || []).filter((k) => !((G.off && G.off.hatch && G.off.hatch.eggs) || []).some((e) => e.p.kidOf === k.name));
+    // stars who have had enough: a statue outside, and an egg at home
+    f.statues = f.statues || []; f.exiles = (f.exiles || []).filter((e) => f.year - e.yr < 3);
+    for (const p of (G.off && G.off.bye) || []) {
+      f.gone.push(p.name); f.adds = f.adds.filter((a) => a.name !== p.name);
+      if (ovrOf(p) < 80) continue;
+      const pos = slotOf(p) === "DB" ? "CB" : slotOf(p), look = lookText(p, z.team);
+      f.statues.push({ name: p.name, pos, look, yr: f.year }); f.kids.push({ name: p.name, pos, look, due: f.year + 1 });
+    }
+    // two games a year against the division: that is where the angry ones sign
+    const foes = DIVISIONS[divisionOf(z.team)].filter((t) => t !== z.team);
+    for (const d of ((G.off && G.off.deals) || []).filter((x) => !x.keep)) f.exiles.push({ p: dictTeamAdd(d.p), team: d.p.fromTeam && d.p.fromTeam !== z.team ? d.p.fromTeam : foes[seedHash(d.p.name + f.year) % 3], yr: f.year });
+    if (G.off && G.off.chosen.fa) f.adds.push(Object.assign(dictTeamAdd(G.off.chosen.fa), { yr0: f.year }));
     f.team = G.szn.team;
     saveFranchise(f);
     const team = G.szn.team;
     clearSeason();
-    newSeason(team, { bones: z.bones, fans: Math.round((z.fans + 50) / 2), fac: z.fac, staff: z.staff, devF: z.devF || {}, trainPts: z.trainPts || 0, year: f.year, titles: f.titles || 0 });
+    newSeason(team, { bones: z.bones, fans: Math.round((z.fans + 50) / 2), fac: z.fac, staff: z.staff, devF: z.devF || {}, trainPts: z.trainPts || 0, prices: z.prices, relics: z.relics, grudge: z.grudge, year: f.year, titles: f.titles || 0 });
     banner("YEAR " + f.year + " BEGINS!", "Your legends return — a little older, a little wiser.", 2.4);
     G.state = "hub";
   }
   function dictTeamAdd(p2) { return JSON.parse(JSON.stringify(p2)); }
   function drawOffseason() {
     const o = G.off;
+    if (o.step === -2) { drawFarewell(); return; }
     if (o.step === -1) { drawContracts(); return; }
-    uiPage(o.step === 0 ? "THE DINO DRAFT" : "FREE AGENCY", "1-3 / TAP TO CHOOSE");
-    cx.textAlign = "center"; cx.font = PF(12); uiShout(o.step === 0 ? "PICK ONE ROOKIE" : "SIGN ONE STAR", W / 2, 116, UI.chalk, 2);
-    const list = o.step === 0 ? o.picks : o.fas;
+    if (o.step === 0) { drawHatchery(); return; }
+    if (o.step === 2) { drawHatching(); return; }
+    uiPage("FREE AGENCY", "1-3 / TAP TO CHOOSE");
+    cx.textAlign = "center"; cx.font = PF(12); uiShout("SIGN ONE STAR", W / 2, 116, UI.chalk, 2);
+    const list = o.fas;
     for (let i = 0; i < list.length; i++) {
       const p2 = list[i], x0 = 90 + i * 270;
       const my = G.szn.team;
@@ -14576,15 +14856,16 @@
       : "PLAY " + ((z.playoffs && z.playoffs.roundNames[z.playoffs.round]) || "PLAYOFFS");
     const pts = z.trainPts || 0;
     const defs = [
-      { id: "play", label: play, key: "enter", w: 224, hot: true },
-      { id: "squad", label: "SQUAD", key: "r", w: 98 },
-      { id: "office", label: "OFFICE", key: "f", w: 106 },
-      { id: "train", label: "TRAIN · " + pts, key: "u", w: 124, glow: pts > 0 },
-      { id: "standings", label: "STANDINGS", key: "s", w: 126 },
-      { id: "stats", label: "STATS", key: "t", w: 90 },
-      { id: "menu", label: "MENU", key: "escape", w: 84 },
+      { id: "play", label: play, key: "enter", w: 196, hot: true },
+      { id: "squad", label: "SQUAD", key: "r", w: 86 },
+      { id: "office", label: "OFFICE", key: "f", w: 92 },
+      { id: "stadium", label: "STADIUM", key: "g", w: 104 },
+      { id: "train", label: "TRAIN · " + pts, key: "u", w: 112, glow: pts > 0 },
+      { id: "standings", label: "STANDINGS", key: "s", w: 116 },
+      { id: "stats", label: "STATS", key: "t", w: 76 },
+      { id: "menu", label: "MENU", key: "escape", w: 70 },
     ];
-    const gap = 10, total = defs.reduce((a, d) => a + d.w, 0) + gap * (defs.length - 1);
+    const gap = 8, total = defs.reduce((a, d) => a + d.w, 0) + gap * (defs.length - 1);
     let x = Math.round((W - total) / 2);
     for (const d of defs) { d.x = x; d.y = H - 58; d.h = 40; x += d.w + gap; }
     return defs;
@@ -14624,7 +14905,8 @@
     let oppAb = null, home = true, heading;
     if (z.phase === "regular") { const s = z.schedule[z.week - 1]; oppAb = s.opp; home = s.home; heading = "WEEK " + z.week + " OF 17"; }
     else { oppAb = z.playoffs.curOpp || null; home = z.playoffs.seed <= 2; heading = z.playoffs.roundNames[z.playoffs.round] || "PLAYOFFS"; }
-    panel(40, 112, 440, 168, "NEXT UP  ·  " + heading);
+    const rv = oppAb ? rivalOf(z, oppAb) : null, tt = titanDue(z);
+    panel(40, 112, 440, 168, "NEXT UP  ·  " + heading + (rv ? rv.hot ? "  ·  RIVALRY GAME" : "  ·  REVENGE GAME" : ""));
     if (oppAb) {
       cx.fillStyle = TEAMS[oppAb][1]; cx.fillRect(48, 142, 102, 128); cx.fillStyle = TEAMS[oppAb][2]; cx.fillRect(48, 264, 102, 6);
       uiDino(starSpecies(oppAb), oppAb, 99, 256, 96, { left: true });
@@ -14642,7 +14924,8 @@
       cx.fillStyle = TEAMS[oppAb][1]; cx.fillRect(bx + sw, by, bw - sw, 10);
       cx.fillStyle = "#f4f6f1"; cx.fillRect(bx + sw - 1, by - 2, 2, 14);
       cx.fillStyle = "#9db0a4"; cx.font = PF(7);
-      cx.fillText(mo >= oo + 4 ? "YOU ARE THE FAVOURITE" : oo >= mo + 4 ? "THEY ARE THE FAVOURITE" : "EVEN MATCH", 160, 254);
+      if (rv) { cx.fillStyle = "#ff9d4d"; fitText(rv.why, 160, 248, 306, 7, 6); cx.fillStyle = "#f4f6f1"; fitText(lastName(rv.who).toUpperCase() + ": \"" + rv.quote + "\"", 160, 266, 306, 7, 5); }
+      else cx.fillText(mo >= oo + 4 ? "YOU ARE THE FAVOURITE" : oo >= mo + 4 ? "THEY ARE THE FAVOURITE" : "EVEN MATCH", 160, 254);
     } else {
       cx.textAlign = "left"; cx.font = PF(10); cx.fillStyle = "#f4f6f1";
       cx.fillText("OPPONENT SET AT KICKOFF", 56, 190);
@@ -14692,9 +14975,13 @@
         cx.fillStyle = "#9db0a4"; cx.fillText(res.my + "-" + res.them, x + cw / 2, y0 + 68);
       } else if (cur) { cx.fillStyle = "#ffd23f"; cx.fillText("NEXT", x + cw / 2, y0 + 60); }
     }
+    if (tt && z.phase === "regular") {
+      cx.textAlign = "center"; cx.fillStyle = "#ff7a4d";
+      fitText("TITAN WARNING  ·  " + TITANS[tt].name + ", " + TITANS[tt].kind + ", " + (z.titan[tt] === "lost" ? "IS COMING BACK AT HALFTIME" : "ARRIVES AT HALFTIME"), W / 2, y0 + 92, 860, 8, 6);
+    }
     if (z.phase === "playoffs") {
       cx.textAlign = "center"; cx.font = PF(7); cx.fillStyle = "#ffd23f";
-      cx.fillText("PLAYOFFS  ·  " + (z.playoffs.roundNames[z.playoffs.round] || "PLAYOFFS") + "  ·  SEED #" + z.playoffs.seed, W / 2, y0 + 92);
+      cx.fillText("PLAYOFFS  ·  " + (z.playoffs.roundNames[z.playoffs.round] || "PLAYOFFS") + "  ·  SEED #" + z.playoffs.seed + (tt ? "  ·  THE KING COMES AT HALFTIME" : ""), W / 2, y0 + 92);
     }
 
     drawHubStrip(z, 430);
@@ -14821,6 +15108,8 @@
     z.fac = z.fac || { gym: 1, spa: 1, stadium: 1 };
     z.mood = z.mood || {}; z.signed = z.signed || []; z.condition = z.condition || {};
     z.staff = z.staff || genStaff(); z.seen = z.seen || [];
+    z.prices = z.prices || { ticket: 3, food: 3, park: 3, foam: 3 };
+    z.grudge = z.grudge || {}; z.relics = z.relics || []; z.titan = z.titan || {};
     if (!z.owner) {
       const rank = ABBRS.filter((t) => teamOvr(t) > teamOvr(z.team)).length;
       z.owner = rank < 8 ? "division" : rank < 20 ? "playoffs" : "seven";
@@ -14855,6 +15144,7 @@
     const at = []; (list || []).forEach((p, i) => { if (slotOf(p) === slot) at.push(i); });
     if (!at.length) return;
     let w = at[0]; for (const i of at) if (ovrOf(list[i]) < ovrOf(list[w])) w = i;
+    if (a.egg && ovrOf(a) <= ovrOf(list[w])) return;   // a bust watches from the bench
     list[w] = Object.assign({}, a, { pos: list[w].pos, role: list[w].role, ovr: ovrOf(a), added: true });
     if (["RB", "WR", "LB"].includes(slot)) {
       const g2 = at.map((i) => list[i]).sort((x, y) => ovrOf(y) - ovrOf(x));
@@ -14876,12 +15166,19 @@
     const adds = ((own && f.adds) || []).concat(z.signed || []);
     const gone = new Set(mine ? ((own && f.gone) || []) : adds.filter((a) => a.fromTeam === abbr).map((a) => a.name));
     if (gone.size) for (const list of [r2.offense, r2.defense || []]) list.forEach((p, i) => { if (gone.has(p.name)) list[i] = understudy(p); });
-    if (mine) adds.forEach((a) => applyAdd(r2, a));
+    if (mine) adds.forEach((a) => applyAdd(r2, growOld(Object.assign({}, a), f)));
+    // the men you let go line up for somebody else now, and they remember
+    else if (own) for (const e of f.exiles || []) if (e.team === abbr) {
+      const a = Object.assign({}, e.p, { ovr: Math.min(99, ovrOf(e.p) + 3), revenge: true });
+      for (const k of ["spd", "hands", "agi", "acc", "arm", "tkl", "str"]) if (a[k] != null) a[k] = Math.min(99, a[k] + 3);
+      const at = [r2.offense, r2.defense || []].map((l) => [l, l.findIndex((p) => p.name === a.name)]).find((x) => x[1] >= 0);
+      if (at) at[0][at[1]] = Object.assign({}, at[0][at[1]], { revenge: true }); else applyAdd(r2, a);
+    }
   }
   const teamMoved = (abbr, f) => {
     const z = G.szn, own = f && f.team === z.team;
     if (z.team === abbr) return true;
-    return (z.signed || []).some((a) => a.fromTeam === abbr) || (own && (f.adds || []).some((a) => a.fromTeam === abbr));
+    return (z.signed || []).some((a) => a.fromTeam === abbr) || (own && ((f.adds || []).some((a) => a.fromTeam === abbr) || (f.exiles || []).some((e) => e.team === abbr)));
   };
   function starters() {
     const r2 = roster(G.szn.team), out = [];
@@ -14899,7 +15196,7 @@
     { id: "practice", t: "Your coaches want a second practice this week.", a: ["RUN IT TWICE", { train: 2, legs: -5 }], b: ["GIVE THEM A LIGHT DAY", { legs: 6 }] },
     { id: "roast", t: "The team is hungry. Buy everyone a mammoth roast?", a: ["ROAST FOR ALL", { bones: -3, team: 8 }], b: ["PACK YOUR OWN LUNCH", { team: -3 }] },
     { id: "autographs", t: "A line of fans is wrapped around the stadium.", a: ["EVERYONE SIGNS", { fans: 6, legs: -4 }], b: ["STRAIGHT TO MEETINGS", { fans: -3, train: 1 }] },
-    { id: "tickets", t: "Time to set ticket prices.", a: ["RAISE THEM", { bones: 5, fans: -6 }], b: ["HALF-PRICE NIGHT", { bones: -2, fans: 8 }] },
+    { id: "tickets", t: "A rich fan wants to name the stadium after his toenail.", a: ["TAKE THE MONEY", { bones: 5, fans: -6 }], b: ["HAVE SOME PRIDE", { fans: 4 }] },
     { id: "reporter", t: "A reporter says your team just gets lucky.", a: ["ROAR BACK", { team: 5, fans: -4 }], b: ["STAY HUMBLE", { fans: 4, team: -2 }] },
     { id: "film", who: 1, t: "{P} asks you to stay late and watch film.", a: ["GRAB THE POPCORN", { mood: 15, energy: -6 }], b: ["SEND AN ASSISTANT", { mood: -5 }] },
     { id: "balls", t: "The mascot ate every practice ball.", a: ["BUY NEW ONES", { bones: -2 }], b: ["PRACTICE WITH ROCKS", { legs: -5, train: 1 }] },
@@ -14926,17 +15223,20 @@
   function depthAfterGame(won, tied, home) {
     const z = depth(G.szn), lines = Object.values(G.gameStats || {}).filter((s) => s.side === "A");
     const sum = {}; for (const k of ["passTd", "passYds", "passInt", "rushYds", "rushTd", "defInt", "ff", "sacks"]) sum[k] = lines.reduce((n, s) => n + (s[k] || 0), 0);
-    const pay = [];
+    const pay = [], gt = gate(z);
     const add = (t, n) => { pay.push([t, n]); z.bones += n; };
     add(won ? "WIN" : tied ? "TIE" : "GAME PLAYED", won ? 4 : tied ? 3 : 2);
     if (home && z.fac.stadium > 1) add("HOME CROWD", z.fac.stadium - 1);
-    if (z.fans >= 70) add("PACKED STANDS", 1);
+    if (home && gt.bones) add("GATE: " + Math.round(gt.fill * 100) + "% FULL", gt.bones);
+    if (won && z.relics.includes("king")) add("KING'S CROWN", 2);
+    const rival = G.opp !== z.team && TEAMS[G.opp] ? rivalOf(z, G.opp) : null;
+    if (won && rival) add("BEAT A RIVAL", 3);
     const goal = weekGoal(z), met = goal.ok(sum);
     if (met) add("GOAL MET", GOAL_PAY);
     const gym = (won ? [0, 1, 1, 2, 2] : [0, 0, 1, 1, 2])[z.fac.gym - 1] || 0;
     z.trainPts = (z.trainPts || 0) + gym;
     const f0 = z.fans, margin = G.score.A - G.score.B;
-    z.fans = clamp(z.fans + (won ? (margin >= 14 ? 7 : 5) : tied ? 0 : margin <= -14 ? -6 : -4), 0, 100);
+    z.fans = clamp(z.fans + (won ? (margin >= 14 ? 7 : 5) + (rival ? 3 : 0) : tied ? 0 : (margin <= -14 ? -6 : -4) - (rival ? 2 : 0)) + (home ? gt.fans : 0), 0, 100);
     // moods: the result, his own day, and a slow drift back to normal
     const by = {}; lines.forEach((s) => { by[s.name] = s; });
     const moved = [];
@@ -14957,6 +15257,20 @@
     z.report = { won, tied, my: G.score.A, them: G.score.B, opp: G.opp, pay, goal: goal.t, met, f0, f1: z.fans, moved: moved.slice(0, 4),
       ev: ev.id, who: ev.who && men.length ? men[(Math.random() * men.length) | 0].name : null, done: false };
     z.market = null;
+    z.daily = makeDaily(z, won, tied, home, home ? gt : null, rival);
+    if (G.titanNews && z.daily.head.startsWith(TITANS[G.titanNews.id].name)) z.daily.titan = G.titanNews.id;
+    if (TEAMS[G.opp]) grudgeAfter(z, G.opp, won, tied);
+  }
+  // the paper goes to print once next week is known
+  function dailyNext() {
+    const z = G.szn, n = z.daily; if (!n || n.read) return;
+    if (z.phase === "done") {
+      if (z.champion === z.team) { n.side.unshift({ head: n.head, body: n.body }); n.side.length = 2; if (openSecret("LEG")) n.ad = "THE ALL-LEGENDS TEAM would like a word. Find them in EXHIBITION."; n.head = "DINO BOWL CHAMPIONS!"; n.body = "The " + TEAMS[z.team][0] + " rule the Cretaceous. The parade route is mostly swamp. Bring boots."; delete n.titan; }
+      n.next = "Eggs are warming in the hatchery. Draft night is close."; return;
+    }
+    const s = z.phase === "regular" ? z.schedule[z.week - 1] : null, rv = s && rivalOf(z, s.opp), t = titanDue(z);
+    n.next = t && z.titan[t] == null && (z.phase === "playoffs" || z.week === TITANS[t].from) ? "BIG FOOTPRINTS near the stadium. Something may come at halftime." : !s ? "The playoffs. Win, or become a fossil."
+      : TEAMS[s.opp][0] + (s.home ? " come to town." : " away.") + (rv ? " " + lastName(rv.who) + ": \"" + rv.quote.toLowerCase() + "\"" : "");
   }
   function depthSeasonDone() {
     const z = depth(G.szn);
@@ -14965,7 +15279,7 @@
     z.bones += z.ownerPaid; if (z.champion === z.team) z.bones += 15;
     if (z.report) z.report.done = true;
   }
-  const goHub = () => { G.state = G.szn && G.szn.report && !G.szn.report.done && G.szn.phase !== "done" ? "week" : "hub"; };
+  const goHub = () => { G.state = G.szn && G.szn.daily && !G.szn.daily.read ? "daily" : G.szn && G.szn.report && !G.szn.report.done && G.szn.phase !== "done" ? "week" : "hub"; };
 
   // ---- one list of buttons per screen: it draws them, taps them, and keys 1-9
   function depthBtns() {
@@ -14990,6 +15304,20 @@
         act: () => { z.bones -= m.coach.price; z.staff[m.coach.slot] = m.coach.c; m.coach.sold = true; saveSeason(); sfx.firstdown(); } });
       return out;
     }
+    if (S === "stadium") {
+      const out = [], bump = (it, d) => () => { z.prices[it.id] += d; saveSeason(); sfx.juke(); };
+      PRICES.forEach((it, i) => { for (const d of [-1, 1]) out.push({ x: d < 0 ? 786 : 850, y: 119 + i * 54, w: 54, h: 32, label: d < 0 ? "-" : "+", size: 14, off: z.prices[it.id] + d < 1 || z.prices[it.id] + d > 5, act: bump(it, d) }); });
+      return out;
+    }
+    if (S === "offseason" && G.off && G.off.step !== -1) {
+      const o = G.off, h = o.hatch, e = h.eggs[h.sel] || {}, mid = { x: W / 2 - 150, y: 450, w: 300, h: 40, hot: true, key: "enter" };
+      if (o.step === -2) return [Object.assign(mid, { label: "SAY GOODBYE", act: () => { o.step = o.deals.length ? -1 : 0; } })];
+      if (o.step === 0) return [
+        { x: 180, y: 420, w: 290, h: 42, label: h.looks ? "1. SEND A SCOUT" : "NO SCOUTS LEFT", size: 11, off: !h.looks || e.seen > 1 || e.taken, act: eggScout },
+        { x: 490, y: 420, w: 290, h: 42, label: "2. TAKE THIS EGG", size: 11, hot: true, off: e.taken, act: () => eggTake() }];
+      if (o.step === 2) return [Object.assign(mid, { label: "WELCOME TO THE HERD", off: h.t < 2.9, act: () => { o.step = 1; } })];
+      return [];
+    }
     if (S === "offseason" && G.off && G.off.step === -1) {
       return G.off.deals.map((d, i) => ({ x: 110 + i * 270, y: 370, w: 210, h: 36, size: 9, label: d.keep ? "STAYING" : "KEEP · " + d.price + " BONES", hot: d.keep, off: !d.keep && z.bones < d.price,
         act: () => { d.keep = !d.keep; z.bones += d.keep ? -d.price : d.price; sfx.juke(); } }))
@@ -15012,7 +15340,7 @@
       const mv = { arrowup: -1, w: -1, arrowdown: 1, s: 1, arrowleft: -9, a: -9, arrowright: 9, d: 9 }[k], len = (G.sqRows || []).length;
       if (mv && len) { G.sqSel = clamp((G.sqSel || 0) + mv, 0, len - 1); return; }
     }
-    if ((G.state === "squad" || G.state === "office") && (k === "escape" || k === "enter")) G.state = "hub";
+    if ((G.state === "squad" || G.state === "office" || G.state === "stadium") && (k === "escape" || k === "enter")) G.state = "hub";
   }
   function drawDepthBtns() {
     for (const b of depthBtns()) { cx.save(); if (b.off) cx.globalAlpha = 0.45; uiButton(b.x, b.y, b.w, b.h, b); cx.restore(); }
@@ -15105,7 +15433,7 @@
   function openOffice() { const z = depth(G.szn); if (!z.market) { z.market = genMarket(z); saveSeason(); } G.state = "office"; }
   function signMan(o) {
     const z = G.szn;
-    z.bones -= o.price; o.sold = true; z.signed.push(o.p);
+    z.bones -= o.price; o.sold = true; o.p.yr0 = ((fran() || {}).year) || 1; z.signed.push(o.p);
     z.mood[o.p.name] = 70; z.condition[o.p.name] = 100;
     // his arrival changes who the next man would replace
     const mine = starters();
@@ -15163,12 +15491,12 @@
   function contractsUp() {
     const f = loadFranchise(), yr = f && f.team === G.szn.team ? f.year || 1 : 1;
     const men = starters().sort((a, b) => ovrOf(b) - ovrOf(a));
-    const due = men.filter((p) => seedHash(p.name + "deal") % 3 === yr % 3).slice(0, 3);
+    const out = new Set(retiring().map((p) => p.name)), due = men.filter((p) => !out.has(p.name) && seedHash(p.name + "deal") % 3 === yr % 3).slice(0, 3);
     return due.map((p) => ({ p, price: Math.round(priceOf(p) * 0.5) + 1, keep: false }));
   }
   function drawContracts() {
     const o = G.off, z = depth(G.szn);
-    uiPage("CONTRACTS", "KEEP THE ONES YOU CAN'T REPLACE. THE REST LEAVE.", z.team);
+    uiPage("CONTRACTS", "KEEP THE ONES YOU CAN'T REPLACE. THE REST SIGN WITH A RIVAL, AND REMEMBER IT.", z.team);
     drawPurse(z);
     cx.textAlign = "center"; cx.font = PF(12); uiShout("THESE DEALS ARE UP", W / 2, 116, UI.chalk, 2);
     o.deals.forEach((d, i) => {
@@ -15182,6 +15510,366 @@
     });
     drawDepthBtns();
   }
+
+  // ============================================== FRANCHISE LIFE (2026-12-25)
+  // Owner's list: run the stadium, titans that guard relics, eggs instead of
+  // rookies, rivals who remember, stars who grow old, and a paper that prints
+  // what really happened. All of it lives on G.szn and the franchise record.
+  const fran = () => { const f = loadFranchise(); return f && G.szn && f.team === G.szn.team ? f : null; };
+  const inSeason = () => !!G.szn && (G.mode === "season" || G.mode === "career");
+  const hasRelic = (id) => inSeason() && (G.szn.relics || []).includes(id);
+
+  // ---------------------------------------------------------------- the stadium
+  // Four prices, 1 to 5. What the fans call fair rises with how happy they are,
+  // so gouging pays once and an empty bowl pays nothing.
+  const PRICES = [
+    { id: "ticket", name: "TICKETS", w: 0.5, off: 0 },
+    { id: "food", name: "MAMMOTH DRUMSTICKS", w: 0.3, off: 0.6 },
+    { id: "park", name: "PARKING", w: 0.2, off: -0.6 },
+    { id: "foam", name: "FOAM CLAWS", w: 0.2, off: 0.3 },
+  ];
+  const overBy = (z, it) => z.prices[it.id] - (2 + z.fans / 34 + it.off);
+  const priceWord = (o) => o < -0.8 ? ["A STEAL", "#8fe05a"] : o < 0.3 ? ["FAIR", "#ffd23f"] : o < 1.2 ? ["PRICEY", "#ff9d4d"] : ["RIP-OFF", "#ff7a6b"];
+  function gate(z) {
+    let mad = 0, kind = 0, take = 0;
+    for (const it of PRICES) { const o = overBy(z, it); if (o > 0) mad += it.w * o; else kind -= it.w * o; take += it.w * z.prices[it.id]; }
+    const f = fran(), fill = clamp(0.38 + z.fans * 0.0058 - mad * 0.3 + kind * 0.06 + ((f && f.statues) || []).length * 0.02, 0.08, 1);
+    return { fill, bones: Math.round(fill * take * 0.62), fans: Math.round(clamp(kind * 4 - 2 - mad * 7, -9, 4)) };
+  }
+  const LOUD = 0.9;   // a house this full shakes the other quarterback
+
+  // ---------------------------------------------------------------- titans
+  // Each part of the year belongs to one. He turns up at halftime, comes back a
+  // week later if he beats you, and leaves a relic the first time he loses.
+  const TITANS = {
+    ember: { name: "OLD SMOKEY", kind: "THE VOLCANO TITAN", from: 4, to: 8, hp: 14, tint: "#d8431f", mix: 0.42, sky: "#2a0d08", eye: "255,170,30", relic: "EMBER TOOTH", perk: "RAMPAGE STARTS 30% FULL", tip: "HIS CLAWS LEAVE FIRE ON THE WALL" },
+    storm: { name: "THUNDERJAW", kind: "THE STORM TITAN", from: 9, to: 13, hp: 16, tint: "#4a55c8", mix: 0.5, sky: "#0b0d2c", eye: "120,200,255", relic: "STORM SCALE", perk: "+8 ENERGY FOR EVERYONE EACH WEEK", tip: "HE ALWAYS STRIKES TWICE" },
+    frost: { name: "THE BIG CHILL", kind: "THE ICE TITAN", from: 14, to: 17, hp: 16, tint: "#9fdcf5", mix: 0.62, sky: "#0c2233", eye: "190,250,255", relic: "FROST CLAW", perk: "BAD WEATHER CAN'T SLOW YOUR TEAM", tip: "THE WALL IS SOLID ICE" },
+    king: { name: "THE KING", kind: "LAST OF THE TITANS", from: 18, to: 99, hp: 18, tint: null, mix: 0, sky: "#070d1c", eye: "255,40,20", relic: "KING'S CROWN", perk: "+2 BONES FOR EVERY WIN", tip: "AIM FOR THE EYES AND THE MOUTH" },
+  };
+  function titanDue(z) {
+    z = z || (inSeason() ? G.szn : null);
+    if (!z || z.phase === "done") return null;
+    const wk = z.phase === "playoffs" ? 18 : z.week;
+    return Object.keys(TITANS).find((k) => wk >= TITANS[k].from && wk <= TITANS[k].to && (z.titan || {})[k] !== "won") || null;
+  }
+  function titanResult(h) {
+    const T = TITANS[h.titan]; if (!T) return;
+    G.titanNews = { id: h.titan, won: h.won };
+    if (!h.season || !inSeason()) return;
+    const z = depth(G.szn); z.titan[h.titan] = h.won ? "won" : "lost";
+    if (h.won) { if (z.relics.includes(h.titan)) { z.bones += 6; h.loot = "+6 BONES"; } else { z.relics.push(h.titan); h.loot = T.relic + ": " + T.perk; } }
+    saveSeason();
+  }
+
+  // ---------------------------------------------------------------- rivals
+  const TALK = ["WE ATE YOUR TEAM LAST TIME.", "I STILL HAVE YOUR HELMET.", "BRING TISSUES. BIG ONES.", "WE ALREADY PRINTED THE SHIRTS.", "MY EGG COULD BEAT YOU.", "NICE STADIUM. SHAME ABOUT THE TEAM.", "I NAP LONGER THAN YOUR DRIVES."];
+  const rivalHeat = (z, ab) => ((z.grudge || {})[ab] || { n: 0 }).n;
+  function exileOn(ab) { const f = fran(); return ((f && f.exiles) || []).filter((e) => e.team === ab).map((e) => e.p); }
+  function rivalOf(z, ab) {
+    const g = (z.grudge || {})[ab], ex = exileOn(ab)[0];
+    const hot = !!g && g.n >= 2;
+    if (!hot && !ex) return null;
+    const star = (RAMPAGERS[ab] || ["Their captain"])[0];
+    return { hot, ex, why: ex ? lastName(ex.name).toUpperCase() + " WANTS REVENGE" : g.last === "L" ? "THEY BEAT YOU " + g.them + "-" + g.my : "BAD BLOOD",
+      who: ex ? ex.name : star, quote: ex ? "YOU LET ME GO. BIG MISTAKE." : TALK[(seedHash(ab + (z.year || 1)) + z.week) % TALK.length] };
+  }
+  function grudgeAfter(z, ab, won, tied) {
+    const g = z.grudge[ab] = z.grudge[ab] || { n: 0 }, d = G.score.B - G.score.A;
+    if (won) g.n = Math.max(0, g.n - 2);
+    else if (!tied) g.n = Math.min(5, g.n + (DIVISIONS[divisionOf(z.team)].includes(ab) ? 2 : 1) + (d >= 14 ? 1 : 0) + (z.phase === "playoffs" ? 2 : 0));
+    Object.assign(g, { my: G.score.A, them: G.score.B, last: won ? "W" : tied ? "T" : "L" });
+  }
+
+  // ---------------------------------------------------------------- growing old
+  const ageOf = (p, f) => (p.age || 26) + ((f && f.year) || 1) - (p.yr0 || 1);
+  const RETIRE = { QB: 39, RB: 32 };
+  // the young get better, the old get slower; only on your own team, a year at a time
+  function ageShift(p, f) {
+    const yrs = Math.max(0, ((f && f.year) || 1) - (p.yr0 || 1)), now = ageOf(p, f);
+    if (!yrs) return 0;
+    if (now <= 26) return Math.min(4, yrs);
+    const start = slotOf(p) === "RB" ? 28 : slotOf(p) === "QB" ? 35 : 31;
+    return -Math.min(6, Math.max(0, Math.min(yrs, now - start)));
+  }
+  function growOld(p, f) {
+    const d = ageShift(p, f); if (!d) return p;
+    const o = ovrOf(p);
+    for (const k of ["spd", "agi", d > 0 ? "hands" : "jump", d > 0 ? "tkl" : "str"]) if (p[k] != null) p[k] = clamp(p[k] + d, 45, 99);
+    p.ovr = clamp(o + d, 50, 99);
+    return p;
+  }
+  function retiring() {
+    const f = fran();
+    return starters().filter((p) => {
+      const next = ageOf(p, f) + 1, lim = RETIRE[slotOf(p)] || 36;
+      return next >= lim && (next >= lim + 3 || seedHash(p.name + "bye" + next) % 2 === 0);
+    }).sort((a, b) => ovrOf(b) - ovrOf(a)).slice(0, 2);
+  }
+  // what a man wears, as text, so a statue and a kid can wear it too
+  function lookText(p, ab) {
+    const home = p.fromTeam || ab;
+    return p.look || (slotOf(p) === "QB" ? QB_LOOK[home] : (RAMPAGERS[home] || [])[0] === p.name ? LEGEND_LOOK[home] : null) || "moss headband";
+  }
+
+  // ---------------------------------------------------------------- eggs
+  const SHELL = { QB: "#ffd23f", RB: "#e2583e", WR: "#4db4ff", TE: "#7ddb3c", LB: "#9a63c4", CB: "#f08a2e", S: "#f4f6f1", DL: "#8b98a3" };
+  const TIER = { bust: [60, 68, "BUST"], solid: [74, 81, "SOLID"], star: [86, 91, "STAR"], rare: [93, 96, "RARE SPECIES"] };
+  const RARE_LOOKS = ["frost shards nails", "gold crown chain", "ink spikes warpaint", "tiger tigerstripes shades", "lime flame", "storm zap spikes"];
+  const CLUE_WARM = { bust: "COLD", solid: "WARM", star: "HOT", rare: "HOT" }, CLUE_SOUND = { bust: "SNORES", solid: "CHIRPS", star: "ROARS", rare: "ROARS" };
+  function genEgg(kid) {
+    const r = Math.random(), tier = kid ? (r < 0.05 ? "bust" : r < 0.35 ? "solid" : r < 0.85 ? "star" : "rare") : r < 0.27 ? "bust" : r < 0.74 ? "solid" : r < 0.94 ? "star" : "rare";
+    const pos = kid ? kid.pos : Object.keys(SHELL)[(Math.random() * 8) | 0];
+    const size = pos === "DL" ? 2 : (Math.random() * 3) | 0, T = TIER[tier][0] + ((Math.random() * (TIER[tier][1] - TIER[tier][0] + 1)) | 0);
+    const q = (n) => clamp(Math.round(n + rnd(-3, 3)), 40, 99), quick = [5, 0, -5][size], big = [-9, 0, 9][size];
+    const p = {
+      name: kid ? kid.name.replace(/ (Jr|Sr)\.?$| I+$/, "") + " Jr." : NAME_FIRST[(Math.random() * NAME_FIRST.length) | 0] + " " + NAME_LAST[(Math.random() * NAME_LAST.length) | 0],
+      pos, role: ["QB", "RB", "WR", "TE"].includes(pos) ? pos : pos, ovr: T, egg: true, tier, stats: {}, age: 21, stam: q(82),
+      spd: q((pos === "DL" ? T - 12 : T + 4) + quick), agi: q(T + quick), str: q(T - 6 + big + (pos === "DL" ? 14 : 0)), jump: q(T + quick), hands: q(pos === "QB" ? 45 : T - (pos === "DL" ? 25 : 2)),
+      arm: q(pos === "QB" ? T + 3 : 40), acc: q(pos === "QB" ? T : 40), tkl: q(["LB", "CB", "S", "DL"].includes(pos) ? T + 2 : 45), stiff: q(T - 8 + big),
+    };
+    if (kid) { p.look = kid.look; p.kidOf = kid.name; } else if (tier === "rare") p.look = RARE_LOOKS[(Math.random() * RARE_LOOKS.length) | 0];
+    // a clue is right four times in five; two that agree are as good as a promise
+    const lie = (map) => map[Math.random() < 0.8 ? tier : ["bust", "solid", "star"][(Math.random() * 3) | 0]];
+    return { p, size, warm: lie(CLUE_WARM), sound: lie(CLUE_SOUND), seen: 0, taken: false, crest: !!kid, spot: (Math.random() * 1000) | 0 };
+  }
+  function eggDraft() {
+    const f = fran(), yr = (f && f.year) || 1, kids = ((f && f.kids) || []).filter((k) => k.due <= yr).slice(0, 2);
+    const eggs = kids.map((k) => genEgg(k)); const taken = new Set(starters().map((p) => p.name));
+    while (eggs.length < 5) { const e = genEgg(); if (taken.has(e.p.name)) continue; taken.add(e.p.name); eggs.push(e); }
+    return { eggs: eggs.sort(() => Math.random() - 0.5), looks: 4 + (G.szn.staff && G.szn.staff.hc.stars >= 4 ? 1 : 0) + (G.szn.fac.gym >= 3 ? 1 : 0), left: 2, sel: 0 };
+  }
+  function eggScout() { const h = G.off.hatch, e = h.eggs[h.sel]; if (h.looks > 0 && e.seen < 2 && !e.taken) { e.seen++; h.looks--; sfx.juke(); } }
+  function eggTake(i) {
+    const h = G.off.hatch, e = h.eggs[i == null ? h.sel : i]; if (!e || e.taken || !h.left) return;
+    e.taken = true; h.left--; (G.off.chosen.eggs = G.off.chosen.eggs || []).push(e.p); sfx.firstdown();
+    if (!h.left) { G.off.step = 2; h.t = 0; h.told = 0; } else h.sel = h.eggs.findIndex((x) => !x.taken);
+  }
+  const EGG_ROWS = ["....kkkk....", "..kkcccckk..", ".kcclcccdck.", ".kclccccdck.", "kcclcccccdck", "kclccccccdck", "kcccccccccdk", "kcccccccccdk", "kcccccccccdk", "kccccccccddk", ".kccccccddk.", ".kkcccdddkk.", "...kkkkkk..."];
+  function drawEgg(x, footY, u, e, crack) {
+    const c = SHELL[e.p.pos], pal = { k: UI.ink, c, l: mixHex(c, "#ffffff", 0.5), d: mixHex(c, "#000000", 0.28) };
+    const x0 = Math.round(x - 6 * u), y0 = Math.round(footY - 13 * u);
+    cx.fillStyle = "rgba(0,0,0,.3)"; cx.fillRect(x0 + u, footY - u / 2, 10 * u, u);
+    EGG_ROWS.forEach((r, j) => { for (let i = 0; i < 12; i++) if (pal[r[i]]) { cx.fillStyle = pal[r[i]]; cx.fillRect(x0 + i * u, y0 + j * u, u, u); } });
+    cx.fillStyle = pal.d;
+    for (let i = 0; i < 6; i++) { const h = seedHash("egg" + e.spot + i); cx.fillRect(x0 + (3 + h % 6) * u, y0 + (3 + (h >> 4) % 7) * u, (1 + h % 2) * u, u); }
+    if (e.crest && !(e.taken && !crack)) { cx.fillStyle = UI.gold; cx.fillRect(x0 + 4 * u, y0 + 5 * u, 4 * u, 3 * u); cx.fillRect(x0 + 5 * u, y0 + 8 * u, 2 * u, u); cx.fillStyle = UI.ink; cx.fillRect(x0 + 5 * u, y0 + 6 * u, 2 * u, u); }
+    if (crack > 0) { cx.fillStyle = UI.ink; for (let i = 0; i < Math.min(12, crack * 14); i++) cx.fillRect(x0 + i * u, y0 + (6 + [0, 1, 0, -1, 0, 1, 2, 1, 0, 1, 0, -1][i]) * u, u, u); }
+  }
+  function drawHatchery() {
+    const o = G.off, h = o.hatch;
+    uiPage("THE HATCHERY DRAFT", "ARROWS OR TAP = PICK AN EGG  ·  TAKE TWO HOME", G.szn.team);
+    chunk(W - 196, 11, 180, 38, UI.ink); chunk(W - 193, 14, 174, 32, UI.gold);
+    cx.textAlign = "center"; cx.fillStyle = "#2a1a02"; fitText(h.looks + (h.looks === 1 ? " SCOUT LEFT" : " SCOUTS LEFT"), W - 106, 35, 160, 10, 8);
+    h.eggs.forEach((e, i) => {
+      const x = 40 + i * 178, on = i === h.sel && !e.taken;
+      if (on) chunk(x - 6, 86, 178, 316, UI.gold);
+      panel(x, 92, 166, 300);
+      cx.save(); if (e.taken) cx.globalAlpha = 0.35;
+      cx.fillStyle = "#6b4a2a"; cx.fillRect(x + 22, 232, 122, 8); cx.fillStyle = "#8a6438"; for (let k = 0; k < 9; k++) cx.fillRect(x + 20 + k * 14, 226 + (k % 2) * 4, 12, 4);
+      const wob = on ? Math.round(Math.sin(performance.now() / 90) * 2) : 0;
+      drawEgg(x + 83 + wob, 232, [6, 8, 9][e.size], e, 0);
+      cx.textAlign = "center"; cx.font = PF(10); cx.fillStyle = SHELL[e.p.pos]; cx.fillText({ QB: "QUARTERBACK", RB: "RUNNER", WR: "RECEIVER", TE: "TIGHT END", LB: "LINEBACKER", CB: "CORNER", S: "SAFETY", DL: "LINEMAN" }[e.p.pos], x + 83, 264);
+      cx.font = PF(8); cx.fillStyle = UI.sage; cx.fillText(["SMALL · QUICK", "MEDIUM", "HUGE · STRONG"][e.size], x + 83, 284);
+      cx.fillStyle = e.seen > 0 ? UI.chalk : UI.edge; cx.fillText(e.seen > 0 ? "SHELL: " + e.warm : "SHELL: ???", x + 83, 314);
+      cx.fillStyle = e.seen > 1 ? UI.chalk : UI.edge; cx.fillText(e.seen > 1 ? "IT " + e.sound : "SOUND: ???", x + 83, 334);
+      if (e.crest) { cx.fillStyle = UI.gold; fitText(lastName(e.p.kidOf).toUpperCase() + "'S KID!", x + 83, 364, 156, 9, 6); }
+      if (e.taken) { cx.globalAlpha = 1; cx.font = PF(12); uiShout("YOURS", x + 83, 176, UI.gold, 2); }
+      cx.restore();
+    });
+    drawDepthBtns();
+    uiFoot("GOOD SIGNS: A HOT SHELL, A ROAR.  BAD SIGNS: COLD, SNORING.  SCOUTS ARE RIGHT FOUR TIMES IN FIVE.");
+  }
+  function drawHatching() {
+    const o = G.off, h = o.hatch, t = h.t || 0;
+    uiPage("HATCH NIGHT", "", G.szn.team);
+    h.eggs.filter((e) => e.taken).forEach((e, i) => {
+      const x = W / 2 - 220 + i * 440, T = 1.2 + i * 1.5, k = clamp(t / T, 0, 1), open = t >= T, p = e.p, good = p.tier === "star" || p.tier === "rare";
+      panel(x - 170, 100, 340, 330);
+      cx.fillStyle = "#2c4a66"; cx.fillRect(x - 166, 104, 332, 180); cx.fillStyle = TEAMS[G.szn.team][2]; cx.fillRect(x - 166, 280, 332, 4);
+      if (!open) { drawEgg(x + Math.round(Math.sin(t * 30) * 5 * k), 270, 11, e, k); return; }
+      if (h.told <= i) { h.told = i + 1; if (good) { sfx.td(); crowdCheer(0.8); } else sfx.tackle(); }
+      if (good) for (let r = 0; r < 12; r++) { cx.save(); cx.translate(x, 200); cx.rotate(r * Math.PI / 6 + t * 0.4); cx.fillStyle = "rgba(255,210,63,.22)"; cx.fillRect(30, -7, 130, 14); cx.restore(); }
+      uiDino(POS_SPECIES[p.pos], G.szn.team, x, 274, 130, { look: p.look ? lookOf(p.look, true) : null });
+      cx.textAlign = "center"; cx.font = PF(16); uiShout(TIER[p.tier][2] + (good ? "!" : p.tier === "bust" ? "..." : "."), x, 132, good ? UI.gold : p.tier === "bust" ? "#ff9a8b" : UI.chalk, 3);
+      cx.fillStyle = UI.gold; fitText(p.name.toUpperCase(), x, 316, 316, 13, 8);
+      cx.font = PF(10); cx.fillStyle = UI.chalk; cx.fillText(p.pos + "  ·  " + p.ovr + " OVERALL", x, 342);
+      cx.font = PF(8); cx.fillStyle = UI.sage;
+      wrapLines(p.kidOf ? "Has the old man's eyes, and his gear." : { bust: "Fell asleep during his own hatching.", solid: "Shook your hand. Firm grip.", star: "Bit the doctor. The scouts are cheering.", rare: "Nobody has seen one of these in a million years." }[p.tier], 300, 2).forEach((l, j) => cx.fillText(l, x, 372 + j * 16));
+    });
+    drawDepthBtns();
+  }
+
+  // ---------------------------------------------------------------- statues
+  function drawStatue(s, x, footY, size) {
+    chunk(x - size * 0.36, footY - 4, size * 0.72, 20, "#39433d"); cx.fillStyle = "#59655d"; cx.fillRect(x - size * 0.36 + 4, footY - 4, size * 0.72 - 8, 3);
+    uiDino(POS_SPECIES[s.pos] || "deinony", "STONE", x, footY - 2, size, { still: true, look: lookOf("stone " + (s.look || "moss").split(" ").slice(1).join(" "), true) });
+  }
+  function drawFarewell() {
+    const o = G.off, z = G.szn;
+    uiPage("ONE LAST ROAR", "", z.team);
+    o.bye.forEach((p, i) => {
+      const n = o.bye.length, x = W / 2 + (i - (n - 1) / 2) * 400;
+      panel(x - 180, 92, 360, 344);
+      cx.fillStyle = "#1a2440"; cx.fillRect(x - 176, 96, 352, 196); cx.fillStyle = "#26365c"; cx.fillRect(x - 176, 250, 352, 42);
+      for (let k = 0; k < 20; k++) { cx.fillStyle = k % 3 ? "#f4f6f1" : UI.gold; cx.fillRect(x - 170 + (k * 67) % 340, 100 + (k * 41) % 130, 2, 2); }
+      if (ovrOf(p) >= 80) drawStatue({ pos: slotOf(p) === "DB" ? "CB" : slotOf(p), look: lookText(p, z.team) }, x, 268, 150);
+      else uiDino(POS_SPECIES[p.pos] || "deinony", z.team, x, 268, 130, {});
+      cx.textAlign = "center"; cx.fillStyle = UI.gold; fitText(p.name.toUpperCase(), x, 322, 330, 14, 9);
+      cx.font = PF(9); cx.fillStyle = UI.chalk; cx.fillText("RETIRES AT " + (ageOf(p, fran()) + 1) + "  ·  " + slotOf(p) + "  ·  " + ovrOf(p), x, 348);
+      cx.font = PF(8); cx.fillStyle = UI.sage;
+      wrapLines(ovrOf(p) >= 80 ? "His statue goes up outside the stadium. He says there is an egg at home, and it kicks." : "He is opening a fish restaurant. You are invited.", 320, 3).forEach((l, j) => cx.fillText(l, x, 378 + j * 16));
+    });
+    drawDepthBtns();
+  }
+
+  // ---------------------------------------------------------------- the stadium screen
+  function openStadium() { depth(G.szn); G.state = "stadium"; }
+  function drawStadium() {
+    const z = depth(G.szn), g = gate(z), f = fran(), t = TEAMS[z.team], now = performance.now();
+    uiPage("YOUR STADIUM", "HAPPY FANS PAY MORE. GREEDY OWNERS PLAY TO EMPTY SEATS.", z.team);
+    drawPurse(z);
+    // the bowl, exactly as full as your prices leave it
+    panel(40, 84, 470, 250);
+    cx.fillStyle = "#16263f"; cx.fillRect(44, 88, 462, 242);
+    cx.fillStyle = "#223a5e"; for (let i = 0; i < 14; i++) cx.fillRect(44 + i * 33, 150 - (seedHash(z.team + i) % 40), 26, 60);
+    cx.fillStyle = "#27323d"; cx.fillRect(60, 128, 430, 118);
+    const pal = [t[1], t[2], "#f4f6f1", "#ffd23f", "#e2583e", "#4db4ff"];
+    let full = 0, all = 0;
+    for (let r = 0; r < 9; r++) for (let i = 0; i < 38; i++) {
+      const x = 66 + i * 11 + (r % 2) * 4, y = 132 + r * 12; all++;
+      if (uiHash(i * 7.3 + r * 41.7) >= g.fill) { cx.fillStyle = "#3a4754"; cx.fillRect(x, y + 5, 7, 4); continue; }
+      full++;
+      const up = g.fill > 0.8 && ((now / 180 + i) | 0) % 6 === 0 ? 3 : 0;
+      cx.fillStyle = pal[(i * 5 + r * 3) % pal.length]; cx.fillRect(x, y + 3 - up, 7, 7); cx.fillStyle = "#e8c9a0"; cx.fillRect(x + 1, y - 1 - up, 5, 4);
+      if ((i + r * 3) % 9 === 0 && z.prices.foam <= 3) { cx.fillStyle = UI.gold; cx.fillRect(x + 7, y - 5 - up, 3, 8); }
+    }
+    cx.fillStyle = "#0b1218"; cx.fillRect(196, 94, 158, 30); cx.strokeStyle = t[2]; cx.lineWidth = 2; cx.strokeRect(196, 94, 158, 30);
+    cx.textAlign = "center"; cx.fillStyle = g.fill >= LOUD ? "#8fe05a" : g.fill > 0.5 ? UI.gold : "#ff7a6b"; fitText(Math.round(g.fill * 100) + "% FULL", 275, 115, 146, 12, 8);
+    cx.fillStyle = "#38513f"; cx.fillRect(44, 246, 462, 84); cx.fillStyle = "#7a8279"; cx.fillRect(44, 300, 462, 30);
+    const st = ((f && f.statues) || []).slice(-6);
+    st.forEach((s, i) => { const x = 82 + i * 77; drawStatue(s, x, 296, 62); cx.textAlign = "center"; cx.fillStyle = "#1a211d"; fitText(lastName(s.name).toUpperCase(), x, 324, 76, 7, 5); });
+    if (!st.length) { cx.textAlign = "center"; cx.font = PF(8); cx.fillStyle = UI.sage; cx.fillText("STATUES OF YOUR RETIRED STARS GO HERE", 275, 282); }
+    // the prices
+    panel(526, 84, 400, 250, "TODAY'S PRICES");
+    PRICES.forEach((it, i) => {
+      const y = 114 + i * 54, [w, c] = priceWord(overBy(z, it));
+      cx.fillStyle = UI.lo; cx.fillRect(534, y, 384, 48);
+      cx.textAlign = "left"; cx.fillStyle = UI.chalk; fitText(it.name, 544, y + 20, 220, 9, 7);
+      for (let j = 0; j < 5; j++) { cx.fillStyle = j < z.prices[it.id] ? UI.gold : UI.edge; cx.fillRect(544 + j * 20, y + 30, 16, 7); }
+      cx.font = PF(8); cx.fillStyle = c; cx.fillText(w, 652, y + 38);
+    });
+    // the forecast and the relics
+    panel(40, 354, 886, 58, "NEXT HOME GAME");
+    cx.textAlign = "left"; cx.font = PF(9); cx.fillStyle = UI.gold; cx.fillText("+" + g.bones + " BONES", 58, 400);
+    cx.fillStyle = g.fans >= 0 ? "#8fe05a" : "#ff9a8b"; cx.fillText((g.fans >= 0 ? "+" : "") + g.fans + " FANS", 210, 400);
+    cx.fillStyle = UI.sage; fitText(g.fill >= LOUD ? "SO LOUD THEIR QB LOSES 4 ACCURACY" : g.fill < 0.45 ? "THE MASCOT IS WAVING AT EMPTY SEATS" : "FILL 90% AND THE NOISE RATTLES THEIR QB", 340, 400, 570, 9, 7);
+    Object.keys(TITANS).forEach((k, i) => {
+      const T = TITANS[k], x = 40 + i * 224, on = z.relics.includes(k);
+      panel(x, 432, 214, 70);
+      cx.save(); if (!on) cx.globalAlpha = 0.45; drawRelic(k, x + 12, 446, 4); cx.restore();
+      cx.textAlign = "left"; cx.fillStyle = on ? UI.gold : UI.sage; fitText(on ? T.relic : "???", x + 66, 456, 140, 8, 6);
+      cx.font = PF(7); cx.fillStyle = on ? UI.chalk : UI.edge;
+      wrapLines(on ? T.perk : k === "king" ? "WAITS IN THE PLAYOFFS" : "COMES IN WEEK " + T.from, 140, 3).forEach((l, j) => cx.fillText(l, x + 66, 471 + j * 11));
+    });
+    drawDepthBtns();
+  }
+  const RELIC = {
+    ember: ["..kkkkkk..", ".kwwwwwwk.", ".kwwwwwwk.", ".kywwwwyk.", "..kywwyk..", "..koyyok..", "...koyk...", "...krok...", "....kk....", ".........."],
+    storm: ["....kk....", "...kllk...", "..kllllk..", ".kllyylbk.", ".klyyllbk.", ".kllyylbk.", ".klyyllbk.", "..klllbk..", "...kbbk...", "....kk...."],
+    frost: [".......kk.", ".....kkwk.", "...kkwwk..", "..kwwck...", ".kwwck....", ".kwck.....", "kwcck.....", "kwccck....", ".kccck....", "..kkk....."],
+    king: ["..........", "k...kk...k", "yk.kyyk.ky", "yykyyyykyy", "yyyyyyyyyy", "yryybbyyry", "yyyyyyyyyy", "oooooooooo", "kkkkkkkkkk", ".........."],
+  };
+  function drawRelic(k, x, y, u) {
+    const pal = { k: "#07130e", w: "#f4f6f1", y: "#ffd23f", o: "#e8842c", r: "#e23b2e", l: "#7a86f0", b: "#4db4ff", c: "#9fdcf5" };
+    RELIC[k].forEach((r, j) => { for (let i = 0; i < r.length; i++) if (pal[r[i]]) { cx.fillStyle = pal[r[i]]; cx.fillRect(x + i * u, y + j * u, u, u); } });
+  }
+
+  // ---------------------------------------------------------------- THE DINO DAILY
+  // Every line comes from this week's box score. Nothing here is made up twice.
+  function makeDaily(z, won, tied, home, g, rival) {
+    const lines = Object.values(G.gameStats || {}).filter((s) => s.side === "A"), T = TEAMS[z.team][0].toUpperCase(), O = TEAMS[G.opp][0].toUpperCase();
+    const A = G.score.A, B = G.score.B, d = A - B, up = (n) => lastName(n).toUpperCase(), best = (k) => lines.slice().sort((a, b) => (b[k] || 0) - (a[k] || 0))[0] || {};
+    const S = [], add = (n, head, body) => S.push({ n, head, body });
+    const qb = best("att"), rb = best("rushYds"), wr = best("recYds"), sk = best("sacks"), di = best("defInt"), ff = best("ff");
+    const tn = G.titanNews, TT = tn && TITANS[tn.id];
+    if (tn) tn.won ? add(95, TT.name + " SENT PACKING", "He came over the wall at halftime. He left without his " + TT.relic.split(" ").pop().toLowerCase() + ".") : add(70, TT.name + " EATS HALFTIME SHOW", "The band is fine. The tuba is not.");
+    if (rival && rival.ex) add(won ? 90 : 88, won ? up(rival.ex.name) + " GOES HOME SAD" : up(rival.ex.name) + " GETS HIS REVENGE", won ? "He wanted to make you sorry. He made you 1-0 against him." : "You let him go. He sent flowers, and the flowers were rude.");
+    else if (rival && rival.hot) add(won ? 86 : 82, won ? "BEEF COOKED: " + T + " GET EVEN" : O + " DO IT AGAIN", won ? "The trash talk stopped at exactly " + A + "-" + B + "." : "They are already texting you about it.");
+    if (won && (G.trailMax || 0) >= 10) add(92, "BACK FROM EXTINCTION", "Down " + G.trailMax + ", the herd got up and won " + A + "-" + B + ". Fans who left early deny it.");
+    if (!won && !tied && (G.leadMax || 0) >= 10) add(84, "LEAD FOUND DEAD", "It was " + G.leadMax + " points tall. It is survived by its family.");
+    if (won && B === 0) add(89, O + " SERVED A DOUGHNUT", "Zero points. The scoreboard operator took a nap.");
+    if (d >= 21) add(85, "FEEDING FRENZY", T + " " + A + ", " + O + " " + B + ". Please do not feed the winners. They ate.");
+    if (d <= -21) add(85, "MASS EXTINCTION EVENT", "Scientists blame a meteor. The coach blames tackling.");
+    if (won && d <= 3) add(80, "SURVIVED BY A CLAW", "A " + d + "-point win. Three fans aged a million years.");
+    if (!won && !tied && d >= -3) add(80, "SO CLOSE IT HURTS", "Lost by " + -d + ". The team bus was very quiet.");
+    if (tied) add(94, "NOBODY WINS, EVERYBODY TIRED", A + "-" + B + ". Both teams celebrated, then felt silly.");
+    if (rb.rushYds >= 100) add(76 + Math.min(12, (rb.rushYds - 100) / 8), up(rb.name) + " RUNS FOR " + rb.rushYds, "The grass has asked for the week off.");
+    if (qb.passYds >= 240) add(74 + Math.min(12, (qb.passYds - 240) / 15), up(qb.name) + " THROWS FOR " + qb.passYds, "Birds have been told to use another sky.");
+    if (qb.passTd >= 3) add(81, qb.passTd + " TOUCHDOWNS FOR " + up(qb.name), "He asked if there was a fourth half.");
+    if (qb.passInt >= 2) add(won ? 60 : 83, up(qb.name) + " GIVES " + qb.passInt + " GIFTS", "Very generous. The season of giving is over now, please.");
+    if (wr.recYds >= 100) add(75, up(wr.name) + " CATCHES EVERYTHING", wr.rec + " catches, " + wr.recYds + " yards, and one hot dog from row nine.");
+    if (sk.sacks >= 2) add(74, up(sk.name) + " LIVES IN THEIR BACKFIELD", sk.sacks + " sacks. He gets his mail there now.");
+    if (di.defInt >= 1) add(68 + di.defInt * 5, up(di.name) + " STEALS THE BALL", "Police are calling it a clean pick.");
+    if (ff.ff >= 1) add(70, "BALL PUNCHED INTO NEXT WEEK", up(ff.name) + " knocked it loose. It has not been the same since.");
+    if (G.snowmanHit) add(66, "SNOWMAN ATTACKED", "Fans built him by hand. A player took his head off. Carrots everywhere.");
+    if (G.meteorGame) add(93, "SKY FALLS, GAME CONTINUES", "Officials ruled that meteors are part of the field.");
+    if (G.breakaways >= 1) add(62, "CATCH HIM IF YOU CAN", "One man to beat, the whole stadium on its feet. We are still shaking.");
+    add(40, won ? T + " STAMPEDE PAST " + O : O + " STOMP " + T, A + "-" + B + (won ? ". The herd eats tonight." : ". The herd goes home hungry."));
+    add(20, "LOCAL DINO FINDS PENNY", "He plans to spend it on parking.");
+    add(19, "COACH SPEAKS", won ? "\"We ran, we bit, we won,\" he said, and left." : "\"Next question,\" he said, before the first one.");
+    S.sort((a, b) => b.n - a.n);
+    const wk = z.phase === "playoffs" ? "PLAYOFFS" : "WEEK " + z.week, fill = g ? Math.round(g.fill * 100) : null;
+    return {
+      wk, my: A, them: B, opp: G.opp, won, tied, read: false, head: S[0].head, body: S[0].body, side: S.slice(1, 3).map((s) => ({ head: s.head, body: s.body })),
+      star: (won ? [rb, wr, qb, sk].sort((a, b) => (b.rushYds + b.recYds + b.passYds * 0.4 + b.sacks * 40 || 0) - (a.rushYds + a.recYds + a.passYds * 0.4 + a.sacks * 40 || 0))[0] : qb).pos || "QB",
+      stands: !home ? "On the road. The seats back home were lonely." : fill >= 90 ? fill + "% full. Three neighbours moved away." : fill >= 60 ? fill + "% full. Snacks sold: " + (fill * 137) + "." : fill + "% full. The echo got a standing ovation.",
+      ad: CLASSIFIED[(seedHash(z.team) + gameNo(z) + (z.year || 1)) % CLASSIFIED.length],
+    };
+  }
+  const CLASSIFIED = [
+    "FOR SALE: one helmet, slightly bitten.", "LOST: my tail. If found, it grows back.", "The bone team plays at night. Whisper FOSSILS.",
+    "WANTED: quarterback. Must have arms.", "Feeling clucky? The password is DRUMSTICK.", "FREE to a good home: 40 eggs. Please hurry.",
+    "Old scouts say every legend answers to PANGAEA.", "ROOM TO LET: cave, sea view, some lava.", "Brave? Look up and say METEOR.",
+    "PIANO LESSONS. Short arms welcome.", "Cold feet? The snow team answers to BLIZZARD.",
+  ];
+  function drawDaily() {
+    const z = G.szn, n = z && z.daily; if (!n) { goHub(); return; }
+    const INK = "#1d1a16", MID2 = "#5b5344", PAPER = "#efe6cf";
+    cx.fillStyle = "#3a2a1c"; cx.fillRect(0, 0, W, H); cx.fillStyle = "#33241a"; for (let i = 0; i < 9; i++) cx.fillRect(0, i * 64, W, 3);
+    cx.fillStyle = "rgba(0,0,0,.4)"; cx.fillRect(64, 20, 844, 516); cx.fillStyle = PAPER; cx.fillRect(56, 12, 848, 512);
+    cx.fillStyle = "#e4d9bd"; for (let i = 0; i < 90; i++) cx.fillRect(56 + uiHash(i) * 840, 12 + uiHash(i + 200) * 508, 4, 2);
+    cx.textAlign = "center"; cx.fillStyle = INK; cx.font = PF(30); cx.fillText("THE DINO DAILY", W / 2, 56);
+    cx.fillRect(76, 66, 808, 3); cx.fillRect(76, 88, 808, 2);
+    cx.font = PF(7); cx.textAlign = "left"; cx.fillText(n.wk + (z.year > 1 ? "  ·  YEAR " + z.year : ""), 78, 82); cx.textAlign = "right"; cx.fillText("PRICE: 2 CLAMS", 882, 82); cx.textAlign = "center"; cx.fillText("ALL THE NEWS THAT'S FIT TO CHEW", W / 2, 82);
+    cx.textAlign = "center"; cx.font = PF(26);
+    fitText(n.head, W / 2, 128, 800, 28, 13);
+    // the photo, in four greys like cheap newsprint
+    const px = 78, py = 150, pw = 380, ph = 226;
+    cx.fillStyle = INK; cx.fillRect(px - 3, py - 3, pw + 6, ph + 6); cx.fillStyle = "#b9ae92"; cx.fillRect(px, py, pw, ph);
+    cx.fillStyle = "#8f866e"; for (let r = 0; r < 6; r++) for (let i = 0; i < 38; i++) if (uiHash(i * 3 + r * 57) < 0.8) cx.fillRect(px + i * 10 + (r % 2) * 4, py + 14 + r * 13, 7, 8);
+    cx.fillStyle = "#7d7560"; cx.fillRect(px, py + 104, pw, ph - 104); cx.fillStyle = "#938a71"; for (let i = 0; i < 6; i++) cx.fillRect(px + 20 + i * 66, py + 104, 4, ph - 104);
+    const ab = n.tied || n.won ? z.team : n.opp;
+    cx.save(); cx.beginPath(); cx.rect(px, py, pw, ph); cx.clip(); if ("filter" in cx) cx.filter = "grayscale(1) contrast(1.15)";
+    if (n.titan && TITANS[n.titan]) { cx.drawImage(kingArt(n.titan).skull, px + 150, py + 6, 260, 170); uiDino(starSpecies(z.team), z.team, px + 92, py + 214, 126, { still: true }); }
+    else { uiDino(n.won ? POS_SPECIES[n.star] || "troodon" : starSpecies(ab), ab, px + 150, py + 212, 168, { still: true, look: n.won && n.star === "QB" ? qbLook(z.team) : undefined }); uiDino("trike", ab === z.team ? n.opp : z.team, px + 300, py + 212, 84, { still: true, left: true, look: null }); }
+    cx.restore();
+    cx.fillStyle = MID2; cx.textAlign = "left"; cx.font = PF(7); fitText((n.won ? "Happy: " : n.tied ? "Confused: " : "Hungry: ") + TEAMS[z.team][0] + " " + n.my + ", " + TEAMS[n.opp][0] + " " + n.them, px, py + ph + 18, pw, 8, 7);
+    const col = (x, y, w, head, body, sz, max) => {
+      cx.textAlign = "left"; cx.fillStyle = INK;
+      if (head) { cx.font = PF(sz || 11); const hl = wrapLines(head, w, 3); hl.forEach((l, i) => cx.fillText(l, x, y + i * ((sz || 11) + 6))); y += hl.length * ((sz || 11) + 6) + 6; }
+      const bs = sz === 8 ? 8 : 10; cx.font = PF(bs); cx.fillStyle = MID2; const bl = wrapLines(body, w, max || 5); bl.forEach((l, i) => cx.fillText(l, x, y + i * (bs + 7))); return y + bl.length * (bs + 7);
+    };
+    let y = col(480, 168, 400, null, n.body, 0, 4) + 8;
+    cx.fillStyle = INK; cx.fillRect(480, y, 402, 2); y += 24;
+    for (const s of n.side) y = col(480, y, 400, s.head, s.body, 11, 3) + 16;
+    cx.fillStyle = INK; cx.fillRect(76, 412, 808, 2);
+    col(78, 434, 250, "IN THE STANDS", n.stands, 8, 4);
+    cx.fillStyle = INK; cx.fillRect(342, 424, 2, 70); col(358, 434, 250, "CLASSIFIEDS", n.ad, 8, 4);
+    cx.fillStyle = INK; cx.fillRect(622, 424, 2, 70); col(638, 434, 244, "NEXT", n.next || "Rest. Snacks. Football.", 8, 4);
+    cx.textAlign = "center"; cx.font = PF(8); cx.fillStyle = INK; cx.fillText(G.touch ? "TAP TO TURN THE PAGE" : "ENTER = TURN THE PAGE", W / 2, 514);
+  }
+  function dailyDone() { if (G.szn && G.szn.daily) { G.szn.daily.read = true; saveSeason(); } goHub(); }
 
   // ============================================== 2.0 · STANDINGS
   // WHAT WAS WEAK: eight columns of 7px monospace, no colour, and the only
@@ -15708,6 +16396,7 @@
 
     // floating contextual key prompt over the controlled dino
     const cc = G.controlled;
+    if (punchable(G.controlled, G.carrier) && !iAmOnOffense() && dist(G.controlled, G.carrier) < PUNCH.SEE) return;   // the fight has its own picture
     const prompt = (txt, tint) => {
       const px = cc.x - G.camX, py = cc.y - (G.ramp && G.ramp.ent === cc ? 88 : 70);
       cx.font = PF(9); cx.textAlign = "center";
@@ -15727,7 +16416,7 @@
         }
         else if (cc.species === "quetz") prompt("WINGS CHARGING " + Math.round((cc.soarCharge || 0) * 100) + "%", "#5a7a94");
         else if (cc.blockedBy) prompt(G.touch ? "SOAR = SPIN FREE" : "SHIFT = SPIN FREE", "#ff8a5c");
-        else if (G.carrier && dist(cc, G.carrier) < 46) prompt(G.touch ? "DIVE TO TACKLE" : "E = DIVE TACKLE", "#ff8a5c");
+        else if (G.carrier && dist(cc, G.carrier) < 46) prompt(G.touch ? "PUNCH WHEN THE GLOVE IS ON THE BALL" : "F = PUNCH THE BALL  ·  E = DIVE", "#ff8a5c");
       }
     }
     // one contextual line; on touch the buttons already say all of this
@@ -15739,8 +16428,8 @@
       if (G.phase === "drop") return G.aim ? "RELEASE = LOB  ·  SPACE = BULLET" : "";
       return G.controlled === G.carrier && G.phase === "carry" ? "W / S CUT  ·  SHIFT JUKE  ·  F STIFF-ARM  ·  E DIVE" : "";
     }
-    if (G.controlled.species === "quetz") return "TAB SWITCH  ·  SPACE JUMP  ·  E DIVE  ·  SHIFT SOAR";
-    return "TAB SWITCH  ·  SPACE JUMP  ·  E DIVE  ·  JUMP + F PUNCH";
+    if (G.controlled.species === "quetz") return "TAB SWITCH  ·  SPACE JUMP  ·  E DIVE  ·  F PUNCH  ·  SHIFT SOAR";
+    return "TAB SWITCH  ·  SPACE JUMP  ·  E DIVE  ·  F PUNCH THE BALL";
   }
 
   // How much room the kick title has before it reaches the WIND readout
@@ -16255,7 +16944,7 @@
       " QB sneak / handoff behind the line can still THROW",
       "",
       "DEFENSE — you control the ▼ dino. TAB switch · SPACE dive.",
-      " SPACE then F .... PEANUT PUNCH the ball out midair",
+      " F ............... PEANUT PUNCH: aim for the ball!",
       " SHIFT (safety) .... QUETZALCOATLUS SOARS in a straight line",
       "",
       "R = RAMPAGE when the ★ APEX dino's meter is full.",
@@ -16300,7 +16989,7 @@
     // rather than quietly un-fixing an overflow.
     textfit: { withFont, fitFont, fitText, ellipsize, wrapLines, wrapText },
     cardGeom: () => ({ cw: cardRects([{}, {}, {}, {}])[0].w, gap: 16 }),
-    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, runPlays: () => RUN_PLAYS, CHASE, chaseCam, chaseTick, depth, starters, roster, teamOvr, weekGoal, WEEK_GOALS, EVENTS, openSquad, openOffice, depthBtns, depthPress, goHub, moodOf, energyOf, genMarket, startOffseason, offseasonPick, playoffOpp, OWNER, divRank, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
+    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, runPlays: () => RUN_PLAYS, CHASE, chaseCam, chaseTick, depth, starters, roster, teamOvr, weekGoal, WEEK_GOALS, EVENTS, openSquad, openOffice, depthBtns, depthPress, goHub, moodOf, energyOf, genMarket, secretCode, secretsOpen, snowman, snowballSplat, gripOf, tuckOf, fistAt, swingAtBall, PUNCH, meteorTick, startGame, startOffseason, offseasonPick, TITANS, titanDue, gate, PRICES, genEgg, rivalOf, fran, makeDaily, ageOf, retiring, openStadium, loadFranchise, saveFranchise, lookFor, finishOffseason, playoffOpp, OWNER, divRank, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
     ptReplayGeom: ptReplayRect,
     kickTitleW: () => KICK_TITLE_W,
     selCardGeom: selCardRect,

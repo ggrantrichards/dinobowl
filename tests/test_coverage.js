@@ -74,10 +74,10 @@ function check(name, ok, detail) {
   // ---- the sticks
   live("B"); stepFor(0.4);
   if (g.state === "live" && g.phase === "drop") {
-    const c = g.players.find((p) => p.team === "def" && p.role === "CB");
+    const c = g.players.filter((p) => p.team === "def" && p.role === "CB").sort((a, b) => (a.staggerT > 0) - (b.staggerT > 0))[0];   // not one mid-jam at the line
     g.players.forEach((p) => { p.controlled = false; p.ctrlSide = null; }); c.controlled = true; c.ctrlSide = "A"; g.controlled = c;
-    const x0 = c.x, y0 = c.y; for (let i = 0; i < 30 && g.phase === "drop"; i++) step(16.7);
-    check("a corner you let go of keeps covering", Math.hypot(c.x - x0, c.y - y0) > 8, Math.hypot(c.x - x0, c.y - y0).toFixed(1));
+    let ran = 0; for (let i = 0; i < 24 && g.phase === "drop"; i++) { const x0 = c.x, y0 = c.y; step(16.7); ran += Math.hypot(c.x - x0, c.y - y0); }
+    check("a corner you let go of keeps covering", ran > 8, ran.toFixed(1));
     const x1 = c.x; keyHold("a"); for (let i = 0; i < 10; i++) step(16.7); keyRelease("a");
     check("steering takes him back at once", c.x < x1 - 5, (c.x - x1).toFixed(1));
   } else check("a corner you let go of keeps covering", false, g.state + "/" + g.phase);
