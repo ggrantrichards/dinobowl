@@ -57,12 +57,12 @@ function check(name, ok, detail) {
 
   const open = rate("A", { ...DEEP, gap: 62 }, 60);
   check("a receiver with real separation still catches every ball", open.catch === 1, s(open));
-  const deep = rate("A", { ...DEEP, gap: 17 });
+  const deep = rate("A", { ...DEEP, gap: 17 }, 400);   // 150 throws could not resolve the 10-point edge tested below
   check("a deep ball to a man with a corner on his hip is a gamble", deep.catch > 0.45 && deep.catch < 0.8, s(deep));
   check("...and it gets picked, not just knocked down", deep.int > 0.08 && deep.int < 0.35, s(deep));
   const mid = rate("A", { ...MID_T, gap: 17 });
   check("a quicker throw into the same coverage is safer than the floater", mid.catch > deep.catch && mid.int < deep.int, s(mid));
-  const saved = rate("A", { ...DEEP, gap: 17, recTimed: true });
+  const saved = rate("A", { ...DEEP, gap: 17, recTimed: true }, 400);
   check("timing the receiver's jump protects the catch", saved.catch > deep.catch + 0.04, s(saved));
   const quick = rate("A", { yards: 4, T: 0.55, gap: 17 });
   check("nothing thrown under 5 yards is intercepted", quick.int === 0, s(quick));

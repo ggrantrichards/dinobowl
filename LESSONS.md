@@ -244,3 +244,19 @@ before touching physics, animation, clock, or audio code.
     price: the first one let you replace all 16 starters in a year, and energy
     that recovered by a flat amount pinned low-stamina players at the floor.
     `tests/test_season_depth.js`.
+38. **A run play has a real hole, and it does not follow the back.** `lane` was
+    only a drawing: every run went straight ahead and the line opened whatever
+    spot the runner stood on, so steering (4.3 yd) lost to hands off (4.6).
+    `pickHole` sets `G.runHole` for the PLAYER's runs; the CPU's are untouched
+    on purpose. Also found: a cut only worked inside 26px when bodies touch at
+    28, and an arm from inside a block re-grabbed a won cut after 0.03s. Always
+    compare a hands-off pilot, a masher and a timed one: skill has to win.
+    `tests/test_run_game.js`.
+39. **Hands off has to FAIL, not just lose.** #38 checked that skill beat no
+    input, and shipped no input at 4.7 a carry: three snaps, first down (owner
+    caught it). Measure run-only DRIVES with the coordinator live. Fixed by
+    `headOn` (no move in the last beat = down where you are hit) and
+    `G.runKeyed` (three straight runs = stacked box, one man unblocked).
+    Found on the way: dealt card NAMES were written into `recentOff`, the log
+    of what you called, so in-game scouting had never worked. Cards now use
+    `dealtOff`.

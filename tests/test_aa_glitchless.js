@@ -904,7 +904,7 @@ check("A7 every localStorage touch is guarded (helpers or an enclosing try)",
       SRC.includes("if (isCarrier && e.diveT <= 0) {"));
     // timed right it makes him MISS, and only against a man who has committed
     check("J3 a cut only beats a CLOSE and CLOSING defender",
-      SRC.includes("if (gap >= CUT_BEAT_RANGE) continue;") &&
+      SRC.includes("if (gap >= (G.playPass ? CUT_BEAT_RANGE : RUN_CUT_RANGE)) continue;") && /const RUN_CUT_RANGE = (2\d|3\d|4[0-4]);/.test(SRC) &&
       SRC.includes("if (closing <= CUT_BEAT_CLOSING) continue;"));
     // The base went 0.34 -> CUT_BEAT_STAGGER (0.6): at 0.34 the beaten man was
     // back in the tackle at once and a won cut was worth about a yard.
