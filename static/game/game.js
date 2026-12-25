@@ -1399,6 +1399,10 @@
   const cleanNet = (v) => JSON.parse(JSON.stringify(v, function (key, value) {
     if (value && typeof value === "object" && this !== G.players) { const i = G.players ? G.players.indexOf(value) : -1; if (i >= 0) return { $p: i }; }
     if (["engaged", "cover", "controlled", "sheets", "ballSpr", "crowd", "tape", "replay", "deadNext", "tracks", "scars", "puddles"].includes(key)) return undefined;
+    if (typeof value === "number") return Math.round(value * 100) / 100;
+    // a player is rebuilt from scratch on the other side, so what he is NOT need not
+    // be said: with the rounding this takes a frame from 41 KB to 25
+    if ((value === false || value === null || value === "") && G.players && G.players.includes(this)) return undefined;
     return typeof value === "function" ? undefined : value;
   }));
   // THE BOX SCORE IS NOT A PER-FRAME QUANTITY. G.gameStats is a per-player
