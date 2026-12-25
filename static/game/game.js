@@ -5687,6 +5687,7 @@
     const jersey = ((TEAMS[G.my] && TEAMS[G.my][1]) || "#2d6a4f"), T = TITANS[id] || TITANS.king;
     if (KING_ART && KING_ART.jersey === jersey && KING_ART.id === id) return KING_ART;
     const KING_PAL = {}; for (const k in KING_BASE) KING_PAL[k] = T.tint && !"KWEYR".includes(k) ? mixHex(KING_BASE[k], T.tint, T.mix) : KING_BASE[k];
+    if (T.iris) KING_PAL.R = T.iris;
     const dp = { K: "#1a120c", G: "#3f8f4a", D: "#2b6a35", J: jersey, O: "#c8742a" };
     KING_ART = { id, jersey, skull: pixCanvas(KING_SKULL, KING_PAL, KS), jaw: pixCanvas(KING_JAW, KING_PAL, KS),
       claw: pixCanvas(KING_CLAW, KING_PAL, 8), dino: pixCanvas(KING_DINO, dp, 4), dinoThrow: pixCanvas(KING_DINO_THROW, dp, 4) };
@@ -5807,6 +5808,64 @@
     if (h.hp <= 0 && !h.won) { h.won = true; halfReward(70); sfx.td(); crowdCheer(1); endHalftime(); return; }
     if (h.hearts <= 0 || h.t <= 0) { halfReward(10 + h.hits * 3); endHalftime(); }
   }
+  const stormHot = (now) => ((now / 120) | 0) % 11 < 2;
+  // Titan parts are painted cell by cell on the skull's own grid, then get the
+  // same dark outline he has, so they read as part of the animal. `fn` gives a
+  // cell its colour or null.
+  const GEAR = {};
+  function gearArt(id) {
+    if (GEAR[id]) return GEAR[id];
+    const make = (w, h, fn, ink) => {
+      const c = document.createElement("canvas"), q = [], at = (i, j) => (i < 0 || j < 0 || i >= w || j >= h ? null : q[j * w + i]);
+      c.width = w * KS; c.height = h * KS; const k = c.getContext("2d");
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) q.push(fn(i, j));
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        const v = at(i, j) || (ink && (at(i - 1, j) || at(i + 1, j) || at(i, j - 1) || at(i, j + 1)) ? ink : null);
+        if (v) { k.fillStyle = v; k.fillRect(i * KS, j * KS, KS, KS); }
+      }
+      return GEAR[id] = c;
+    };
+    // a crystal: wide at the root, a long point, one bright face and one in shade
+    const shard = (i, j, [bx, by, deg, len, wid]) => {
+      const r2 = deg * Math.PI / 180, dx = i - bx, dy = j - by, u = (dx * Math.cos(r2) + dy * Math.sin(r2)) / len, s = -dx * Math.sin(r2) + dy * Math.cos(r2);
+      if (u < 0 || u > 1) return null;
+      const half = wid / 2 * Math.min(1, (1 - u) * 1.9);
+      return Math.abs(s) > half ? null : s * (Math.cos(r2) < 0 ? -1 : 1) < -half * 0.25 ? "#eefbff" : s * (Math.cos(r2) < 0 ? -1 : 1) < half * 0.4 ? "#a9e0f6" : "#5fa9cc";
+    };
+    if (id === "frill0" || id === "frill1") {   // GEAR_X, GEAR_Y cells of room around the skull
+      const hot = id === "frill1", ribs = [-58, -36, -14, 8, 30, 50];
+      return make(64, 44, (i, j) => {
+        const dx = Math.abs(i - 31.5), dy = j - 20, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx) * 180 / Math.PI;
+        if (a < -60 || a > 52 || d < 9) return null;
+        let near = 99; for (const q of ribs) near = Math.min(near, Math.abs(a - q));
+        const rib = near * Math.PI / 180 * d < 0.75, edge = 25.5 - Math.min(11, near) * 0.42 - Math.max(0, a) * 0.09;
+        if (d > edge + (rib ? 1.8 : 0)) return null;
+        if (rib) return d > edge - 1.6 ? (hot ? "#ffffff" : "#ffd23f") : hot ? "#dff2ff" : "#8f9af5";
+        if (d > edge - 1.7) return hot ? "#9fc4ff" : "#6a76e0";
+        return d > 19 ? "#3d47ad" : "#2b3284";
+      }, "#0d0f33");
+    }
+    if (id === "bolt0" || id === "bolt1") {
+      const B = ["....##", "...##.", "..##..", ".#####", "...##.", "..##..", ".##...", ".#...."];
+      return make(8, 9, (i, j) => (B[j] || "")[i - 1] === "#" ? (id === "bolt1" ? "#ffffff" : "#ffd23f") : null, "#2a2350");
+    }
+    if (id === "ice") {
+      const half = [[8, 21, 168, 13, 5], [8, 17, 192, 17, 6], [9, 13, 212, 19, 6.5], [12, 10, 232, 17, 6], [16, 8, 250, 15, 6]].map(([x2, y2, d, l, w]) => [x2 + 11.5, y2, d, l, w]);
+      return make(64, 44, (i, j) => { const m = i < 32 ? i : 63 - i; for (const q of half) { const v = shard(m, j, q); if (v) return v; } return null; }, "#1f4f6e");
+    }
+    if (id === "beard") {
+      const L = [4, 6, 5, 8, 9.5, 8, 9, 6, 5, 3];
+      return make(24, 14, (i, j) => { if (i < 1 || i > 22) return null; if (j < 2) return "#a9e0f6"; for (let k = 0; k < L.length; k++) { const v = shard(i, j, [2.6 + k * 2.1, 1, 90, L[k] + 2, 3]); if (v) return k % 2 ? "#eefbff" : i - 2.6 - k * 2.1 > 0 ? "#5fa9cc" : "#a9e0f6"; } return null; }, "#1f4f6e");
+    }
+    // the cap follows the skull's own top edge, so it can never hang in the air
+    const drip = [2, 3, 3, 2, 4, 3, 2, 2, 3, 2, 2, 4, 3, 2, 3];
+    return make(40, 12, (i, j) => { let top = 0; while (top < 12 && (KING_SKULL[top] || "")[i] === ".") top++; const n = drip[i % drip.length]; return top > 8 || j < top || j >= top + n ? null : j === top + n - 1 ? "#a9e0f6" : "#eefbff"; });
+  }
+  // the parts his head hides the roots of
+  function titanBack(id, x, y, now) {
+    if (id === "storm") cx.drawImage(gearArt("frill" + (stormHot(now) ? 1 : 0)), x - 12 * KS, y - 8 * KS);
+    if (id === "frost") cx.drawImage(gearArt("ice"), x - 12 * KS, y - 8 * KS);
+  }
   // no two titans share a silhouette: horns, lightning fins, an ice beard, a crown
   function titanGear(id, x, y, open, now) {
     const px = (i, j, w, hh, c) => { cx.fillStyle = c; cx.fillRect(x + i * KS, y + j * KS, w * KS, hh * KS); };
@@ -5814,14 +5873,11 @@
     if (id === "ember") {
       [[-1, 7, 4, 4], [-4, 5, 4, 4], [-7, 2, 4, 5], [-8, -2, 3, 5], [-7, -5, 2, 4]].forEach(([i, j, w, hh], k) => { both(i - .5, j - .5, w + 1, hh + 1, "#1d0805"); both(i, j, w, hh, ["#5c2a1a", "#7d3a22", "#a8532c", "#e8842c", "#ffd23f"][k]); });
       for (let k = 0; k < 8; k++) { const t = (now / 900 + k / 8) % 1; cx.globalAlpha = 1 - t; both(14 - t * 9 + (k % 3), 15 - t * 16, 2 + t * 2, 2 + t * 2, k % 2 ? "#4a3a38" : "#6d5a55", true); } cx.globalAlpha = 1;
-    } else if (id === "storm") {
-      const hot = ((now / 120) | 0) % 7 < 2;
-      for (let k = 0; k < 4; k++) { const n = 9 - k * 1.6; both(-n + 1, 4 + k * 5, n, 3, "#12164a"); both(-n + 2, 4.5 + k * 5, n - 1, 1.6, hot ? "#eaf6ff" : "#7a86f0"); both(-n, 2.5 + k * 5, 2.2, 3, hot ? "#ffffff" : "#ffd23f"); }
-      [[19, 1], [18, 3], [20, 5], [19, 7]].forEach(([i, j]) => px(i, j, 2, 2.4, hot ? "#ffffff" : "#ffd23f"));
-    } else if (id === "frost") {
-      const jy = 28 + open / KS;
-      for (let k = 0; k < 9; k++) { const n = 4 + (k * 5) % 7 + (k > 2 && k < 6 ? 4 : 0); px(8 + k * 2.7, jy, 2.4, n, "#2b6f92"); px(8.4 + k * 2.7, jy, 1.6, n - 1, k % 2 ? "#d8f4ff" : "#9fdcf5"); }
-      [[-3, 9, 5], [-5, 4, 6], [-2, 1, 5]].forEach(([i, j, w]) => { both(i, j, w, 3.4, "#2b6f92"); both(i + .6, j + .6, w - 1, 2, "#eafaff"); });
+    } else if (id === "storm") {   // a bolt burned into his forehead
+      const hot = stormHot(now);
+      cx.drawImage(gearArt("bolt" + (hot ? 1 : 0)), x + 16 * KS, y);
+    } else if (id === "frost") {   // frost settled over the top of his skull, dripping at the edge
+      cx.drawImage(gearArt("cap"), x, y);
     } else if (id === "king") {
       for (let k = 0; k < 5; k++) { px(9 + k * 4.6, -5, 3, 5, "#1d0805"); px(9.5 + k * 4.6, -4.5, 2, 5, "#ffd23f"); }
       px(8.5, -1, 23, 4, "#1d0805"); px(9, -.5, 22, 3, "#e8a820"); for (let k = 0; k < 4; k++) px(11 + k * 5, .2, 1.8, 1.6, k % 2 ? "#4db4ff" : "#e23b2e");
@@ -5851,11 +5907,13 @@
     }
     // the head: skull, mouth (tongue when open), jaw
     cx.save(); cx.imageSmoothingEnabled = false;
+    titanBack(h.titan, Math.round(Z.headX), Math.round(Z.headY), now);
     cx.drawImage(art.skull, Math.round(Z.headX), Math.round(Z.headY));
     if (Z.open > 0) {
       cx.fillStyle = "#3a0a0e"; cx.fillRect(Math.round(Z.headX + 9 * KS), Math.round(Z.headY + 22 * KS), 22 * KS, Math.round(Z.open));
       cx.fillStyle = "#8a2a2a"; cx.fillRect(Math.round(Z.headX + 14 * KS), Math.round(Z.headY + 22 * KS + Z.open * 0.45), 12 * KS, Math.round(Z.open * 0.55));
     }
+    if (h.titan === "frost") cx.drawImage(gearArt("beard"), Math.round(Z.headX) + 8 * KS, Math.round(Z.headY + 27 * KS + Z.open));
     cx.drawImage(art.jaw, Math.round(Z.headX), Math.round(Z.headY + 22 * KS + Z.open));
     titanGear(h.titan, Math.round(Z.headX), Math.round(Z.headY), Math.round(Z.open), now);
     if (h.flash > 0) { cx.fillStyle = "rgba(255,255,255," + (0.45 * h.flash / 0.16) + ")"; cx.fillRect(Math.round(Z.head.x), Math.round(Z.head.y), Z.head.w, Z.head.h + Z.open + 8 * KS); }
@@ -5864,7 +5922,9 @@
     const pulse = 0.3 + 0.3 * Math.sin(now / 90) + (h.atk && h.atk.kind === "bite" ? 0.3 : 0);
     const look = clamp((h.px - (Z.headX + 20 * KS)) / 420, -1, 1);
     for (const e of Z.eyes) {
-      cx.fillStyle = "rgba(" + T.eye + "," + Math.min(0.8, pulse) + ")"; cx.fillRect(Math.round(e.x) - 5, Math.round(e.y) - 5, e.w + 10, e.h + 10);
+      cx.fillStyle = "rgba(" + T.eye + "," + Math.min(0.8, pulse) * (T.iris ? 0.6 : 1) + ")";
+      if (T.iris) { cx.beginPath(); cx.rect(Math.round(e.x) - 5, Math.round(e.y) - 5, e.w + 10, e.h + 10); cx.rect(Math.round(e.x), Math.round(e.y), e.w, e.h); cx.fill("evenodd"); }   // around the eye, never over it
+      else cx.fillRect(Math.round(e.x) - 5, Math.round(e.y) - 5, e.w + 10, e.h + 10);
       cx.fillStyle = "#1a0a06"; cx.fillRect(Math.round(e.x + e.w / 2 - 4 + look * 11), Math.round(e.y + 8), 8, 8);
       cx.fillStyle = "#ffd23f"; cx.fillRect(Math.round(e.x + e.w / 2 - 4 + look * 11), Math.round(e.y + 8), 3, 3);
     }
@@ -15543,8 +15603,8 @@
   // week later if he beats you, and leaves a relic the first time he loses.
   const TITANS = {
     ember: { name: "OLD SMOKEY", kind: "THE VOLCANO TITAN", from: 4, to: 8, hp: 14, tint: "#d8431f", mix: 0.42, sky: "#2a0d08", eye: "255,170,30", relic: "EMBER TOOTH", perk: "RAMPAGE STARTS 30% FULL", tip: "HIS CLAWS LEAVE FIRE ON THE WALL" },
-    storm: { name: "THUNDERJAW", kind: "THE STORM TITAN", from: 9, to: 13, hp: 16, tint: "#4a55c8", mix: 0.5, sky: "#0b0d2c", eye: "120,200,255", relic: "STORM SCALE", perk: "+8 ENERGY FOR EVERYONE EACH WEEK", tip: "HE ALWAYS STRIKES TWICE" },
-    frost: { name: "THE BIG CHILL", kind: "THE ICE TITAN", from: 14, to: 17, hp: 16, tint: "#9fdcf5", mix: 0.62, sky: "#0c2233", eye: "190,250,255", relic: "FROST CLAW", perk: "BAD WEATHER CAN'T SLOW YOUR TEAM", tip: "THE WALL IS SOLID ICE" },
+    storm: { name: "THUNDERJAW", kind: "THE STORM TITAN", from: 9, to: 13, hp: 16, tint: "#4a55c8", mix: 0.5, sky: "#0b0d2c", eye: "120,200,255", iris: "#35c8ff", relic: "STORM SCALE", perk: "+8 ENERGY FOR EVERYONE EACH WEEK", tip: "HE ALWAYS STRIKES TWICE" },
+    frost: { name: "THE BIG CHILL", kind: "THE ICE TITAN", from: 14, to: 17, hp: 16, tint: "#9fdcf5", mix: 0.62, sky: "#0c2233", eye: "190,250,255", iris: "#1f7fd6", relic: "FROST CLAW", perk: "BAD WEATHER CAN'T SLOW YOUR TEAM", tip: "THE WALL IS SOLID ICE" },
     king: { name: "THE KING", kind: "LAST OF THE TITANS", from: 18, to: 99, hp: 18, tint: null, mix: 0, sky: "#070d1c", eye: "255,40,20", relic: "KING'S CROWN", perk: "+2 BONES FOR EVERY WIN", tip: "AIM FOR THE EYES AND THE MOUTH" },
   };
   function titanDue(z) {
