@@ -114,7 +114,9 @@ def build(folder=None):
     stats = {s["player_id"]: s for s in load("stats", folder)}
 
     mad = json.loads((HERE / "data" / "madden_ratings.json").read_text(encoding="utf-8"))
-    fresh = mad["fetched"] >= MADDEN_NOW
+    # EA's public feed still served last season's final ratings on 25 Dec 2026, so
+    # a new download date proves nothing. This year's rookies have to be in it.
+    fresh = mad["fetched"] >= MADDEN_NOW and any(p["key"] == "fernando mendoza" for p in mad["players"])
     idx = collections.defaultdict(list)
     pool = collections.defaultdict(list)
     for p in mad["players"]:
