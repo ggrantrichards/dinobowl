@@ -26,6 +26,20 @@ STARTERS = {  # Madden ratings, except the rookie (no rating yet: our estimate)
 }
 
 
+# The 32 the owner signed off. build_rosters.py keeps each of them while he is
+# still on the team, hurt or not; only a man who is gone loses the job.
+APPROVED = {
+    "ARI": "Gardner Minshew", "ATL": "Michael Penix", "BAL": "Lamar Jackson", "BUF": "Josh Allen",
+    "CAR": "Bryce Young", "CHI": "Caleb Williams", "CIN": "Joe Burrow", "CLE": "Shedeur Sanders",
+    "DAL": "Dak Prescott", "DEN": "Bo Nix", "DET": "Jared Goff", "GB": "Jordan Love",
+    "HOU": "C.J. Stroud", "IND": "Anthony Richardson", "JAX": "Trevor Lawrence", "KC": "Patrick Mahomes",
+    "LA": "Matthew Stafford", "LAC": "Justin Herbert", "LV": "Fernando Mendoza", "MIA": "Malik Willis",
+    "MIN": "Kirk Cousins", "NE": "Drake Maye", "NO": "Tyler Shough", "NYG": "Jaxson Dart",
+    "NYJ": "Geno Smith", "PHI": "Jalen Hurts", "PIT": "Mason Rudolph", "SEA": "Sam Darnold",
+    "SF": "Brock Purdy", "TB": "Baker Mayfield", "TEN": "Cam Ward", "WAS": "Jayden Daniels",
+}
+
+
 def _qb(name, vals):
     return dict({"name": name, "pos": "QB", "role": "QB", "stats": {}}, **dict(zip(F, vals)))
 

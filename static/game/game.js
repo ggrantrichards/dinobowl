@@ -253,11 +253,11 @@
   // one apex rampager per franchise (the biggest, baddest dino on the roster);
   // role decides which starter transforms — some teams rampage on DEFENSE
   const APEX_ROLE = {
-    ARI: "TE", ATL: "RB", BAL: "QB", BUF: "QB", CAR: "EDGE", CHI: "LB",
-    CIN: "WR1", CLE: "EDGE", DAL: "EDGE", DEN: "CB", DET: "RB", GB: "LB",
-    HOU: "WR1", IND: "RB", JAX: "EDGE", KC: "DL", LA: "DL", LAC: "EDGE",
-    LV: "EDGE", MIA: "RB", MIN: "WR1", NE: "CB", NO: "RB", NYG: "DL",
-    NYJ: "CB", PHI: "RB", PIT: "EDGE", SEA: "LB", SF: "LB", TB: "LB",
+    ARI: "TE", ATL: "RB", BAL: "QB", BUF: "QB", CAR: "DL", CHI: "DL",
+    CIN: "WR1", CLE: "CB", DAL: "WR1", DEN: "CB", DET: "RB", GB: "EDGE",
+    HOU: "WR1", IND: "RB", JAX: "EDGE", KC: "DL", LA: "EDGE", LAC: "EDGE",
+    LV: "EDGE", MIA: "RB", MIN: "WR1", NE: "CB", NO: "WR1", NYG: "WR1",
+    NYJ: "S", PHI: "RB", PIT: "EDGE", SEA: "LB", SF: "LB", TB: "RB",
     TEN: "RB", WAS: "QB",
   };
   const APEX_DEF_ROLES = ["EDGE", "DL", "LB", "CB", "S"];
@@ -279,19 +279,19 @@
   const RAMPAGERS = {
     ARI: ["Trey McBride", "redzone"], ATL: ["Bijan Robinson", "yac"],
     BAL: ["Lamar Jackson", "escape"], BUF: ["Josh Allen", "cannon"],
-    CAR: ["Jadeveon Clowney", "sack"], CHI: ["Tremaine Edmunds", "tackle"],
-    CIN: ["Ja'Marr Chase", "burner"], CLE: ["Myles Garrett", "sack"],
-    DAL: ["Micah Parsons", "sack"], DEN: ["Pat Surtain II", "ballhawk"],
-    DET: ["Jahmyr Gibbs", "yac"], GB: ["Quay Walker", "tackle"],
+    CAR: ["Derrick Brown", "wall"], CHI: ["Jeffery Simmons", "wall"],
+    CIN: ["Ja'Marr Chase", "burner"], CLE: ["Denzel Ward", "ballhawk"],
+    DAL: ["CeeDee Lamb", "burner"], DEN: ["Pat Surtain II", "ballhawk"],
+    DET: ["Jahmyr Gibbs", "yac"], GB: ["Micah Parsons", "sack"],
     HOU: ["Nico Collins", "burner"], IND: ["Jonathan Taylor", "truck"],
     JAX: ["Josh Hines-Allen", "sack"], KC: ["Chris Jones", "wall"],
-    LA: ["Kobie Turner", "wall"], LAC: ["Khalil Mack", "sack"],
+    LA: ["Myles Garrett", "sack"], LAC: ["Khalil Mack", "sack"],
     LV: ["Maxx Crosby", "sack"], MIA: ["De'Von Achane", "burner"],
     MIN: ["Justin Jefferson", "burner"], NE: ["Christian Gonzalez", "ballhawk"],
-    NO: ["Alvin Kamara", "yac"], NYG: ["Dexter Lawrence", "wall"],
-    NYJ: ["Sauce Gardner", "ballhawk"], PHI: ["Saquon Barkley", "truck"],
+    NO: ["Chris Olave", "burner"], NYG: ["Malik Nabers", "burner"],
+    NYJ: ["Minkah Fitzpatrick", "ballhawk"], PHI: ["Saquon Barkley", "truck"],
     PIT: ["T.J. Watt", "sack"], SEA: ["Ernest Jones", "tackle"],
-    SF: ["Fred Warner", "tackle"], TB: ["Lavonte David", "tackle"],
+    SF: ["Fred Warner", "tackle"], TB: ["Bucky Irving", "yac"],
     TEN: ["Tony Pollard", "truck"], WAS: ["Jayden Daniels", "escape"],
   };
   const passiveOf = (abbr) => (RAMPAGERS[abbr] || [null, "truck"])[1];
@@ -1191,7 +1191,7 @@
   const settingSet = (key, on) => { try { localStorage.setItem(key, on ? "1" : "0"); } catch (_) { } };
   G.coachMode = settingOn("dinobowl_coach", true);        // play-call cards (default ON)
   G.playDefense = settingOn("dinobowl_playdef", true);    // play your defensive snaps
-  G.halftimeShow = settingOn("dinobowl_halfshow", false); // mascot minigames at the half
+  G.halftimeShow = settingOn("dinobowl_halfshow", true); // mascot minigames at the half
   G.crt = settingOn("dinobowl_crt", false);               // scanline overlay (default OFF)
   applyCrt();
   try { G.qlen = Number(localStorage.getItem("dinobowl_qlen")) || 120; } catch (_) { G.qlen = 120; }
@@ -3989,17 +3989,25 @@
     // and give it that franchise star's signature passive ability
     const offApex = APEX_ROLE[offAb], defApex = APEX_ROLE[defAb];
     // ...unless somebody else has the job now (signed, drafted, or filling in)
+    // He is a real man on this roster: if he lines up at another spot, the two trade
+    // places, so he brings his own ratings and nobody is on the field twice.
+    const callUp = (e, star) => {
+      const o = P.find((q) => q !== e && q.team === e.team && q.name === star);
+      if (o) for (const k of ["spd", "hands", "agi", "acc", "arm", "tkl", "str", "jump", "stam", "stiff", "blk"]) { const v = e[k]; e[k] = o[k]; o[k] = v; }
+      if (o) o.name = e.name;
+      e.name = star;
+    };
     const newMan = (n) => offR.offense.concat(defR.defense || []).some((p) => p.added && p.name === n);
     for (const e of P) {
       if (e.team === "off" && !APEX_DEF_ROLES.includes(offApex) && e.role === offApex) {
         e.apex = true; e.passive = passiveOf(offAb);
-        if (RAMPAGERS[offAb] && !newMan(e.name)) e.name = RAMPAGERS[offAb][0];   // the rampager IS the star
+        if (RAMPAGERS[offAb] && !newMan(e.name)) callUp(e, RAMPAGERS[offAb][0]);   // the rampager IS the star
       }
       if (e.team === "def" && APEX_DEF_ROLES.includes(defApex) &&
         (e.role === defApex || (defApex === "EDGE" && e.role === "EDGE") || (defApex === "DL" && e.role === "DL"))) {
         if (!P.some((o) => o.apex && o.team === "def")) {
           e.apex = true; e.passive = passiveOf(defAb);
-          if (RAMPAGERS[defAb] && !newMan(e.name)) e.name = RAMPAGERS[defAb][0];
+          if (RAMPAGERS[defAb] && !newMan(e.name)) callUp(e, RAMPAGERS[defAb][0]);
         }
       }
     }
@@ -4169,7 +4177,7 @@
     // latch resets where the play resets.
     clearCelebration();
     G.zeroBannerPlay = null;
-    for (const e of G.players) { e.punchedThisPlay = false; e.punchRolled = false; e.pressDone = false; e.fdCeleb = 0; e.hasThrown = false; e.canPass = false; e.pancakeDone = false; e.beatenT = 0; e.wonCutT = 0; e.moveAt = null; e.cutHeld = false; e.armOnly = false; e.stalkT = 0; e.climbTo = null; e.jukeConsidered = null; e.stiffConsidered = null; e.jukePlantT = 0; e.stiffPlantT = 0; e.qbRampT = null; }
+    for (const e of G.players) { e.punchedThisPlay = false; e.punchRolled = false; e.pressDone = false; e.fdCeleb = 0; e.hasThrown = false; e.canPass = false; e.pancakeDone = false; e.beatenT = 0; e.wonCutT = 0; e.moveAt = null; e.steered = false; e.cutHeld = false; e.armOnly = false; e.stalkT = 0; e.climbTo = null; e.jukeConsidered = null; e.stiffConsidered = null; e.jukePlantT = 0; e.stiffPlantT = 0; e.qbRampT = null; }
     // The takedown ledger, the escape ledger and the per-play contact clock are
     // latches, so they reset where the play resets — LESSON #20, which is exactly
     // what the loop above already exists to honour.
@@ -8103,7 +8111,7 @@
   // and the stick turn. The play underneath is the same simulation, so the
   // tackles, speeds and yards are the ones every other run gets.
   // Real time, nobody moved, nobody sped up (owner, same day).
-  const CHASE = { D: 92, F: 276, HOR: 172, H: 92, START_YD: 0, LEFT_YD: 8, MEN: 2, CLEAR: 155, FAR: 20 * YPX, ROOM: 26,
+  const CHASE = { D: 92, F: 276, HOR: 172, H: 92, START_YD: 0, LEFT_YD: 8, MEN: 3, CLEAR: 112, FAR: 20 * YPX, ROOM: 26,
     CUT: 112, DEAD_ON: 7, SIDE: 16, GAIN: 1.12, SWING: 0.28, HOLD: 0.7, SHOW: 34 * YPX };
   const chaseOn = () => !!G.chase;
   const chaseTurned = () => chaseOn() && G.chase.v > 0.5;   // past halfway the stick turns with the picture
@@ -8123,7 +8131,7 @@
     if (G.chaseUsed || G.chaseOff || Net.role || G.humanB || G.patMode || G.state !== "live" || G.phase !== "carry" || !c || !offenseIsUser() ||
       c !== G.controlled || c.team !== "off" || c.grappledT > 0 || c.proneT > 0 || c.diveT > 0 || c.role === "QB") return;
     if (c.x < xAtYd(G.losYd) + CHASE.START_YD * YPX || c.x > xAtYd(100 - CHASE.LEFT_YD)) return;
-    if (c.moveAt == null) return;   // hands off, it is just a run: 2 scores in 56 drives said so
+    if (!c.steered) return;   // hands off, it is just a run: 2 scores in 56 drives said so. Any steering at all counts.
     // there has to be somebody IN FRONT to beat, far enough off to see him coming
     const men = chaseMen(c);
     if (!men.length || men.length > CHASE.MEN || men.some((p) => dist(p, c) < CHASE.CLEAR || p.x - c.x > CHASE.FAR || p.x < c.x + 40)) return;
@@ -9170,6 +9178,7 @@
         if (e.cutCd > 0) e.cutCd -= dt;
         if (e.cutSlowT > 0) e.cutSlowT -= dt;
         const wantCut = Math.abs(d.y) > 0.35;
+        if (d.x || d.y) e.steered = true;
         // holding the stick is steering. Only a fresh press is a MOVE: held down it
         // re-cut every 0.34s and beat whoever happened by, better than timing did.
         const fresh = wantCut && !e.cutHeld;
@@ -12537,7 +12546,7 @@
     const c = G.carrier;
     if (G.state !== "live" || G.phase !== "carry" || !c || G.drillNo === G.playNo) return;
     G.drillNo = G.playNo;
-    c.moveAt = G.playT; c.x = xAtYd(G.losYd) + CHASE.START_YD * YPX + 2; c.y = MID; c.grappledT = 0; c.tackleAcc = 0;
+    c.moveAt = G.playT; c.steered = true; c.x = xAtYd(G.losYd) + CHASE.START_YD * YPX + 2; c.y = MID; c.grappledT = 0; c.tackleAcc = 0;
     const order = G.players.filter((p) => p.team === "def").sort((a, b) => (["S", "CB", "LB"].indexOf(b.role)) - (["S", "CB", "LB"].indexOf(a.role)) || b.spd - a.spd);
     const front = order.slice(0, 1 + (Math.random() * 2 | 0));
     for (const p of G.players) {
@@ -14075,10 +14084,10 @@
   };
   const LEGEND_LOOK = {
     ARI: "sand headband wristband", ATL: "ink dreads goldvisor", BAL: "ink speed visor sleeve chain", BUF: "moss bigarm eyeblack cape",
-    CAR: "plum spikes eyeblack", CHI: "slate chain sleeve", CIN: "ink shades goldtooth chain", CLE: "ash spikes warpaint",
+    CAR: "plum spikes eyeblack", CHI: "slate chain sleeve", CIN: "ink shades goldtooth chain", CLE: "olive beard headband",
     DAL: "mint bolt eyeblack", DEN: "slate shades ice", DET: "bone speed goldvisor", GB: "gold cheese sleeve",
     HOU: "coral chain visor", IND: "sand headband towel", JAX: "coral spikes scar", KC: "ink flame goldtooth",
-    LA: "olive beard headband", LAC: "gold beard spikes", LV: "bone mohawk eyeblack", MIA: "plum speed shades",
+    LA: "ash spikes warpaint", LAC: "gold beard spikes", LV: "bone mohawk eyeblack", MIA: "plum speed shades",
     MIN: "gold shades chain cape", NE: "sky shades towel", NO: "moss dreads goldtooth", NYG: "rust flame crown",
     NYJ: "ink chain ice shades", PHI: "ash bigarm visor", PIT: "ash headband scar", SEA: "sand chain eyeblack",
     SF: "slate visor warpaint", TB: "bone headband crown", TEN: "coral speed sleeve", WAS: "sky dreads vr cape",
