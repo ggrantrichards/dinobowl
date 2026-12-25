@@ -260,3 +260,12 @@ before touching physics, animation, clock, or audio code.
     Found on the way: dealt card NAMES were written into `recentOff`, the log
     of what you called, so in-game scouting had never worked. Cards now use
     `dealtOff`.
+40. **The breakaway view turns the camera and nothing else.** `chaseCam(v)` is
+    one projection whose ends are the side view and the view from behind, so
+    the swing cannot move anybody. Real time, no defender boosts (owner). What
+    it took to be worth having: a man actually IN FRONT (`CLEAR`..`FAR`), the
+    last men running straight at him instead of `pursue()` (which made them
+    backpedal on the lead point), and no unseen endings (wings, a safety who
+    arrives from off camera in the first beat). Dodge AWAY from him; into him or
+    nothing must fail. Check good, wrong AND idle pilots. `?breakaway` in the
+    address bar plays nothing else. `tests/test_breakaway.js`.

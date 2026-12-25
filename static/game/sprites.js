@@ -2276,7 +2276,80 @@
     return c;
   }
 
-  window.DinoSprites = { CELLS, GROUND,
+  // ---- THE BREAKAWAY VIEW ---------------------------------------------------
+  // The same dinosaurs seen from straight behind (your runner) or head on (the
+  // men coming at him). 28 cells square, feet on row 26, symmetric about the
+  // middle, with each species' own horns, frill, sail or plates on top.
+  const END = 28, END_GROUND = 26;
+  function endCel(key, jersey, helmet, u, front, fi) {
+    const B = BUDS[key] || BUDS.troodon, [b, d, l, p] = B.hide, N = END, cream = "#f6ecd0";
+    const P = mix(p, "#101018", .3), hel2 = mix(helmet, lumOf(helmet) > 60 ? "#101018" : "#ffffff", .3), jer2 = mix(jersey, "#101018", .28);
+    const g = Array.from({ length: N }, () => Array(N).fill(null));
+    const set = (x, y, c) => { x = Math.round(x); y = Math.round(y); if (c && x >= 0 && x < N && y >= 0 && y < N) g[y][x] = c; };
+    const box = (x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) set(x + i, y + j, c); };
+    // mir: the same box on both sides, `off` cells out from the middle
+    const mir = (off, y, w, h, c) => { box(14 + off, y, w, h, c); box(14 - off - w, y, w, h, c); };
+    const mid = (y, half, h, c) => box(14 - half, y, half * 2, h, c);
+    const big = B.quad || key === "trex" || key === "deino" || key === "allo", bw = B.quad ? 7 : big ? 6 : 5;
+    const up = [0, 2, 0, 0][fi], up2 = [0, 0, 0, 2][fi], bob = fi % 2, by = 15 - bob, hy = 3 - bob;
+    // what stands up behind him, as far as this side can see it
+    const wings = () => { mir(bw, by, 3, 8, b); mir(bw + 1, by + 1, 2, 8, p); mir(bw + 3, by + 3, 1, 5, P); };
+    const plates = () => { for (const [y, h] of [[by - 3, 2], [by + 1, 2], [by + 5, 1]]) { mid(y, h, 1, p); mid(y + 1, h + 1, 2, P); mid(y + 1, h, 2, p); } };
+    if (key === "spino" && front) { mid(hy - 3, 2, 12, p); mid(hy - 2, 1, 10, P); }
+    if (key === "quetz") wings();
+    // legs: thick thighs, one foot up
+    const lt = big ? 4 : 3;
+    box(14 - bw, by + 7, lt, 26 - up - by - 7, b); box(14 + bw - lt, by + 7, lt, 26 - up2 - by - 7, b);
+    box(14 - bw - 1, 26 - up, lt + 1, 1, up && !front ? l : d); box(14 + bw - lt, 26 - up2, lt + 1, 1, up2 && !front ? l : d);
+    // body
+    mid(by, bw - 1, 1, jersey); mid(by + 1, bw, 5, jersey); mid(by + 6, bw - 1, 2, front ? l : b);
+    mir(bw - 1, by + 1, 1, 5, jer2);
+    if (front) { mid(by + 4, bw - 2, 3, l); }
+    else {
+      mid(by + 1, 1, 4, "#f4f6f1");                                        // his number
+      const sw = [2, 5, -2, -5][fi];                                        // tail swings with the stride
+      for (let i = 0; i < 6; i++) { const w = i < 2 ? 2 : 1; box(14 - w + sw * i / 5, by + 6 + i * .8, w * 2, 2, i % 2 ? d : mix(b, d, .35)); }
+      if (B.quill || key === "troodon") box(13 + sw, by + 11, 2, 1, p);
+      if (key === "stego") { plates(); set(12 + sw, by + 11, cream); set(15 + sw, by + 11, cream); }
+      if (key === "deino") plates();
+      if (key === "spino") { mid(hy + 2, 1, 14, P); mid(hy + 1, 2, 11, p); for (let y = hy + 2; y < hy + 12; y += 2) mid(y, 1, 1, P); }
+    }
+    // arms pumping
+    if (!B.quad && !B.wing) {
+      const a = [0, 1, 0, -1][fi];
+      box(14 - bw - 2, by + 2 + a, 2, 4, mix(b, d, .45)); box(14 + bw, by + 2 - a, 2, 4, mix(b, d, .45));
+      if (B.claws) { box(14 - bw - 3, by + 5 + a, 2, 2, cream); box(14 + bw + 1, by + 5 - a, 2, 2, cream); }
+    }
+    // the head: helmet all round from behind, face showing from the front
+    const hw = key === "stego" ? 5 : big ? 8 : 7, hh = key === "stego" ? 8 : 12;
+    if (key === "trike") { mid(hy - 1, 9, 9, p); mid(hy - 2, 7, 11, p); mid(hy, 8, 8, front ? b : helmet); }
+    if (key === "quetz") { mid(hy - 3, 1, 4, p); }
+    if (!(key === "spino" && !front) && !(key === "stego" && !front)) {
+      const top = helmet;
+      mid(hy, hw - 3, 1, top); mid(hy + 1, hw - 1, 2, top); mid(hy + 3, hw, hh - 6, top); mid(hy + hh - 3, hw - 1, 2, front ? b : top); mid(hy + hh - 1, hw - 2, 1, front ? d : b);
+      if (!front) { mid(hy, 1, hh - 1, hel2); mir(hw - 3, hy + 5, 1, 2, hel2); }
+    } else if (key === "spino") { mir(1, hy + 1, 5, 9, helmet); mir(6, hy + 3, 1, 6, helmet); mir(1, hy + 10, 4, 1, b); mir(4, hy + 5, 1, 2, hel2); }
+    if (front) {
+      const fy = hy + (key === "stego" ? 3 : 4), fh = hh - (key === "stego" ? 4 : 5);
+      mid(fy, hw - 2, fh, b); mid(fy + fh - 3, hw - 3, 3, l);
+      mir(2, fy + 1, 2, 3, "#ffffff"); mir(2, fy + 1, 1, 3, "#14141c");
+      mir(1, fy, 4, 1, d);                                                // a scowl, not a stare
+      mir(0, fy + fh - 3, 1, 1, d);
+      mid(fy + fh - 1, hw - 3, 1, d); mir(1, fy + fh - 1, 1, 1, "#ffffff"); mir(hw - 5, fy + fh - 1, 1, 1, "#ffffff");
+    }
+    if (key === "trike") { mir(3, hy - 3, 1, 6, cream); mir(4, hy - 4, 1, 4, cream); if (front) mid(hy + 7, 1, 2, cream); }
+    if (key === "carno") { mir(4, hy - 2, 3, 3, cream); mir(6, hy - 3, 2, 2, cream); }
+    if (key === "pachy") { mid(hy - 1, 5, 4, cream); mid(hy - 2, 3, 1, cream); for (let x = 0; x < 6; x += 2) mir(x, hy + 3, 1, 1, p); }
+    if (key === "allo") { mir(2, hy - 2, 2, 3, p); mir(3, hy - 3, 1, 1, P); }
+    if (key === "veloci" || key === "deinony") { mir(hw - 1, hy + 2, 2, 1, p); mir(hw, hy + 5, 2, 1, p); mid(hy - 2, 1, 2, p); }
+    const c = makeCanvas(N * u, N * u), x = c.getContext("2d"), ink = Math.max(1, Math.round(u / 2));
+    x.fillStyle = "#10141f";
+    g.forEach((r, j) => r.forEach((q, i) => { if (q) x.fillRect(i * u - ink, j * u - ink, u + 2 * ink, u + 2 * ink); }));
+    g.forEach((r, j) => r.forEach((q, i) => { if (q) { x.fillStyle = q; x.fillRect(i * u, j * u, u, u); } }));
+    return c;
+  }
+
+  window.DinoSprites = { CELLS, GROUND, END, END_GROUND, endCel,
     buildTeamSprites, buildSpeciesSprites, buildFanSprites, buildBall, buildSnowball, drawMap, makeCanvas,
     SPECIES_KEYS, FAN_SPECIES_KEYS, COMPACT_ACTION_KEYS,
   };

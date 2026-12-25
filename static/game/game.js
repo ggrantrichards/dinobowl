@@ -812,6 +812,7 @@
     // team record the exact same canvas renderer used in a match without
     // relying on random drive outcomes to inspect a tackle or high-point grab.
     qaMode: new URLSearchParams(location.search).has("qa"),
+    drill: new URLSearchParams(location.search).has("breakaway"),
     // `?qa=1&capture=1` keeps the deterministic review scene but removes
     // review-only chrome from a rendered GIF. Production play continues to
     // show its normal ball indicator and carrier name.
@@ -1014,7 +1015,7 @@
   const HEAD_ON = 4, HEAD_ON_LEGS = 0.3, MOVE_T = 0.6;
   const KEYED_MOVE = 0.45;   // against a stacked box they are waiting for the cut
   const headOn = (c) => offenseIsUser() && c.team === "off" && (c.role === "RB" || c.role === "FB") && c.catchT == null &&
-    !!(G.curPlay && G.curPlay.type === "run") && !(c.moveAt != null && G.playT - c.moveAt < MOVE_T) && !(c.wonCutT > 0);
+    !!(G.curPlay && G.curPlay.type === "run") && (chaseOn() || !(c.moveAt != null && G.playT - c.moveAt < MOVE_T)) && !(c.wonCutT > 0);
   // A SPIN OFF A BLOCK ALWAYS MAKES PROGRESS. See the SHIFT handler.
   const SPIN_CHUNK_BASE = 0.42;       // fraction of the grind it pours
   const SPIN_CHUNK_PER_STR = 1 / 90;
@@ -1821,6 +1822,11 @@
   // Whose sticks move this dino: the side that controls him, which online is
   // not always the person sitting at this machine.
   const kdir = (e) => {
+    const v = stickDir(e);
+    // behind the runner, right is right: the screen has turned a quarter turn
+    return chaseTurned() && e && e === G.chase.e ? { x: -v.y, y: v.x } : v;
+  };
+  const stickDir = (e) => {
     const side = (e && e.ctrlSide) || actorSide();
     const K = sideKeys(side);
     if (side === mySide() && G.touchMove && (G.touchMove.x || G.touchMove.y)) return { x: G.touchMove.x, y: G.touchMove.y };
@@ -4131,6 +4137,7 @@
     }
     G.playNo = (G.playNo || 0) + 1;
     G.flickerDone = false; G.lateralHinted = false; G.breakawayCalled = false;
+    G.chase = null; G.chaseUsed = false;
     // a safety who flew last play starts this one on an empty tank —
     // the wings need about a second to recharge before a long flight
     if (G.soarSpent && G.soarSpent.play === G.playNo - 1) {
@@ -7612,7 +7619,7 @@
       // ...as a DOUBLE-tap. It used to fire on the first press, and a dive ends
       // the play, so anyone pressing "run forward" whistled himself dead (40 of
       // 40 staged runs). E / CTRL stay the one-press dive.
-      if ((k === "e" || k === "control" || ((k === "d" || k === "arrowright") && forwardDoubleTap() && iAmOnOffense() &&
+      if ((k === "e" || k === "control" || ((k === "d" || k === "arrowright") && !chaseTurned() && forwardDoubleTap() && iAmOnOffense() &&
         !(G.carrier && G.carrier.canPass && G.curPlay && G.curPlay.hbPass && G.carrier.x < xAtYd(G.losYd) + 4))) &&
         G.carrier && G.controlled === G.carrier) doDive(G.carrier);
       // E is the dive button on defense too (click also dives)
@@ -8076,6 +8083,9 @@
   function openFieldRate(dt) {
     let want = 1;
     const c = G.carrier;
+    // the breakaway view is real time while there is a man to beat; after that it
+    // is the open-field pace the side view has always had
+    if (G.chase && (G.chase.v < 1 || (c && chaseMen(c).some((p) => p.x - c.x < CHASE.FAR)))) return G.openRate = 1;
     if (G.state === "live" && G.phase === "carry" && c && c.proneT <= 0 && !(c.grappledT > 0) && !Net.role) {
       const fwd = c.team === "off" ? 1 : -1;
       const clear = !G.players.some((p) => p.team !== c.team && !(p.proneT > 0) &&
@@ -8087,6 +8097,70 @@
     return G.openRate;
   }
 
+  // ------------------------------------------------------- THE BREAKAWAY VIEW
+  // Owner's idea, 2026-12-25: past the line with a man or two to beat, the
+  // camera drops behind your dino and you dodge left and right. ONLY the camera
+  // and the stick turn. The play underneath is the same simulation, so the
+  // tackles, speeds and yards are the ones every other run gets.
+  // Real time, nobody moved, nobody sped up (owner, same day).
+  const CHASE = { D: 92, F: 276, HOR: 172, H: 92, START_YD: 0, LEFT_YD: 8, MEN: 2, CLEAR: 155, FAR: 20 * YPX, ROOM: 26,
+    CUT: 112, DEAD_ON: 7, SIDE: 16, GAIN: 1.12, SWING: 0.28, HOLD: 0.7, SHOW: 34 * YPX };
+  const chaseOn = () => !!G.chase;
+  const chaseTurned = () => chaseOn() && G.chase.v > 0.5;   // past halfway the stick turns with the picture
+  const chaseMen = (c) => G.players.filter((p) => p.team !== c.team && p.x > c.x - 6 && !(p.proneT > 0) && !(p.staggerT > 0) && !blockedMan(p));
+  function chaseTick(dt) {
+    const q = G.chase;
+    if (q) {
+      q.t += dt; q.cy += (q.e.y - q.cy) * Math.min(1, dt * 5);
+      // the tackle or the score is seen from here too, then the camera swings home
+      if (G.state !== "live" && G.state !== "dead") { G.chase = null; return; }
+      if (G.state === "live" ? G.carrier !== q.e : (q.out += dt) > CHASE.HOLD) q.back = true;
+      q.v = clamp(q.v + (q.back ? -dt : dt) / CHASE.SWING, 0, 1);
+      if (q.back && q.v <= 0) G.chase = null;
+      return;
+    }
+    const c = G.carrier;
+    if (G.chaseUsed || G.chaseOff || Net.role || G.humanB || G.patMode || G.state !== "live" || G.phase !== "carry" || !c || !offenseIsUser() ||
+      c !== G.controlled || c.team !== "off" || c.grappledT > 0 || c.proneT > 0 || c.diveT > 0 || c.role === "QB") return;
+    if (c.x < xAtYd(G.losYd) + CHASE.START_YD * YPX || c.x > xAtYd(100 - CHASE.LEFT_YD)) return;
+    if (c.moveAt == null) return;   // hands off, it is just a run: 2 scores in 56 drives said so
+    // there has to be somebody IN FRONT to beat, far enough off to see him coming
+    const men = chaseMen(c);
+    if (!men.length || men.length > CHASE.MEN || men.some((p) => dist(p, c) < CHASE.CLEAR || p.x - c.x > CHASE.FAR || p.x < c.x + 40)) return;
+    if (G.players.some((p) => p.team !== c.team && !(p.proneT > 0) && !(p.staggerT > 0) && (p.soarT > 0 || dist(p, c) < CHASE.ROOM))) return;
+    G.chaseUsed = true;
+    G.chase = { e: c, t: 0, v: 0, out: 0, cy: c.y, last: men.map((p) => ({ p })) };
+    sfx.juke(); crowdCheer(0.35);
+  }
+  // How defenders run while the camera is behind him, at their own speed or
+  // less. The men in front square up a step to one side, so there is a side to
+  // go; the men he has already beaten close on him slowly: it is a race.
+  function chasePursuit(e, sp, dt) {
+    const c = G.chase.e;
+    if (G.state !== "live" || G.carrier !== c || e.soarT > 0 || e.proneT > 0 || blockedMan(e)) return false;
+    const job = G.chase.last.find((j) => j.p === e);
+    if (job && e.x > c.x - 12) {
+      if (!job.side) job.side = e.y < c.y ? -1 : 1;
+      const d = dist(e, c);
+      // straight AT him, reading which way he goes. (pursue() leads the runner, so
+      // a man already in front stood on the lead point and backpedalled for 2s.)
+      const lean = d > 40 && !(c.cutT > 0) ? job.side * CHASE.SIDE : 0;
+      moveToward(e, { x: c.x, y: clamp(c.y + lean + (c.vy || 0) * Math.min(0.3, d / 260), TOP + 4, BOT - 4) }, sp, dt);
+      return true;
+    }
+    if (e.x > c.x + 6) return false;
+    moveToward(e, c, Math.min(sp, Math.max(60, Math.abs(c.vx || 0)) * CHASE.GAIN), dt);
+    return true;
+  }
+  // the men around him as he bursts through have missed; after that a chaser is
+  // real, and the marker at the foot of the screen shows him coming
+  const chaseBeaten = (e, c) => !!G.chase && c === G.chase.e && !(e.soarT > 0) && e.x < c.x - 4 && G.chase.t < 1.5 && Math.abs(c.vx || 0) > 45;
+  // the man you have to beat right now: in range, coming at you, not beaten
+  function chaseThreat() {
+    const c = G.chase && G.chase.e;
+    if (!c || G.state !== "live") return null;
+    return chaseMen(c).filter((p) => p.x > c.x && dist(p, c) < CHASE.CUT && Math.abs(p.y - c.y) < 60).sort((a, b) => dist(a, c) - dist(b, c))[0] || null;
+  }
   function loop(t) {
     const dt = Math.min(0.033, (t - lastT) / 1000 || 0.016);
     lastT = t;
@@ -8136,6 +8210,7 @@
     try {
       if (!G.qaStill) {
         const fast = openFieldRate(dt);
+        breakawayDrill(); chaseTick(dt);
         update(sdt);
         // the extra time runs as its own ordinary-sized steps, so nothing moves
         // further per tick than it does at normal speed
@@ -9116,9 +9191,13 @@
             if (df.team === e.team || df.staggerT > 0 || df.soarT > 0 || df.proneT > 0) continue;
             if (!fresh && !G.playPass) continue;
             const gap = dist(df, e);
-            if (gap >= (G.playPass ? CUT_BEAT_RANGE : RUN_CUT_RANGE)) continue;
+            const chase = chaseTurned() && G.chase.e === e;
+            if (gap >= (chase ? CHASE.CUT : G.playPass ? CUT_BEAT_RANGE : RUN_CUT_RANGE)) continue;
+            if (chase && (e.grappledT > 0 || df.x < e.x - 10)) continue;   // he has you, or he is chasing: a dodge is for the man in front
+            // from behind it is a question with a right answer: go AWAY from him
+            if (chase && Math.abs(df.y - e.y) > CHASE.DEAD_ON && Math.sign(df.y - e.y) === e.cutDir) continue;
             const closing = (df.vx * (e.x - df.x) + df.vy * (e.y - df.y)) / Math.max(1, gap);
-            if (closing <= CUT_BEAT_CLOSING) continue;
+            if (closing <= CUT_BEAT_CLOSING && !chase) continue;   // the "!" over him is a promise
             const keyed = G.runKeyed && !G.playPass && offenseIsUser() ? KEYED_MOVE : 1;
             df.staggerT = Math.max(df.staggerT || 0, (
               CUT_BEAT_STAGGER + Math.max(0, ((e.agi || 75) - (df.agi || 75))) / 240) * keyed);
@@ -9176,6 +9255,7 @@
         moveToward(e, G.ball, sp, dt); return;
       }
     }
+    if (G.chase && e.team !== G.chase.e.team && chasePursuit(e, sp, dt)) return;
     // --- AI by state
     switch (e.state) {
       case "route": {
@@ -10356,6 +10436,7 @@
   // carrier to the spot is not attempted: a truly beaten defense stays beaten
   // rather than wasting the meter on cinema.
   function cpuSoarSave(c, chase) {
+    if (G.chase) return;   // from behind the runner you would never see him coming
     if (!c) return false;
     const ahead = c.team === "off" ? 1 : -1;
     let best = null, bestT = 1e9, bestTgt = null;
@@ -10906,6 +10987,7 @@
           // (LESSON #15, LESSON #19).
           // `held` is counted inline rather than read off the wrap stamp so it
           // cannot depend on which defender this loop happens to reach first.
+          if (chaseBeaten(e, c)) continue;
           if (c.firstContactT == null) c.firstContactT = G.playT;
           let held = 0;
           for (const q of G.players) {
@@ -10948,7 +11030,8 @@
           // takedown is provably inside LESSON #23's one-second budget: last
           // possible escape 0.45s, and the grind ramp finishes a from-scratch
           // refill inside another 0.4s.
-          if (e.punching <= 0 && c.breakAcc >= 60 && !c.brokeFree &&
+          if (e.punching <= 0 && c.breakAcc >= 60 && !c.brokeFree && !chaseOn() &&   // from behind, the dodge is the escape
+             
               G.playT - c.firstContactT < 0.45) {
             c.brokeFree = true;
             c.breakAcc = 0; c.tackleAcc = 0; c.wrapClock = 0;
@@ -11688,6 +11771,12 @@
       return;
     }
 
+    if (chaseOn()) {
+      if (G.chase.v < 0.3) { drawField(); drawPlayers(); drawBall(); }   // the swing leaves from the picture you had
+      drawChase(); drawHUD(); drawTouchButtons();
+      if (G.banner) drawBanner();
+      cx.restore(); return;
+    }
     // punch-zoom wraps the WORLD only — HUD, banners, and aim UI stay 1:1
     const zoomed = G.zoom > 1.004;
     if (zoomed) {
@@ -12291,6 +12380,173 @@
     drawPixelImpactBurst(e.x - G.camX + e.dir * 7, e.y - 22, clamp(e.impactT / 0.5, 0, 1));
   }
 
+  const endCels = {};
+  function endSprite(e, front, fi) {
+    const ab = teamAbbrOf(sideOf(e)), key = e.species + ab + front + fi;
+    return endCels[key] = endCels[key] || DinoSprites.endCel(e.species, TEAMS[ab][1], TEAMS[ab][2], 6, front, fi);
+  }
+  // ONE camera for both views. The runner sits at (X, Y); u is across the
+  // picture and v is into it; `turn` spins them a quarter turn; q is how much
+  // things shrink with distance. All zeros is the side view to the pixel, all
+  // ones is behind him, so the swing is one camera moving and nobody jumps.
+  function chaseCam(v) {
+    const t = v * v * (3 - 2 * v), c = G.chase.e, a = t * Math.PI / 2, mixv = (p, q) => p + (q - p) * t;
+    const cy = mixv(c.y, G.chase.cy), X = mixv(c.x - G.camX, W / 2), Y = mixv(c.y, CHASE.HOR + CHASE.H * CHASE.F / CHASE.D);
+    const S = mixv(1, CHASE.F / CHASE.D), q = t / CHASE.D, sn = Math.sin(a), cs = Math.cos(a);
+    const uv = (x, y) => [cs * (x - c.x) + sn * (y - cy), sn * (x - c.x) - cs * (y - cy)];
+    const put = ([u, w]) => { const k = S / Math.max(0.09, 1 + q * w); return { x: X + u * k, y: Y - w * k, k }; };
+    return { t, uv, put, at: (x, y) => put(uv(x, y)), clip: (w) => 1 + q * w - 0.1, hor: q > 0 ? Y - S / q : -9999 };
+  }
+  // a patch of ground, cut off where it would pass behind the lens
+  function chaseQuad(cam, x0, y0, x1, y1, fill) {
+    const p = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => cam.uv(x, y)), out = [];
+    for (let i = 0; i < 4; i++) {
+      const a = p[i], b = p[(i + 1) % 4], da = cam.clip(a[1]), db = cam.clip(b[1]);
+      if (da > 0) out.push(a);
+      if (da > 0 !== db > 0) { const f = da / (da - db); out.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); }
+    }
+    if (out.length < 3) return;
+    cx.fillStyle = fill; cx.beginPath();
+    out.forEach((o, i) => { const z = cam.put(o); i ? cx.lineTo(z.x, z.y) : cx.moveTo(z.x, z.y); });
+    cx.fill();
+  }
+  function drawChaseSwing(cam) {
+    chaseQuad(cam, -400, TOP - 600, FIELD_LEN + 400, BOT + 600, "#16402a");
+    for (let yd = -10; yd < 110; yd += 5) chaseQuad(cam, xAtYd(yd), TOP, xAtYd(yd + 5), BOT,
+      yd < 0 ? TEAMS[G.my][1] : yd >= 100 ? TEAMS[G.opp][1] : (yd / 5) % 2 === 0 ? "#23743a" : "#1c6331");
+    for (let yd = 0; yd <= 100; yd += 5) chaseQuad(cam, xAtYd(yd) - 1, TOP, xAtYd(yd) + 1.5, BOT, "rgba(244,246,241,.72)");
+    const first = G.losYd + G.toGain;
+    if (first < 100) chaseQuad(cam, xAtYd(first) - 1, TOP, xAtYd(first) + 2, BOT, "#ffd23f");
+    for (const y of [TOP - 5, BOT]) chaseQuad(cam, xAtYd(-10), y, xAtYd(110), y + 5, "#f4f6f1");
+  }
+  function drawChase() {
+    const q = G.chase, c = q.e, camX = c.x - CHASE.D, now = performance.now();
+    const cam = chaseCam(q.v), at = cam.at, full = q.v >= 1, HOR = full ? CHASE.HOR : Math.round(cam.hor);
+    cx.save();
+    if (!full) cx.globalAlpha = clamp(q.v / 0.2, 0, 1);
+    // the far stands: the crowd slides a little as you cut
+    if (!full) drawChaseSwing(cam);
+    if (HOR > 0) { cx.fillStyle = "#0b1620"; cx.fillRect(0, 0, W, HOR); }
+    const home = TEAMS[G.stadium && G.stadium.home || G.my] || TEAMS[G.my], cols = [home[1], home[2], "#d9c7a5", "#8a5a3c", "#33404d", "#f4f6f1"];
+    const slide = Math.round((q.cy - MID) * 0.25);
+    for (let row = 0; row < 11; row++) {
+      const y = HOR - 116 + row * 10;
+      if (y < -10) continue;
+      cx.fillStyle = row % 2 ? "#13222e" : "#182a38"; cx.fillRect(0, y, W, 10);
+      for (let i = -8; i < 88; i++) {
+        const h = ((i * 73856093) ^ (row * 19349663)) >>> 0;
+        if (h % 5 === 0) continue;
+        const hop = G.state === "dead" || (h % 7 === 0 && Math.floor(now / 160 + h) % 2) ? (Math.floor(now / 130 + h) % 2) * 2 : 0;
+        cx.fillStyle = cols[(h >>> 4) % cols.length]; cx.fillRect(i * 12 - slide + (row % 2) * 6, y + 2 - hop, 6, 7);
+      }
+    }
+    cx.fillStyle = "rgba(6,14,20,.38)"; if (HOR > 0) cx.fillRect(0, HOR - 116, W, 116);
+    cx.fillStyle = home[1]; cx.fillRect(0, HOR - 8, W, 8); cx.fillStyle = "#f4f6f1"; cx.fillRect(0, HOR - 1, W, 3);
+    // the field, one chunky strip at a time
+    const STEP = 3, ydOf = (y) => (camX + CHASE.F * CHASE.H / Math.max(0.5, y - HOR) - 240) / YPX;
+    const first = G.losYd + G.toGain;
+    for (let y = HOR + 2; full && y < H; y += STEP) {
+      const near = ydOf(y + STEP), far = ydOf(y), mid2 = (near + far) / 2, k = (y + STEP / 2 - HOR) / CHASE.H;
+      const L = Math.round(W / 2 + (TOP - q.cy) * k), R = Math.round(W / 2 + (BOT - q.cy) * k);
+      const light = Math.floor(mid2 / 5) % 2 === 0;
+      cx.fillStyle = "#16402a"; cx.fillRect(0, y, W, STEP + 1);
+      cx.fillStyle = mid2 > 110 ? "#16402a" : mid2 >= 100 ? TEAMS[G.opp][1] : light ? "#23743a" : "#1c6331";
+      cx.fillRect(L, y, R - L, STEP + 1);
+      const edge = Math.max(2, Math.round(5 * k));
+      cx.fillStyle = "#f4f6f1"; cx.fillRect(L - edge, y, edge, STEP); cx.fillRect(R, y, edge, STEP);
+      if (mid2 > 101) continue;
+      const crosses = (v) => near <= v && far > v;
+      const n5 = Math.ceil(near / 5) * 5;
+      if (crosses(n5)) { cx.fillStyle = n5 === 100 ? "#ffffff" : "rgba(244,246,241,.72)"; cx.fillRect(L, y, R - L, n5 === 100 ? STEP * 2 : STEP); }
+      if (first < 100 && crosses(first)) { cx.fillStyle = "#ffd23f"; cx.fillRect(L, y, R - L, STEP); }
+      if (k > 0.35 && crosses(Math.ceil(near))) {
+        cx.fillStyle = "rgba(244,246,241,.6)";
+        for (const hy of [MID - 50, MID + 50]) cx.fillRect(Math.round(W / 2 + (hy - q.cy) * k - 4 * k), y, Math.round(8 * k), STEP);
+      }
+    }
+    cx.textAlign = "center";
+    for (let yd = 90; yd >= 10; yd -= 10) {
+      const x = xAtYd(yd); if (!full || x - camX < 60 || x - camX > 520) continue;
+      for (const wy of [TOP + 62, BOT - 62]) {
+        const a = at(x, wy);
+        cx.save(); cx.translate(Math.round(a.x), Math.round(a.y)); cx.scale(1, 0.42);
+        cx.fillStyle = "rgba(244,246,241,.6)"; cx.font = PF(Math.max(6, Math.round(24 * a.k))); cx.fillText(String(yd > 50 ? 100 - yd : yd), 0, -4); cx.restore();
+      }
+    }
+    if (full) { // the uprights you are running at
+      const a = at(xAtYd(110), MID), w = Math.max(2, Math.round(5 * a.k)), half = 46 * a.k, bar = 54 * a.k, top = 170 * a.k;
+      cx.fillStyle = "#ffd23f";
+      cx.fillRect(Math.round(a.x - w / 2), Math.round(a.y - bar), w, Math.round(bar)); cx.fillRect(Math.round(a.x - half), Math.round(a.y - bar), Math.round(half * 2), w);
+      for (const s of [-1, 1]) cx.fillRect(Math.round(a.x + s * half - w / 2), Math.round(a.y - top), w, Math.round(top - bar));
+    }
+    // everybody from your shoulder forward, farthest first
+    const threat = chaseThreat(), smooth = cx.imageSmoothingEnabled; cx.imageSmoothingEnabled = false;
+    // (mid-swing that is everybody still in front of the lens)
+    const deep = (e) => cam.uv(e.x, e.y)[1];
+    const list = G.players.filter((e) => e === c || (full ? e.x > c.x - 14 && e.x - c.x < CHASE.SHOW : cam.clip(deep(e)) > 0.35)).sort((a, b) => deep(b) - deep(a));
+    for (const e of list) {
+      const me = e === c, a = at(e.x, e.y), size = DinoSprites.END * 2 * a.k * (me ? 1 - 0.1 * cam.t : 1) * (G.ramp && G.ramp.ent === e ? 1.35 : 1);
+      if (a.x < -size || a.x > W + size) continue;
+      const down = e.proneT > 0, move = Math.hypot(e.vx || 0, e.vy || 0) > 12 && !down;
+      if (cam.t < 0.5) {   // not round behind him yet: he still shows his side
+        const sheet = G.sheets[teamOf(e)], spr = sheet && artSheet(sheet, G.ramp && G.ramp.ent === e ? "rampage" : e.species, lookFor(e));
+        if (!spr) continue;
+        const cel = (e.dir >= 0 ? spr.R : spr.L)[move ? Math.floor(now / 95 + e.y) % spr.R.length : 0], z = a.k;
+        cx.drawImage(cel, Math.round(a.x + (-spr.w / 2 + (spr.ox || 0)) * z), Math.round(a.y + (-spr.h + 3 + (spr.oy || 0)) * z), cel.width * z, cel.height * z);
+        continue;
+      }
+      const img = endSprite(e, e.team !== c.team, move ? Math.floor(now / 95 + e.y) % 4 : 0);
+      const jump = (e.z || 0) * a.k;
+      cx.fillStyle = "rgba(0,0,0,.3)"; cx.fillRect(Math.round(a.x - size * .3), Math.round(a.y - 2 * a.k), Math.round(size * .6), Math.max(2, Math.round(5 * a.k)));
+      cx.save(); cx.translate(Math.round(a.x), Math.round(a.y - jump));
+      if (down) { cx.translate(0, -size * .16); cx.rotate(Math.PI / 2 * (e.y < c.y ? -1 : 1)); cx.translate(0, size * .42); }
+      else if (me && e.cutT > 0) cx.rotate(e.cutDir * 0.24);
+      else if (e.staggerT > 0) cx.rotate(Math.sin(now / 70) * 0.12 + (e.y < c.y ? -0.35 : 0.35));
+      if (e.spinT > 0) cx.scale(Math.cos((1 - e.spinT / 0.32) * Math.PI * 2) || 0.1, 1);
+      if (e.diveT > 0) cx.scale(1.15, 0.7);
+      cx.drawImage(img, -size / 2, -size * DinoSprites.END_GROUND / DinoSprites.END, size, size);
+      if (me && !down && G.ball.holder === e) {   // tucked under his right arm
+        const u = size / DinoSprites.END;
+        cx.fillStyle = "#10141f"; cx.fillRect(5.2 * u, -9.6 * u, 4.6 * u, 4.2 * u);
+        cx.fillStyle = "#8a4a1f"; cx.fillRect(5.7 * u, -9.1 * u, 3.6 * u, 3.2 * u); cx.fillStyle = "#f4f6f1"; cx.fillRect(7 * u, -8.4 * u, u, 1.8 * u);
+      }
+      cx.restore();
+      if (e === threat) { cx.fillStyle = "#ffd23f"; cx.font = PF(18); cx.textAlign = "center"; cx.fillText("!", a.x, a.y - size - 6); }
+    }
+    cx.imageSmoothingEnabled = smooth;
+    // a man on your heels is a thing you should be able to see
+    cx.restore();
+    if (!full) return;
+    const tail = G.state === "live" && G.players.filter((p) => p.team !== c.team && p.x <= c.x - 14 && dist(p, c) < 110 && !(p.proneT > 0) && !(p.staggerT > 0)).sort((a, b) => dist(a, c) - dist(b, c))[0];
+    if (tail) {
+      const x = clamp(W / 2 + (tail.y - q.cy) * 3, 60, W - 60), on = dist(tail, c) < 55;
+      cx.fillStyle = on ? "#ff4d3d" : "#ff9e4a"; for (let i = 0; i < 4; i++) cx.fillRect(Math.round(x - 4 - i * 5), H - 58 + i * 5, 8 + i * 10, 5);
+    }
+    const line = G.touch ? "PUSH LEFT / RIGHT TO DODGE" : "A  DODGE LEFT      D  DODGE RIGHT";
+    cx.textAlign = "center"; cx.font = PF(10); const w = cx.measureText(line).width + 28;
+    cx.fillStyle = "rgba(4,10,7,.82)"; cx.fillRect(Math.round(W / 2 - w / 2), H - 30, Math.round(w), 24);
+    cx.fillStyle = threat ? "#ffd23f" : "#c9d6cc"; cx.fillText(line, W / 2, H - 13);
+  }
+  // ?breakaway in the address bar: nothing but breakaways, one after another.
+  function breakawayDrill() {
+    if (!G.drill) return;
+    if (G.state === "title") { startPractice(); return; }
+    G.rampage.A = G.rampage.B = 0;
+    if (G.state === "playcall") { choosePlay(RUN_PLAYS.find((x) => x.name === "HB DIVE"), false); G.drillSet = 0; return; }
+    if (G.state === "presnap") { if ((G.drillSet += 1) > 30) snap(); return; }
+    const c = G.carrier;
+    if (G.state !== "live" || G.phase !== "carry" || !c || G.drillNo === G.playNo) return;
+    G.drillNo = G.playNo;
+    c.moveAt = G.playT; c.x = xAtYd(G.losYd) + CHASE.START_YD * YPX + 2; c.y = MID; c.grappledT = 0; c.tackleAcc = 0;
+    const order = G.players.filter((p) => p.team === "def").sort((a, b) => (["S", "CB", "LB"].indexOf(b.role)) - (["S", "CB", "LB"].indexOf(a.role)) || b.spd - a.spd);
+    const front = order.slice(0, 1 + (Math.random() * 2 | 0));
+    for (const p of G.players) {
+      if (p === c) continue;
+      const i = front.indexOf(p); p.blockedBy = null; p.stalkT = 0; p.engageT = 0;
+      if (i >= 0) { p.x = c.x + (8 + i * 5) * YPX; p.y = clamp(MID + (Math.random() - 0.5) * 180, TOP + 40, BOT - 40); }
+      else p.x = c.x - 170 - Math.random() * 60;
+    }
+  }
   function drawPlayers() {
     const list = depthOrder(DRAW_ORDER, G.players);
     for (const e of list) {
@@ -16035,7 +16291,7 @@
     // rather than quietly un-fixing an overflow.
     textfit: { withFont, fitFont, fitText, ellipsize, wrapLines, wrapText },
     cardGeom: () => ({ cw: cardRects([{}, {}, {}, {}])[0].w, gap: 16 }),
-    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, runPlays: () => RUN_PLAYS, depth, starters, roster, teamOvr, weekGoal, WEEK_GOALS, EVENTS, openSquad, openOffice, depthBtns, depthPress, goHub, moodOf, energyOf, genMarket, startOffseason, offseasonPick, playoffOpp, OWNER, divRank, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
+    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, runPlays: () => RUN_PLAYS, CHASE, chaseCam, chaseTick, depth, starters, roster, teamOvr, weekGoal, WEEK_GOALS, EVENTS, openSquad, openOffice, depthBtns, depthPress, goHub, moodOf, energyOf, genMarket, startOffseason, offseasonPick, playoffOpp, OWNER, divRank, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
     ptReplayGeom: ptReplayRect,
     kickTitleW: () => KICK_TITLE_W,
     selCardGeom: selCardRect,
