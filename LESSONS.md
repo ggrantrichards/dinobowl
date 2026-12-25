@@ -308,3 +308,18 @@ before touching physics, animation, clock, or audio code.
     flops one after another, ten yards each. Look the moment up, list the beats, build
     those. No big banner over it, camera close, and `bellyCel` keeps the head whole:
     turning a small sprite on its side makes a jumble.
+48. **Online, "the mouse" is a question: whose?** The host runs everything, so any
+    per-frame read of `mouse`, `keys` or `G.drive === "A"` is the HOST's unless it is
+    inside `withActor(side, …)`. That is how the second player could not throw or
+    kick for months. New pointer polling goes through `withActor`; new touch input
+    goes through `onlineInput`; test it from the guest's seat.
+49. **The mock database must be as strict as the real one.** Firebase drops null, {}
+    and [], and refuses "." in a key. The frame is now one JSON string (`netSend`), a
+    player inside another object travels as `{$p: index}` (`netRevive`), and what the
+    guest should see must be IN `netFrame`. Sending "I left" detaches listeners first.
+50. **Difficulty is about the other team, and more is not harder until measured.**
+    Sharper coverage also sharpened the user's own AI corners; faster receivers outran
+    their quarterback's timing (twice the interceptions); a faster-thinking passer
+    dumped it off (4.6 yards a pass against 5.4). `iq` (arm, broken tackles) is what
+    makes a CPU offense better. Bench BOTH sides at levels 0, 5 and 10.
+    Two people always play on the VETERAN row, whatever the host has set.
