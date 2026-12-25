@@ -20,7 +20,7 @@ setTimeout(() => {
     c.x = 240 + 33 * YD; c.y = 296; c.grappledT = 0; c.tackleAcc = 0;
     let k = 0; for (const p of g.players) if (p !== c && p !== s) { p.blockedBy = null; p.stalkT = 0; p.x = c.x - 330 - (k++ % 4) * 20; p.y = 150 + k * 13; }
     s.x = c.x + dx; s.y = c.y + dy; s.blockedBy = null; s.stalkT = 0; s.staggerT = 0;
-    c.moveAt = g.playT;   // he has made a move on this run
+    c.moveAt = g.playT; c.steered = true;   // somebody has the stick
     return { c, s };
   }
   // ---- nobody moves when the camera does
@@ -63,7 +63,7 @@ setTimeout(() => {
   check("no defender gets a speed boost for it", fast < 1.35, fast.toFixed(2));
 
   // ---- home again
-  { const { c } = stage(170, 30); c.moveAt = null; step(16.7); check("a hands-off run never gets one", !g.chase); }
+  { const { c } = stage(170, 30); c.moveAt = null; c.steered = false; step(16.7); check("a hands-off run never gets one", !g.chase); }
   let q = stage(170, 30); stepFor(0.5); g.state = "dead"; g.deadT = 3; g.deadNext = () => {}; stepFor(0.4);
   check("the tackle is still seen from behind him", !!g.chase && g.chase.v === 1);
   stepFor(1); check("then the camera goes home", !g.chase);

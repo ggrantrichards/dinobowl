@@ -405,6 +405,19 @@ New aliases (`yards/carry`, `yards/rush`, `yards a carry`, `rushing yards per at
 and two position swaps: for RB / FB, `yards per attempt` → yards/carry and `attempts` →
 carries. Both engines; parity 61/61.
 
+### Dino Bowl 3.0 (2026-12-25) — run the whole franchise
+
+- **Your stadium:** set four prices. Happy fans pay more, greedy owners play to empty seats, and a
+  90% full house rattles the other quarterback.
+- **Titans:** three in the regular season and THE KING in the playoffs. Each one leaves a relic.
+- **The hatchery:** draft two eggs a year. Shell colour is the position; scouts bring back clues.
+- **Rivals, revenge and old age:** teams that beat you talk about it, men you let go come back
+  angry, and stars retire to a statue and send their kids to the draft.
+- **The Dino Daily** prints what really happened. Read the classifieds.
+- **Peanut punch:** on defense, press F when the glove is on the ball. Hit the man and it hurts.
+- **Rosters:** `python3 build_rosters.py` rebuilds all 32 teams from this season's rosters, depth
+  charts and stats. Run it by hand, then check `RAMPAGERS` in `game.js`.
+
 ### Dino Bowl 2.6 (2026-09-14) — online is a match, not a relay race
 
 Two faults, both reported by the owner, both in the same place.

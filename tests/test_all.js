@@ -257,18 +257,22 @@ function noErr(label) {
     if (g.carrier) {
       const c = g.carrier;
       const d = g.controlled;
-      // A peanut punch must begin while airborne; ground-level F is ignored.
+      // Owner's redesign 2026-12-25: aim for the ball, wear down his grip.
       d.x = c.x - 30; d.y = c.y; d.staggerT = 0; d.proneT = 0; d.punchCd = 0;
       const oldRnd = Math.random; Math.random = () => 0.0;
-      key("f");
-      check("#2 ground-level punch is denied", d.punching === 0, "punching=" + d.punching);
-      d.jumpT = 0.35;
-      key("f");
-      check("#2 airborne punch winds up (swing animation set)", d.punching > 0 && d.swingT > 0, "punching=" + d.punching);
-      d.x = c.x - 10; d.y = c.y;      // arrive during the swing window
-      stepFor(0.1);
+      const D = g.debug, near = () => { d.x = c.x - 24; d.y = c.y; d.staggerT = 0; d.proneT = 0; d.punchCd = 0; d.soreT = 0; d.punching = 0; };
+      const swing = (dx, dy) => { near(); d.punching = 0; const f = Math.sin; D.swingAtBall(d); d.fist = { dx, dy, mx: dx + 7, my: dy }; step(16.7); };
+      near(); key("f");
+      check("#2 F swings from the ground", d.punching > 0 && d.swingT > 0, "punching=" + d.punching);
+      swing(0, 25);
+      check("#2 hitting the man hurts your hand and not his grip", d.soreT > 1.5 && D.gripOf(c).v === 100, d.soreT + "/" + D.gripOf(c).v);
+      d.punching = 0; d.staggerT = 0; key("f"); check("#2 a sore hand cannot punch", !(d.punching > 0), d.punching);
+      const side = D.gripOf(c).side; swing(8, 0); const v1 = D.gripOf(c).v;
+      check("#2 hitting the ball wears his grip down and he switches arms", v1 < 80 && v1 > 40 && D.gripOf(c).side === -side, v1);
+      if (g.phase === "carry") swing(0, 0);
+      if (g.phase === "carry") swing(0, 0);
       Math.random = oldRnd;
-      check("#2 well-timed punch jars the ball LOOSE", g.ball.mode === "loose" || g.phase === "loose", "ballmode=" + g.ball.mode);
+      check("#2 enough good punches jar the ball LOOSE", g.ball.mode === "loose" || g.phase === "loose", "ballmode=" + g.ball.mode);
 
       // ---- #11 camera follows the loose ball
       if (g.ball.mode === "loose") {

@@ -65,6 +65,8 @@ def fetch_all():
 
 def main():
     players = fetch_all()
+    if sum(1 for p in players if p["pos"]) < len(players) / 2:   # the feed on 25 Dec 2026: Madden 26, no positions
+        raise SystemExit("EA sent ratings without positions. Kept the saved file, nothing was changed.")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps({"fetched": int(time.time()), "players": players},
                               separators=(",", ":")), encoding="utf-8")
