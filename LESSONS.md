@@ -244,3 +244,11 @@ before touching physics, animation, clock, or audio code.
     price: the first one let you replace all 16 starters in a year, and energy
     that recovered by a flat amount pinned low-stamina players at the floor.
     `tests/test_season_depth.js`.
+38. **A run play has a real hole, and it does not follow the back.** `lane` was
+    only a drawing: every run went straight ahead and the line opened whatever
+    spot the runner stood on, so steering (4.3 yd) lost to hands off (4.6).
+    `pickHole` sets `G.runHole` for the PLAYER's runs; the CPU's are untouched
+    on purpose. Also found: a cut only worked inside 26px when bodies touch at
+    28, and an arm from inside a block re-grabbed a won cut after 0.03s. Always
+    compare a hands-off pilot, a masher and a timed one: skill has to win.
+    `tests/test_run_game.js`.

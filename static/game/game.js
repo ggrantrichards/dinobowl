@@ -1000,6 +1000,11 @@
   const BEATEN_T = 1.1, BEATEN_SPEED = 0.84;
   const CUT_BEAT_RANGE = 26;          // a cut only beats a COMMITTED man
   const CUT_BEAT_CLOSING = 30;
+  // Two bodies already touch at about 28, so a 26px window could only be hit
+  // AFTER the hit. On a run you beat him as he arrives: about a stride out.
+  const RUN_CUT_RANGE = 38;
+  const OPEN_CUT_YD = 5, OPEN_CUT_T = 2;   // beat a man downfield and there is grass behind him
+  const STUFF = 2.6;                         // met in the backfield by a man nobody blocked
   // A SPIN OFF A BLOCK ALWAYS MAKES PROGRESS. See the SHIFT handler.
   const SPIN_CHUNK_BASE = 0.42;       // fraction of the grind it pours
   const SPIN_CHUNK_PER_STR = 1 / 90;
@@ -1048,7 +1053,7 @@
       line.shift();
     }
     const free = line.concat(O.filter((p) => p.state === "runblock" && (p.role === "TE" || p.role === "WR3")));
-    const men = D.filter((p) => (p.role === "LB" || p.role === "S") && p.state !== "rush" && p.x < los + 200)
+    const men = D.filter((p) => (p.role === "LB" || p.role === "S" || (G.runHole != null && p.role === "CB" && Math.abs(p.y - lane) < 70)) && p.state !== "rush" && p.x < los + 200)
       .sort((a, b) => (Math.abs(a.y - lane) + Math.max(0, a.x - los) * 0.5) - (Math.abs(b.y - lane) + Math.max(0, b.x - los) * 0.5));
     for (const m of men) {
       if (!free.length) break;
@@ -1076,7 +1081,7 @@
   // every carry (max 5.3 yd in 1,000 human carries, no matter what you did with
   // the stick). They now have to read it, front to back, unless the ball gets
   // close or the call was a run stuff. Times are fixed: no roll (LESSON #19).
-  const RUN_READ = { LB: 0.45, CB: 0.9, S: 1.1 }, RUN_READ_NEAR = 54;
+  const RUN_READ = { LB: 0.35, CB: 0.65, S: 0.8 }, RUN_READ_NEAR = 54;
   function readingRun(e, dt) {
     const c = G.carrier;
     if (!c || c.team !== "off" || c.role !== "RB" || c.catchT != null || G.phase !== "carry" ||
@@ -1088,12 +1093,38 @@
     return true;
   }
 
+  // THE HOLE. Every run used to be the same run: `lane` only bent the arrow on
+  // the card, the back went straight ahead, and the line opened whatever spot he
+  // was standing on. So a cut dragged the hole along behind it, and measured over
+  // 260 carries a player who steered did WORSE (4.3 yd) than one who put the
+  // controller down (4.6). Now the call picks a spot on the line, the blockers
+  // hold THAT open, and the back runs at it until you take over.
+  const HOLE_WIDE = 100, HOLE_COUNTER = 62, HOLE_PAST = 34;
+  function pickHole(P) {
+    const p = G.curPlay;
+    G.runHole = null;
+    if (!p || p.type !== "run" || p.qbKeep || p.hbPass || G.patMode || !offenseIsUser()) return;
+    if (p.lane) { G.runHole = MID + p.lane * (p.draw ? HOLE_COUNTER : HOLE_WIDE); return; }
+    // up the middle: the gap with the fewest men waiting behind it
+    const second = P.filter((e) => e.team === "def" && (e.role === "LB" || e.role === "S"));
+    const cost = (y) => second.reduce((n, e) => n + Math.max(0, 1 - Math.abs(e.y - y) / 60) * (e.x < xAtYd(G.losYd) + 130 ? 1 : 0.4), 0) + Math.abs(y - MID) * 0.002;
+    G.runHole = [MID, MID + 40, MID - 40].sort((a, b) => cost(a) - cost(b))[0];
+  }
+  // where the line is still working to open it; past the line the lane is the ball again
+  function holeNow() {
+    if (G.runHole == null) return null;
+    const c = G.carrier;
+    return c && c.x > xAtYd(G.losYd) + HOLE_PAST ? null : G.runHole;
+  }
+
   // The run lane: the y the football is actually travelling on. Pre-handoff the
   // back is not the carrier yet, so his alignment stands in for it — which is
   // also the ROADMAP's definition ("derived from RB alignment"). Returns null on
   // anything that is not a run, so pass protection never sees this code path.
   function runLaneY() {
     if (!(G.curPlay && G.curPlay.type === "run")) return null;
+    const hole = holeNow();
+    if (hole != null) return hole;
     if (G.carrier && G.carrier.team === "off") return G.carrier.y;
     const bc = G.players.find((p) => p.team === "off" && (p.role === "RB" || p.role === "FB"));
     return bc ? bc.y : MID;
@@ -3958,6 +3989,10 @@
     for (const e of P) {
       if (["WR1", "WR2", "WR3", "TE"].includes(e.role) && e.hands >= 92) e.jump = Math.max(e.jump, 92);
     }
+
+    pickHole(P);
+    // he lines up on the side he is going to, so he never has to run through his QB
+    if (G.runHole != null && G.runHole < MID - 10) erb.y = MID - 14;
 
     // career mode: your created dino replaces the starter at their position
     if (G.career && G.mode === "career") {
@@ -8468,7 +8503,7 @@
       // wash victim standing in the crease became an IMMOVABLE plug for a third
       // of the play. 0.22s still buys the double-team its beat while handing him
       // back to a blocker in time to be turned out.
-      const laneY = rb ? rb.y : MID + ((G.curPlay && G.curPlay.lane) || 0) * 44;
+      const laneY = G.runHole != null ? G.runHole : rb ? rb.y : MID + ((G.curPlay && G.curPlay.lane) || 0) * 44;
       const dt2 = G.players.filter((e) => e.team === "def" && (e.role === "DL" || e.role === "EDGE"))
         .sort((a, b) => Math.abs(a.y - laneY) - Math.abs(b.y - laneY))[0];
       if (dt2 && dt2.staggerT <= 0) {
@@ -8854,7 +8889,9 @@
     // hitting the hole (backs only), and he keeps it for as long as nobody has
     // laid a hand on him: a back through the line used to be run down from behind
     // by the linemen he had just passed
-    if (e === G.carrier && e.grappledT > 0) e.burstLost = G.playNo;
+    // ...by a man who is FREE: an arm from inside a block used to end it, which is
+    // how the longest of 260 runs came to be 15 yards
+    if (e === G.carrier && e.grappledT > 0 && !(e.armOnly && offenseIsUser())) e.burstLost = G.playNo;
     let burst = 1;
     if (e === G.carrier && e.role !== "QB" && !G.playPass) {
       const mine = offenseIsUser() && (e.role === "RB" || e.role === "FB");
@@ -9034,6 +9071,10 @@
         if (e.cutCd > 0) e.cutCd -= dt;
         if (e.cutSlowT > 0) e.cutSlowT -= dt;
         const wantCut = Math.abs(d.y) > 0.35;
+        // holding the stick is steering. Only a fresh press is a MOVE: held down it
+        // re-cut every 0.34s and beat whoever happened by, better than timing did.
+        const fresh = wantCut && !e.cutHeld;
+        e.cutHeld = wantCut;
         if (wantCut && e.cutCd <= 0) {
           e.cutT = CUT_T; e.cutDir = d.y > 0 ? 1 : -1;
           e.cutCd = CUT_CD; e.cutSlowT = CUT_SLOW_T;
@@ -9048,14 +9089,21 @@
           // exactly as in doJuke.
           for (const df of G.players) {
             if (df.team === e.team || df.staggerT > 0 || df.soarT > 0 || df.proneT > 0) continue;
+            if (!fresh && !G.playPass) continue;
             const gap = dist(df, e);
-            if (gap >= CUT_BEAT_RANGE) continue;
+            if (gap >= (G.playPass ? CUT_BEAT_RANGE : RUN_CUT_RANGE)) continue;
             const closing = (df.vx * (e.x - df.x) + df.vy * (e.y - df.y)) / Math.max(1, gap);
             if (closing <= CUT_BEAT_CLOSING) continue;
             df.staggerT = Math.max(df.staggerT || 0,
               CUT_BEAT_STAGGER + Math.max(0, ((e.agi || 75) - (df.agi || 75))) / 240);
             df.beatenT = df.staggerT + BEATEN_T;
-            if (!G.playPass) { e.cutSlowT = 0; e.wonCutT = WON_CUT_T; }   // he made a man miss: hit the gap
+            if (!G.playPass && !(offenseIsUser() && blockedMan(df))) {   // he made a man miss: hit the gap
+              e.cutSlowT = 0;
+              e.wonCutT = e.team === "off" && e.x > xAtYd(G.losYd) + OPEN_CUT_YD * YPX ? OPEN_CUT_T : WON_CUT_T;
+              // ...and he is OUT of it. Measured, a won cut was grabbed again 0.03s
+              // later, usually by an arm from inside a block.
+              if (offenseIsUser()) { e.grappledT = 0; e.tackleAcc = Math.max(0, (e.tackleAcc || 0) - 30); }
+            }
             G.shake = Math.max(G.shake || 0, 0.06);
           }
         }
@@ -9069,6 +9117,13 @@
           : 1;
         e.vx = fwdDir * throttle * cutTax * csp;
         e.vy = 0;
+        // hands off, he runs the play that was called; the first cut makes it yours
+        if (wantCut) e.freelance = G.playNo;
+        const hole = e.freelance === G.playNo ? null : holeNow();
+        if (hole != null && Math.abs(hole - e.y) > 4) {
+          const ax = Math.max(26, xAtYd(G.losYd) + 6 - e.x), ay = hole - e.y, am = Math.hypot(ax, ay);
+          e.vx = (ax / am) * csp * throttle; e.vy = (ay / am) * csp * throttle;
+        }
         if (e.cutT > 0) { e.cutT -= dt; e.vy = e.cutDir * csp * CUT_BURST; e.vx *= 0.75; }
         }
       } else {
@@ -9695,6 +9750,13 @@
         break;
       }
       default: {
+        // the back is already moving when the ball gets to him
+        if (G.phase === "handoff" && e.role === "RB" && G.runHole != null) {
+          const dy = G.runHole - e.y;
+          e.vx = 0; e.vy = Math.abs(dy) > 3 ? Math.sign(dy) * sp * 0.7 : 0;
+          e.y += e.vy * dt;
+          break;
+        }
         // never stand frozen: drift with the play
         if (G.carrier && G.carrier.team === e.team) {
           // WHAT WAS BROKEN: a teammate with no assignment drifted toward
@@ -10611,6 +10673,8 @@
         // auto-downing scrambling QBs who merely ran past it
         // (owner play-test 2026-08-07: "downed for no reason").
         if (e.blockedBy && dc > bodyContactRange(e, c, 0)) continue;
+        // a back who has just made a man miss runs through the arms around him
+        if (c.wonCutT > 0 && !e.controlled && offenseIsUser() && blockedMan(e)) continue;
         const evx = e.contactVx == null ? e.vx : e.contactVx;
         const evy = e.contactVy == null ? e.vy : e.contactVy;
         const cvx = c.contactVx == null ? c.vx : c.contactVx;
@@ -10881,6 +10945,7 @@
           // and while wrapped he drags the pile at half speed, fighting for
           // every yard. `p` (stats+momentum) scales the pour so a good hit
           // still finishes faster than a weak arm-tackle.
+          c.armOnly = blockedMan(e) && (!(c.grappledT > 0) || !!c.armOnly);
           c.grappledT = 0.14;
           // the wrap LOCKS (RB source): the grappler RIDES the carrier —
           // getting dragged for extra yards — until the takedown lands or a
@@ -10962,7 +11027,8 @@
           // diving tackler into a stationary carrier and expects the play over.
           const standUp = 1.9 - clamp(Math.hypot(c.vx, c.vy) / Math.max(1, c.spd), 0, 1) * 0.9;
           const pour = gang * roleFinish * ((e.str || 75) / 75) * (0.55 + clamp(p, 0.2, 1) * 0.6) * dt * 66 *
-            (e.diveT > 0 || e.soarT > 0 ? 3.8 : 1) * (e.controlled ? 1.15 : 1) * grindRamp * standUp * (blockedMan(e) && !airborne ? (offenseIsUser() ? ARM_TACKLE : CPU_ARM_TACKLE) : 1);
+            (e.diveT > 0 || e.soarT > 0 ? 3.8 : 1) * (e.controlled ? 1.15 : 1) * grindRamp * standUp *
+            (offenseIsUser() && c.role === "RB" && !G.playPass && c.x < xAtYd(G.losYd) + 8 && !blockedMan(e) && !(c.wonCutT > 0) ? STUFF : 1) * (blockedMan(e) && !airborne ? (offenseIsUser() ? ARM_TACKLE : CPU_ARM_TACKLE) : 1);
           // THE HARD-HIT CHUNK, kept only where it is actually the play. The old
           // flat +46 was 46 of the 60 needed in ONE frame for any hard hit, which
           // is a takedown by fiat and is why the measured median grind was four
@@ -15158,7 +15224,7 @@
         // run play: the lane is THE play — it gets the gold
         const rb = G.players.find((e) => e.team === "off" && e.role === "RB");
         if (rb) {
-          const laneY = clamp(MID + (G.curPlay.lane || 0) * 44, TOP + 16, BOT - 16);
+          const laneY = clamp(G.runHole != null ? G.runHole : MID + (G.curPlay.lane || 0) * 44, TOP + 16, BOT - 16);
           drawRoutePoly([
             { x: rb.x - G.camX, y: rb.y },
             { x: rb.x - G.camX + 60, y: (rb.y + laneY) / 2 },
@@ -15942,7 +16008,7 @@
     // rather than quietly un-fixing an overflow.
     textfit: { withFont, fitFont, fitText, ellipsize, wrapLines, wrapText },
     cardGeom: () => ({ cw: cardRects([{}, {}, {}, {}])[0].w, gap: 16 }),
-    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, depth, starters, roster, teamOvr, weekGoal, WEEK_GOALS, EVENTS, openSquad, openOffice, depthBtns, depthPress, goHub, moodOf, energyOf, genMarket, startOffseason, offseasonPick, playoffOpp, OWNER, divRank, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
+    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, runPlays: () => RUN_PLAYS, depth, starters, roster, teamOvr, weekGoal, WEEK_GOALS, EVENTS, openSquad, openOffice, depthBtns, depthPress, goHub, moodOf, energyOf, genMarket, startOffseason, offseasonPick, playoffOpp, OWNER, divRank, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
     ptReplayGeom: ptReplayRect,
     kickTitleW: () => KICK_TITLE_W,
     selCardGeom: selCardRect,

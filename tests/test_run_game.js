@@ -58,6 +58,31 @@ function check(name, ok, detail) {
   check("blockers are assigned past the line on nearly every run",
     still.filter((r) => r.assigned >= 1).length >= still.length * 0.9, still.filter((r) => r.assigned >= 1).length + "/" + still.length);
 
+  // ---- the hole (2026-12-25): `lane` used to be only a drawing, and the hole
+  // followed the back around, so steering was worse than doing nothing.
+  check("cutting beats hands off", mC > mS, mC.toFixed(2) + " vs " + mS.toFixed(2));
+  const call = (nm) => {
+    g.drive = "A"; g.losYd = 25; g.down = 1; g.toGain = 10; g.clock = 90; g.patMode = false; g.deadNext = null; g.kick = null; g.recentOff = ["pass", "run", "pass"];
+    dbg.enterPlaycall(); dbg.choosePlay(dbg.runPlays().find((p) => p.name === nm), false); step(200);
+  };
+  const MID = 296, holes = {};
+  for (const nm of ["HB SWEEP \u25b2", "HB SWEEP \u25bc", "HB COUNTER", "HB DIVE"]) { call(nm); holes[nm] = g.runHole; }
+  check("a sweep goes wide, each way; a counter hits between", holes["HB SWEEP \u25b2"] < MID - 80 && holes["HB SWEEP \u25bc"] > MID + 80 && holes["HB COUNTER"] > MID + 40, JSON.stringify(holes));
+  check("a dive stays inside", Math.abs(holes["HB DIVE"] - MID) <= 45, holes["HB DIVE"]);
+  call("HB SWEEP \u25bc"); const h0 = g.runHole; key(" "); step(16.7);
+  let atLine = null, moved = false;
+  for (let i = 0; i < 200 && g.state === "live"; i++) {
+    step(16.7); const c = g.carrier;
+    if (g.runHole !== h0) moved = true;
+    if (c && c.role === "RB" && atLine == null && c.x > 240 + 25 * 24) atLine = c.y;
+  }
+  check("hands off, the back runs to the hole that was drawn", atLine != null && Math.abs(atLine - h0) < 40, atLine + " vs " + h0);
+  check("the hole stays put while he runs", !moved, g.runHole);
+  g.drive = "B"; g.curPlay = dbg.runPlays()[0]; dbg.buildPlayers();
+  check("the CPU's runs keep their own rules", g.runHole == null, g.runHole);
+  dbg.enterPlaycall(); g.drive = "A"; g.curPlay = g.callsheet.find((p) => p.type === "pass") || g.curPlay;
+  if (g.curPlay.type === "pass") { dbg.buildPlayers(); check("a pass has no hole", g.runHole == null, g.runHole); }
+
   // open field: fast when he is alone, normal the moment anyone is close
   carry(false);
   const c = { team: "off", x: 1000, y: 296, vx: 80, proneT: 0, grappledT: 0 };
