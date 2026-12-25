@@ -51,7 +51,9 @@ function check(name, ok, detail) {
   const mean = (v) => v.reduce((s, y) => s + y, 0) / v.length;
   const still = run(false), cuts = run(true);
   const mS = mean(still.map((r) => r.yd)), mC = mean(cuts.map((r) => r.yd));
-  check("a hands-off carry is worth 3-5.5 yards (was 2.2)", mS >= 3 && mS <= 5.5, mS.toFixed(2));
+  // Owner, 2026-12-25: "you could just run the ball on every play and get there".
+  // Three of these must not add up to a first down.
+  check("a hands-off carry is worth 1.2-3.2 yards", mS >= 1.2 && mS <= 3.2, mS.toFixed(2));
   check("well-timed cuts are worth 4-7 yards (they used to gain nothing)", mC >= 4 && mC <= 7, mC.toFixed(2));
   const long = still.concat(cuts).filter((r) => r.yd >= 8).length;
   check("some runs break (none reached 6 before)", long >= 6, long + " of 220 went 8+");
@@ -60,7 +62,7 @@ function check(name, ok, detail) {
 
   // ---- the hole (2026-12-25): `lane` used to be only a drawing, and the hole
   // followed the back around, so steering was worse than doing nothing.
-  check("cutting beats hands off", mC > mS, mC.toFixed(2) + " vs " + mS.toFixed(2));
+  check("cutting is worth at least 1.5 yards more than hands off", mC > mS + 1.5, mC.toFixed(2) + " vs " + mS.toFixed(2));
   const call = (nm) => {
     g.drive = "A"; g.losYd = 25; g.down = 1; g.toGain = 10; g.clock = 90; g.patMode = false; g.deadNext = null; g.kick = null; g.recentOff = ["pass", "run", "pass"];
     dbg.enterPlaycall(); dbg.choosePlay(dbg.runPlays().find((p) => p.name === nm), false); step(200);
@@ -82,6 +84,16 @@ function check(name, ok, detail) {
   check("the CPU's runs keep their own rules", g.runHole == null, g.runHole);
   dbg.enterPlaycall(); g.drive = "A"; g.curPlay = g.callsheet.find((p) => p.type === "pass") || g.curPlay;
   if (g.curPlay.type === "pass") { dbg.buildPlayers(); check("a pass has no hole", g.runHole == null, g.runHole); }
+
+  // ---- run it every down and they stack the box
+  const callVs = (log) => { g.drive = "A"; g.humanB = false; g.losYd = 40; g.toGain = 6; g.down = 2; g.patMode = false; g.recentOff = log.slice(); return dbg.cpuChooseDef(); };
+  let stacked = 0, mixed = 0;
+  for (let i = 0; i < 40; i++) { if (callVs(["pass", "run", "run", "run"]).run && g.runKeyed) stacked++; }
+  for (let i = 0; i < 40; i++) { callVs(["run", "run", "run", "pass"]); if (g.runKeyed) mixed++; }
+  check("three straight runs and the box is stacked every time", stacked === 40, stacked);
+  check("one pass backs them off", mixed === 0, mixed);
+  g.recentOff = ["pass", "run"]; g.deadNext = null; g.kick = null; dbg.enterPlaycall();
+  check("the log holds what you CALLED, not the cards you were dealt", g.recentOff.join() === "pass,run", g.recentOff.join());
 
   // open field: fast when he is alone, normal the moment anyone is close
   carry(false);

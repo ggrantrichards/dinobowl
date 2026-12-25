@@ -180,7 +180,9 @@
       if (late) { if (p.type === "pass") s += 1; }
       return { p, s };
     });
-    return pickVaried(scored, n, "recentOff").map((x) => x.p);
+    // its own key: this used to write card NAMES into recentOff, the coordinator's
+    // log of what you CALLED, so he always read you as a running team
+    return pickVaried(scored, n, "dealtOff").map((x) => x.p);
   }
   // never four of a kind: after the signature / MY PLAY swaps, a one-type
   // sheet gets the situation's best card of the other type in slot 2
@@ -1005,6 +1007,14 @@
   const RUN_CUT_RANGE = 38;
   const OPEN_CUT_YD = 5, OPEN_CUT_T = 2;   // beat a man downfield and there is grass behind him
   const STUFF = 2.6;                         // met in the backfield by a man nobody blocked
+  // RUN STRAIGHT INTO A FREE MAN AND YOU GO DOWN THERE. Hands off, the back was
+  // hit at 1.7 yards and dragged the pile to 4.2, so three runs with the
+  // controller on the table made a first down (owner, 2026-12-25). Legs in the
+  // wrap are earned by a move made in the last beat.
+  const HEAD_ON = 4, HEAD_ON_LEGS = 0.3, MOVE_T = 0.6;
+  const KEYED_MOVE = 0.45;   // against a stacked box they are waiting for the cut
+  const headOn = (c) => offenseIsUser() && c.team === "off" && (c.role === "RB" || c.role === "FB") && c.catchT == null &&
+    !!(G.curPlay && G.curPlay.type === "run") && !(c.moveAt != null && G.playT - c.moveAt < MOVE_T) && !(c.wonCutT > 0);
   // A SPIN OFF A BLOCK ALWAYS MAKES PROGRESS. See the SHIFT handler.
   const SPIN_CHUNK_BASE = 0.42;       // fraction of the grind it pours
   const SPIN_CHUNK_PER_STR = 1 / 90;
@@ -1055,6 +1065,8 @@
     const free = line.concat(O.filter((p) => p.state === "runblock" && (p.role === "TE" || p.role === "WR3")));
     const men = D.filter((p) => (p.role === "LB" || p.role === "S" || (G.runHole != null && p.role === "CB" && Math.abs(p.y - lane) < 70)) && p.state !== "rush" && p.x < los + 200)
       .sort((a, b) => (Math.abs(a.y - lane) + Math.max(0, a.x - los) * 0.5) - (Math.abs(b.y - lane) + Math.max(0, b.x - los) * 0.5));
+    // a stacked box has one more man than you can block: he is the one in the hole
+    if (G.runKeyed && offenseIsUser()) men.shift();
     for (const m of men) {
       if (!free.length) break;
       free.sort((a, b) => dist(a, m) - dist(b, m));
@@ -1085,7 +1097,7 @@
   function readingRun(e, dt) {
     const c = G.carrier;
     if (!c || c.team !== "off" || c.role !== "RB" || c.catchT != null || G.phase !== "carry" ||
-      !(G.curPlay && G.curPlay.type === "run") || e.runStuff) return false;
+      !(G.curPlay && G.curPlay.type === "run") || e.runStuff || (G.runKeyed && offenseIsUser())) return false;
     if (e.runSeen === G.playNo) return false;
     if ((c.carryT || 0) >= (RUN_READ[e.role] || 0) * (offenseIsUser() ? 1 : CPU_READ) || dist(e, c) < RUN_READ_NEAR) { e.runSeen = G.playNo; return false; }
     // flat-footed but never frozen: he creeps up and slides with the ball
@@ -3039,6 +3051,16 @@
     // a conversion try is a goal-line call, full stop (the sampled pool could hand a
     // two-point play a nickel blitz)
     if (G.patMode) return DEF_PLAYS.find((d) => d.tags.includes("goalline"));
+    // THREE RUNS IN A ROW AND THEY STOP GUESSING. The box loads up and nobody
+    // waits to read it, until you throw one (owner, 2026-12-25: "you could just
+    // run the ball on every play").
+    const was = G.runKeyed; G.runKeyed = false;
+    if (!G.humanB && offenseIsUser()) {
+      const last3 = (G.recentOff || []).slice(-3);
+      G.runKeyed = last3.length === 3 && last3.every((t) => t === "run");
+      if (G.runKeyed && !was) banner("THEY'RE STACKING THE BOX", "Throw one to back them off", 1.2);
+      if (G.runKeyed && G.toGain < 15) { const L = DEF_PLAYS.filter((d) => d.run); return L[(Math.random() * L.length) | 0]; }
+    }
     const pool = relevantDefense(4);
     // Long-term scouting survives game-to-game. The coordinator remembers
     // player play style by situation, then chooses a counter more often as
@@ -4140,7 +4162,7 @@
     // latch resets where the play resets.
     clearCelebration();
     G.zeroBannerPlay = null;
-    for (const e of G.players) { e.punchedThisPlay = false; e.punchRolled = false; e.pressDone = false; e.fdCeleb = 0; e.hasThrown = false; e.canPass = false; e.pancakeDone = false; e.beatenT = 0; e.wonCutT = 0; e.stalkT = 0; e.climbTo = null; e.jukeConsidered = null; e.stiffConsidered = null; e.jukePlantT = 0; e.stiffPlantT = 0; e.qbRampT = null; }
+    for (const e of G.players) { e.punchedThisPlay = false; e.punchRolled = false; e.pressDone = false; e.fdCeleb = 0; e.hasThrown = false; e.canPass = false; e.pancakeDone = false; e.beatenT = 0; e.wonCutT = 0; e.moveAt = null; e.cutHeld = false; e.armOnly = false; e.stalkT = 0; e.climbTo = null; e.jukeConsidered = null; e.stiffConsidered = null; e.jukePlantT = 0; e.stiffPlantT = 0; e.qbRampT = null; }
     // The takedown ledger, the escape ledger and the per-play contact clock are
     // latches, so they reset where the play resets — LESSON #20, which is exactly
     // what the loop above already exists to honour.
@@ -7648,6 +7670,7 @@
   }
   function doJuke(e) {
     if (e.jukeCd > 0 || e.proneT > 0) return;
+    e.moveAt = G.playT;
     e.jukeT = 0.32; e.jukeCd = 2.1; e.spinT = 0.32; sfx.juke();
     // THE PLANT — the trade. Shared by the player-input juke and the CPU one,
     // so both pay it. See JUKE_PLANT_T.
@@ -8970,6 +8993,7 @@
       // one switch instead of drifting apart.
       const wrapGrit = e.catchT != null ? (offenseIsUser() ? 0.55 : 0.36) : 1;
       wrapDrive = wrapGrit * clamp(0.86 + (legs - resist) / 150, 0.16, 0.92);
+      if (e === G.carrier && !e.armOnly && headOn(e)) wrapDrive *= HEAD_ON_LEGS;
     }
     // THE PLANT. A cut or a thrown paw costs forward speed and then rebuilds it,
     // so evasion buys you the defender in front of you and charges you ground
@@ -9075,6 +9099,7 @@
         // re-cut every 0.34s and beat whoever happened by, better than timing did.
         const fresh = wantCut && !e.cutHeld;
         e.cutHeld = wantCut;
+        if (fresh) e.moveAt = G.playT;
         if (wantCut && e.cutCd <= 0) {
           e.cutT = CUT_T; e.cutDir = d.y > 0 ? 1 : -1;
           e.cutCd = CUT_CD; e.cutSlowT = CUT_SLOW_T;
@@ -9094,12 +9119,14 @@
             if (gap >= (G.playPass ? CUT_BEAT_RANGE : RUN_CUT_RANGE)) continue;
             const closing = (df.vx * (e.x - df.x) + df.vy * (e.y - df.y)) / Math.max(1, gap);
             if (closing <= CUT_BEAT_CLOSING) continue;
-            df.staggerT = Math.max(df.staggerT || 0,
-              CUT_BEAT_STAGGER + Math.max(0, ((e.agi || 75) - (df.agi || 75))) / 240);
-            df.beatenT = df.staggerT + BEATEN_T;
+            const keyed = G.runKeyed && !G.playPass && offenseIsUser() ? KEYED_MOVE : 1;
+            df.staggerT = Math.max(df.staggerT || 0, (
+              CUT_BEAT_STAGGER + Math.max(0, ((e.agi || 75) - (df.agi || 75))) / 240) * keyed);
+            df.beatenT = df.staggerT + BEATEN_T * keyed;
             if (!G.playPass && !(offenseIsUser() && blockedMan(df))) {   // he made a man miss: hit the gap
               e.cutSlowT = 0;
               e.wonCutT = e.team === "off" && e.x > xAtYd(G.losYd) + OPEN_CUT_YD * YPX ? OPEN_CUT_T : WON_CUT_T;
+              e.wonCutT *= keyed;
               // ...and he is OUT of it. Measured, a won cut was grabbed again 0.03s
               // later, usually by an arm from inside a block.
               if (offenseIsUser()) { e.grappledT = 0; e.tackleAcc = Math.max(0, (e.tackleAcc || 0) - 30); }
@@ -11028,7 +11055,7 @@
           const standUp = 1.9 - clamp(Math.hypot(c.vx, c.vy) / Math.max(1, c.spd), 0, 1) * 0.9;
           const pour = gang * roleFinish * ((e.str || 75) / 75) * (0.55 + clamp(p, 0.2, 1) * 0.6) * dt * 66 *
             (e.diveT > 0 || e.soarT > 0 ? 3.8 : 1) * (e.controlled ? 1.15 : 1) * grindRamp * standUp *
-            (offenseIsUser() && c.role === "RB" && !G.playPass && c.x < xAtYd(G.losYd) + 8 && !blockedMan(e) && !(c.wonCutT > 0) ? STUFF : 1) * (blockedMan(e) && !airborne ? (offenseIsUser() ? ARM_TACKLE : CPU_ARM_TACKLE) : 1);
+            (blockedMan(e) ? 1 : headOn(c) ? HEAD_ON : offenseIsUser() && c.role === "RB" && !G.playPass && c.x < xAtYd(G.losYd) + 8 && !(c.wonCutT > 0) ? STUFF : 1) * (blockedMan(e) && !airborne ? (offenseIsUser() ? ARM_TACKLE : CPU_ARM_TACKLE) : 1);
           // THE HARD-HIT CHUNK, kept only where it is actually the play. The old
           // flat +46 was 46 of the 60 needed in ONE frame for any hard hit, which
           // is a takedown by fiat and is why the measured median grind was four

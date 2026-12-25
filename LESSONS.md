@@ -252,3 +252,11 @@ before touching physics, animation, clock, or audio code.
     28, and an arm from inside a block re-grabbed a won cut after 0.03s. Always
     compare a hands-off pilot, a masher and a timed one: skill has to win.
     `tests/test_run_game.js`.
+39. **Hands off has to FAIL, not just lose.** #38 checked that skill beat no
+    input, and shipped no input at 4.7 a carry: three snaps, first down (owner
+    caught it). Measure run-only DRIVES with the coordinator live. Fixed by
+    `headOn` (no move in the last beat = down where you are hit) and
+    `G.runKeyed` (three straight runs = stacked box, one man unblocked).
+    Found on the way: dealt card NAMES were written into `recentOff`, the log
+    of what you called, so in-game scouting had never worked. Cards now use
+    `dealtOff`.
