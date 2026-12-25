@@ -302,3 +302,9 @@ before touching physics, animation, clock, or audio code.
     back's bounce is always true, so a wrong call is something you missed, not a roll.
     A clean rusher is what decides a pass (0.5 s; 0.8 s took CPU passes from 5.1
     yards to 0.8). Measure every pilot: none, right, line only, guessing, wrong.
+47. **A real moment is copied from what happened, not from its nickname.** The old
+    slip-n-slide had eleven dinos run to random spots, drop in the tackled pose and
+    drift both ways. The real one was the last knee, the QB leading a sprint, belly
+    flops one after another, ten yards each. Look the moment up, list the beats, build
+    those. No big banner over it, camera close, and `bellyCel` keeps the head whole:
+    turning a small sprite on its side makes a jumble.

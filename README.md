@@ -417,6 +417,7 @@ carries. Both engines; parity 61/61.
 - **Peanut punch:** on defense, press F when the glove is on the ball. Hit the man and it hurts.
 - **Read the offense:** on defense, call RUN or PASS before the snap (1 / 2, or the buttons).
   The line leaning in means run, sitting back means pass, but it can bluff. The back can't.
+- **Bear weather:** the Bears win in the rain, and it ends the way 11 September 2022 did.
 - **Phones:** big buttons beside the field instead of on it, a thumb stick, larger text.
 - **Rosters:** `python3 build_rosters.py` rebuilds all 32 teams from this season's rosters, depth
   charts and stats. Run it by hand, then check `RAMPAGERS` in `game.js`.

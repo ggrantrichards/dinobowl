@@ -5259,15 +5259,146 @@
   }
 
   // ---------------------------------------------------- endzone celebrations
+  // ★ THE SLIP-N-SLIDE. Soldier Field, 11 September 2022: the Bears finish off
+  // the 49ers in a downpour, Justin Fields takes the last knee, then leads a
+  // sprint into the end zone where they belly-flop one after another and slide
+  // a good ten yards. So: he goes FIRST, they go in single lanes a beat apart,
+  // head first and flat, the water does the work, and it is the end of the game.
+  const SLIDE = { RUN: 205, POP: 250, DIST: 10 * YPX, AIR: 0.34, GAP: 30, BEAT: 0.24 };
+  function slideOrder(list, lead) {
+    const want = { TE: 1, FB: 2, WR: 3, WR1: 3, WR2: 4, WR3: 5, RB: 6, OL: 7 };
+    return list.filter((e) => e !== lead).sort((a, b) => (want[a.role] || 8) - (want[b.role] || 8));
+  }
+  function sendSliders(men, wait) {
+    // lanes follow where they already stand, so nobody has to cross anybody
+    const lanes = men.slice().sort((a, b) => a.y - b.y), mid = clamp(men[0].y, TOP + 40 + lanes.indexOf(men[0]) * SLIDE.GAP, BOT - 40 - (lanes.length - 1 - lanes.indexOf(men[0])) * SLIDE.GAP);
+    men.forEach((e, i) => {
+      e.celebPhase = "run"; e.celebDelay = wait + i * SLIDE.BEAT; e.staggerT = e.proneT = 0; e.pose = ""; e.poseT = 0; e.dir = 1;
+      e.laneY = mid + (lanes.indexOf(e) - lanes.indexOf(men[0])) * SLIDE.GAP;
+      e.flopX = xAtYd(94.6) + (i ? (i * 37) % 44 - 26 : 6); e.slideFor = SLIDE.DIST * (i ? 0.8 + ((i * 29) % 18) / 100 : 1.02);
+    });
+  }
+  const slideSkip = () => { if (G.celebrate.t < G.celebrate.t0 - 1.5) G.deadT = 0; };
+  function flop(e) { e.celebPhase = "flop"; e.flopT = 0; e.belly = 0.01; e.wake = null; sfx.juke(); }
+  function victorySlide() {
+    const win = G.score.A > G.score.B ? "A" : G.score.B > G.score.A ? "B" : null;
+    if (!win || teamAbbrOf(win) !== "CHI" || !G.weather || G.weather.type !== "RAIN" || Net.role || G.slidWon) return false;
+    G.slidWon = true;
+    const was = { drive: G.drive, losYd: G.losYd };
+    G.drive = win; G.losYd = 82; G.patMode = false; G.ramp = null; G.replay = null; G.returnPlay = null; G.chase = null; G.curPlay = G.curPlay || RUN_PLAYS[0];
+    buildPlayers();
+    G.players = G.players.filter((e) => e.team === "off");
+    const qb = G.players.find((e) => e.role === "QB"), men = [qb].concat(slideOrder(G.players, qb).slice(0, 6));
+    G.ball.holder = qb; G.controlled = null; for (const e of G.players) { e.controlled = false; e.blockedBy = null; }
+    G.state = "dead"; G.phase = "dead"; G.clockStopped = true; G.camX = clamp(xAtYd(82) - 420, 0, FIELD_LEN - W);
+    G.celebrate = { t: 8.6, t0: 8.6, style: "slide", scorer: qb, win: true, said: 0 };
+    sendSliders(men, 1.15); qb.kneelT = 0.9;
+    for (const e of G.players) if (!men.includes(e)) { e.celebPhase = "watch"; e.celebDelay = 1.6 + (e.bodyId % 5) * 0.12; e.laneY = e.y; }
+    banner(lastName(qb.name).toUpperCase() + " TAKES A KNEE", "That's the ball game", 1.1);
+    G.deadT = 8.2; G.deadNext = () => { clearCelebration(); G.drive = was.drive; G.losYd = was.losYd; gameOver(); };
+    return true;
+  }
+  function slideTick(e, c, dt) {
+    if (e.celebPhase === "run") {
+      if (e === c.scorer && c.win && !c.said) { c.said = 1; crowdCheer(0.8); }
+      e.animT += dt * 5;
+      const v = SLIDE.RUN * (e.role === "OL" ? 0.92 : 1), dy = clamp(e.laneY - e.y, -90 * dt, 90 * dt);
+      e.vx = v; e.vy = 0; e.dir = 1; e.x += v * dt; e.y += dy;
+      if (e.x >= e.flopX) flop(e);
+    } else if (e.celebPhase === "flop") {   // chest out, off his feet, and down flat
+      e.flopT += dt; e.x += SLIDE.POP * dt;
+      if (e.flopT >= SLIDE.AIR) {
+        e.celebPhase = "slide"; e.slideV = SLIDE.POP; e.slideA = SLIDE.POP * SLIDE.POP / (2 * e.slideFor); e.wake = { x0: e.x + 6, x1: e.x, y: e.y, t: 0 };
+        (c.wakes = c.wakes || []).push(e.wake);
+        G.shake = Math.max(G.shake || 0, e === c.scorer ? 0.3 : 0.16); noiseBurst({ from: 1500, to: 260, dur: 0.3, vol: 0.07, q: 0.6 });
+        for (let i = 0; i < 26; i++) spawnPart("splash", e.x + rnd(-14, 20), e.y + rnd(-3, 5), 0, rnd(-90, 130), rnd(-70, 70), rnd(60, 190), rnd(0.35, 0.75));
+        if (e === c.scorer) { banner(c.win ? "BEAR WEATHER!" : "SLIP-N-SLIDE!", "Everybody in!", 2.2); crowdCheer(1); crowdSpike = Math.max(crowdSpike, 0.14); }
+      }
+    } else if (e.celebPhase === "slide") {
+      e.slideV = Math.max(0, e.slideV - e.slideA * dt); e.x = Math.min(e.x + e.slideV * dt, xAtYd(109.6)); e.wake.x1 = e.x;
+      if (e.slideV > 60 && Math.random() < dt * 40) spawnPart("splash", e.x + 16, e.y + rnd(-6, 6), 0, e.slideV * 0.5 + rnd(-20, 40), rnd(-60, 60), rnd(40, 110), rnd(0.25, 0.5));
+      if (e.slideV <= 0) { e.celebPhase = "soak"; e.soakT = 0.5; }
+    } else if (e.celebPhase === "soak") {
+      if ((e.soakT -= dt) <= 0) { e.belly = 0; e.celebPhase = "party"; e.jumpT = 0.4; }
+    } else if (e.celebPhase === "watch") {   // the rest jog up to the paint to see it
+      const go = e.x < xAtYd(94) + (e.bodyId % 7) * 6;
+      e.vx = go ? 120 : 0; e.vy = 0; if (go) { e.x += 120 * dt; e.animT += dt * 3; } else if (!(e.jumpT > 0)) e.jumpT = 0.4;
+    }
+  }
+  // Head up, belly down, legs trailing: built from his own standing sprite, so
+  // every dino and every quarterback keeps his face and his gear. The body is
+  // turned a quarter turn, the head is not. Four-legged dinos just lose their legs.
+  const BELLY = new WeakMap();
+  function bellyCel(img, quad) {
+    let c = BELLY.get(img); if (c) return c;
+    const w = img.width, h = img.height, k = document.createElement("canvas"); k.width = w; k.height = h;
+    const g = k.getContext("2d"); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, w, h).data; let x0 = w, x1 = 0, y0 = h, y1 = 0;
+    for (let i = 3, n = 0; i < d.length; i += 4, n++) if (d[i] > 40) { const x = n % w, y = (n / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    c = document.createElement("canvas"); BELLY.set(img, c);
+    if (y1 <= y0) { c.width = w; c.height = h; return c; }
+    const H0 = y1 - y0 + 1, W0 = x1 - x0 + 1;
+    if (quad) { const keep = Math.round(H0 * 0.8); c.width = W0; c.height = keep; c.getContext("2d").drawImage(img, x0, y0, W0, keep, 0, 0, W0, keep); return c; }
+    // the head stays whole; the body goes long and low behind it, feet kicked out the back
+    const px = Math.max(1, Math.round(w / 20)), neck = Math.round(H0 * 0.54 / px) * px, hip = Math.round(H0 * 0.84 / px) * px;
+    const back = Math.round(W0 * 0.3 / px) * px, bw = W0, bh = hip - neck;
+    c.width = W0 + back + px * 3; c.height = neck + px * 2; const q = c.getContext("2d"); q.imageSmoothingEnabled = false;
+    const by = c.height - bh;
+    q.drawImage(img, x0, y0 + hip, W0, H0 - hip, px * 2, c.height - (H0 - hip) - px, Math.round(W0 * 0.7), H0 - hip);        // feet, trailing flat
+    q.drawImage(img, x0, y0 + neck, W0, bh, px * 3, by, bw, bh);
+    q.drawImage(img, x0, y0 + neck, W0, bh, px * 3 + Math.round(back * 0.6), by, bw, bh);
+    q.drawImage(img, x0, y0, W0, neck, back + px * 3, 0, W0, neck);
+    return c;
+  }
+  function drawBelly(e, img) {
+    const c = bellyCel(img, e.species === "trike" || e.species === "stego"), fly = e.celebPhase === "flop" ? e.flopT / SLIDE.AIR : 1;
+    const x = Math.round(e.x - G.camX), z = Math.round(Math.sin(fly * Math.PI) * 20 + (1 - fly) * 6), y = Math.round(e.y + 5 - z);
+    cx.fillStyle = "rgba(0,0,0,.28)"; cx.fillRect(x - 20, Math.round(e.y + 3), 40, 4);
+    cx.save(); cx.translate(x, y); if (fly < 1) cx.rotate((fly - 0.45) * 0.5);
+    cx.drawImage(c, -Math.round(c.width / 2), -c.height); cx.restore();
+    if (fly < 1) return;
+    // the bow wave: two sheets of water peeling off his chest, as big as he is fast
+    const v = e.slideV / SLIDE.POP, n = Math.round(v * 9), t = Math.floor(performance.now() / 50);
+    for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
+      const a = i / 9, j = (t + i * 5 + (s > 0 ? 2 : 0)) % 4;
+      cx.fillStyle = (i + t) % 3 ? "#d8eefb" : "#8cc3ea";
+      cx.fillRect(Math.round(x + c.width / 2 - 4 - a * 46 * v), Math.round(e.y + 2 + s * (3 + a * 17) - Math.sin(a * Math.PI) * 20 * v - j * 2), 4 + (i % 2) * 2, 4);
+    }
+    cx.fillStyle = "rgba(216,238,251,.8)"; for (let i = 0; i < 7; i++) cx.fillRect(x - 24 + i * 7 + (t + i) % 2, Math.round(e.y + 3 + (i % 2)), 5, 2);   // he sits IN it
+  }
+  // the lake in the end zone, and the lane each of them carves through it
+  function drawLake(cam) {
+    if (!G.weather || G.weather.type !== "RAIN" || (G.my !== "CHI" && G.opp !== "CHI")) return;
+    const c = G.celebrate && G.celebrate.style === "slide" ? G.celebrate : null, f = c && c.win ? 1 : gameFrac(), x0 = xAtYd(98 - f * 2) - cam, x1 = xAtYd(110) - cam;
+    if (x0 > W || f < 0.12) return;
+    const t = Math.floor(performance.now() / 260);
+    for (let y = TOP + 4, i = 0; y < BOT - 4; y += 8, i++) {   // ragged edge, never a rectangle
+      const bay = ((i * 37) % 11) * 5 + Math.abs(Math.sin(i * 0.7)) * 26, w = x1 - x0 - bay;
+      cx.fillStyle = "rgba(38,84,128," + (0.2 + f * 0.26).toFixed(2) + ")"; cx.fillRect(Math.round(x0 + bay), y, Math.round(w), 8);
+      const gx = Math.max(x0 + bay, xAtYd(100) - cam); cx.fillStyle = "rgba(38,84,128," + (f * 0.34).toFixed(2) + ")"; cx.fillRect(Math.round(gx), y, Math.round(x1 - gx), 8);   // painted turf hides water, so it sits deeper there
+      if ((i + t) % 3 === 0) { cx.fillStyle = "rgba(190,224,246,.32)"; cx.fillRect(Math.round(x0 + bay + ((i * 71 + t * 9) % Math.max(20, w - 30))), y + 3, 22, 2); }
+    }
+    for (const k of (c && c.wakes) || []) {
+      const a = Math.round(k.x0 - cam), b = Math.round(k.x1 - cam); if (b <= a) continue;
+      cx.fillStyle = "rgba(150,200,234,.5)"; cx.fillRect(a, k.y - 5, b - a, 12);
+      cx.fillStyle = "rgba(235,247,255,.75)"; for (let x = a; x < b; x += 10) { const s = Math.min(9, (b - x) / 14); cx.fillRect(x + t % 3, Math.round(k.y - 6 - s), 6, 2); cx.fillRect(x + 4 - t % 3, Math.round(k.y + 7 + s), 6, 2); }
+    }
+  }
   // styles: "slide" (rain slip-n-slide) · "hop" (bounce mob) · "spike" (the
   // scorer slams the ball, teammates mob around) — every TD gets one
   function startCelebration(side, style, scorer) {
     const team = side === G.drive ? "off" : "def";
+    if (style === "slide") {   // he scores and just keeps going; whoever is close piles in behind him
+      const men = [scorer].concat(slideOrder(G.players.filter((e) => e.team === team && e.x > xAtYd(76)), scorer).slice(0, 5));
+      G.celebrate = { t: 5, style, scorer };
+      sendSliders(men, 0); scorer.flopX = Math.min(scorer.flopX, scorer.x); scorer.slideFor = Math.max(40, Math.min(scorer.slideFor, xAtYd(109) - scorer.x - SLIDE.POP * SLIDE.AIR));
+      return;
+    }
     G.celebrate = { t: 3.2, style, scorer, spiked: false };
     const focus = scorer && scorer.team === team ? { x: clamp(scorer.x, xAtYd(101), xAtYd(108)), y: clamp(scorer.y, TOP + 40, BOT - 40) } : null;
     for (const e of G.players) {
       if (e.team !== team) continue;
-      e.celebTarget = focus && style !== "slide"
+      e.celebTarget = focus
         ? { x: clamp(focus.x + rnd(-50, 50), xAtYd(100), xAtYd(109)), y: clamp(focus.y + rnd(-46, 46), TOP + 30, BOT - 30) }
         : { x: xAtYd(rnd(101, 108)), y: rnd(TOP + 40, BOT - 40) };
       e.celebPhase = "run"; e.celebDelay = rnd(0, 0.5);
@@ -5279,7 +5410,7 @@
   // stranded body never finishes its pose chain).
   function clearCelebration() {
     G.celebrate = null;
-    for (const e of G.players || []) e.celebPhase = null;
+    for (const e of G.players || []) { e.celebPhase = null; e.belly = 0; e.kneelT = 0; }
   }
   function updateCelebration(dt) {
     const c = G.celebrate;
@@ -5290,23 +5421,16 @@
       if (!e.celebPhase) continue;
       e.animT += dt * 8;
       if (e.jumpT > 0) e.jumpT -= dt;   // the game clock is dead — tick hops here
-      if (e.celebDelay > 0) { e.celebDelay -= dt; continue; }
+      if (e.kneelT > 0) e.kneelT -= dt;
+      if (e.celebDelay > 0) { e.celebDelay -= dt; e.vx = e.vy = 0; continue; }
+      if (c.style === "slide" && e.celebPhase !== "party") { slideTick(e, c, dt); continue; }
       if (e.celebPhase === "run") {
         const d = dist(e, e.celebTarget);
         moveToward(e, e.celebTarget, e.spd * 1.1, dt);
         if (d < 24) {
           e.jumpT = 0.4;
-          if (c.style === "slide") { e.celebPhase = "slide"; e.slideV = e.spd * 1.2; }
-          else e.celebPhase = "party";
+          e.celebPhase = "party";
         }
-      } else if (e.celebPhase === "slide") {
-        e.proneT = 0.4;                       // rendered laid-out
-        e.x += e.dir * e.slideV * dt;
-        e.slideV = Math.max(30, e.slideV * 0.965);
-        if (G.weather.type === "RAIN" && Math.random() < dt * 22) {
-          for (let i = 0; i < 3; i++) spawnPart("splash", e.x + rnd(-8, 8), e.y + rnd(-4, 6), 0, rnd(-50, 50), rnd(-30, 30), rnd(30, 90), rnd(0.3, 0.6));
-        }
-        if (e.x > xAtYd(109)) { e.dir *= -1; e.slideV = 60; } // don't slide into the stands
       } else if (e.celebPhase === "party") {
         // bounce and shuffle around the scorer
         if (e.jumpT <= 0) {
@@ -5376,11 +5500,11 @@
     // squad bounces in a mob around him
     startCelebration(t, Math.random() < 0.5 ? "spike" : "hop", G.carrier);
     // ★ EASTER EGG: Bears touchdown in the rain — the whole team storms the
-    // endzone and slides through the puddles (Chicago vs SF, 2022)
-    if (scoringAbbr === "CHI" && rainParty) {
+    // endzone and slides through the puddles. The full thing is victorySlide().
+    if (scoringAbbr === "CHI" && rainParty && G.carrier && G.carrier.x > xAtYd(96)) {
       startCelebration(t, "slide", G.carrier);
-      banner("BEAR WEATHER!", "The whole team hits the slip-n-slide!", 3.2);
-      G.deadT = 3.4;
+      G.banner.tier = "mid"; G.banner.t = 1.1;   // the big card would cover the slide
+      G.deadT = 4.4;
     }
     // ★ EASTER EGG: a Seattle running back scores — BEAST QUAKE. The ground
     // itself shakes and the crowd registers on the Richter scale.
@@ -6317,6 +6441,8 @@
   }
 
   function gameOver() {
+    if (victorySlide()) return;
+    G.slidWon = false;
     G.state = "over";
     const win = G.score.A > G.score.B ? G.my : G.score.B > G.score.A ? G.opp : null;
     if (!G.humanB) {   // don't log 2-player results to the solo all-time record
@@ -7709,6 +7835,7 @@
   const readSpeed = (e) => { const f = G.readFx; return !f || e.team !== "def" ? 1 : f.right ? (G.playT < READ.FAST_T ? (f.run ? READ.FAST : 1) : 1) : (G.playT < READ.SLOW_T ? READ.SLOW : 1); };
   // what the sprite does while he waits: [forward, up, squash]
   function tellPose(e) {
+    if (e.kneelT > 0) return [0, 0, 0.74];
     if (!readOpen() || e.team !== "off") return null;
     if (e.role === "OL") return G.tell.line ? [5, 0, 0.86] : [-8, 0, 1];
     if (e.role === "RB" && G.tell.run) return [0, Math.abs(Math.sin(performance.now() / 150)) * 4, 1];
@@ -7849,6 +7976,7 @@
     }
     if (k === "d" && G.state === "title") { G.diff = (G.diff + 1) % DIFFS.length; saveRecord(); return; }
     if (k === "b" && !["title", "select", "live"].includes(G.state)) { G.showBox = !G.showBox; return; }
+    if (G.state === "dead" && G.celebrate && G.celebrate.win && (k === " " || k === "enter" || k === "escape")) { slideSkip(); return; }
     if (k === "c" && G.state === "dead" && !G.challengeUsed) { throwChallenge(); return; }
     // G on a scoring/turnover dead beat = watch it back AND save the GIF. It
     // is guarded by highlightBeat() rather than by state alone so that a G
@@ -9064,7 +9192,10 @@
       wantZ = Math.max(wantZ, 1 + G.zoomPunch);
       G.zoomPunch = Math.max(0, G.zoomPunch - dt * 0.35);
     }
-    G.zoom += (wantZ - G.zoom) * Math.min(1, dt * 5);
+    // the slip-n-slide gets the close camera the real one had
+    const sl = G.celebrate && G.celebrate.style === "slide" && G.state === "dead" && G.celebrate.scorer;
+    if (sl) wantZ = sl.celebPhase === "run" && sl.celebDelay > 0 ? 1.5 : 1.75;
+    G.zoom += (wantZ - G.zoom) * Math.min(1, dt * (sl ? 2.6 : 5));
   }
 
   // ----------------------------------------------------------- ball physics
@@ -12194,7 +12325,10 @@
     if (zoomed) {
       cx.save();
       const fx = clamp((G.ball ? G.ball.x - G.camX : W / 2), 220, W - 220);
-      cx.translate(fx, H * 0.55); cx.scale(G.zoom, G.zoom); cx.translate(-fx, -H * 0.55);
+      const sl = G.celebrate && G.celebrate.style === "slide" && G.celebrate.scorer, z = G.zoom;
+      if (sl) {   // keep him in the middle, and never show past the edge of the picture
+        cx.scale(z, z); cx.translate(-clamp(sl.x - G.camX - W * 0.5 / z, 0, W - W / z), -clamp(sl.y - 300 / z, TOP - TOP / z, H - H / z));
+      } else { cx.translate(fx, H * 0.55); cx.scale(z, z); cx.translate(-fx, -H * 0.55); }
     }
     drawField();
     drawPlayers();
@@ -12575,7 +12709,7 @@
         if (px > -80 && px < W) cx.fillRect(px, p.y, p.w, p.h);
       }
     }
-    drawTurfMarks(cam); drawSnowman(cam); drawCraters(cam);
+    drawLake(cam); drawTurfMarks(cam); drawSnowman(cam); drawCraters(cam);
   }
   // Fans build him by the rail while the snow piles up: a ball, two balls, then
   // the head, the hat and a scarf in home colours.
@@ -13058,6 +13192,7 @@
       const visual = compactVisualPlacement(e, artPack, spriteFrame.action);
       const pose = spriteFrame.pose, jump = visual.jump;
       const x = Math.round(visual.x - G.camX), y = visual.y;
+      if (e.belly) { drawBelly(e, (artSheet(sheet, e.species, lookFor(e)).R)[0]); continue; }
       // shadow (stays on the ground; shrinks as they leap)
       cx.fillStyle = "rgba(0,0,0,.28)";
       const shW = 16 - jump * 0.5;
@@ -17222,7 +17357,7 @@
     // rather than quietly un-fixing an overflow.
     textfit: { withFont, fitFont, fitText, ellipsize, wrapLines, wrapText },
     cardGeom: () => ({ cw: cardRects([{}, {}, {}, {}])[0].w, gap: 16 }),
-    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, READ, callRead, readOpen, tellPose, PAD, touchButtons, runPlays: () => RUN_PLAYS, CHASE, chaseCam, chaseTick, depth, starters, roster, teamOvr, weekGoal, WEEK_GOALS, EVENTS, openSquad, openOffice, depthBtns, depthPress, goHub, moodOf, energyOf, genMarket, secretCode, secretsOpen, snowman, snowballSplat, gripOf, tuckOf, fistAt, swingAtBall, PUNCH, meteorTick, startGame, startOffseason, offseasonPick, TITANS, titanDue, gate, PRICES, genEgg, rivalOf, fran, makeDaily, ageOf, retiring, openStadium, loadFranchise, saveFranchise, lookFor, finishOffseason, playoffOpp, OWNER, divRank, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
+    presnapFooter: () => ({ w: FOOTER.w, tw: FOOTER.w - 20, x: FOOTER.x }), presnapHint, liveHint, losCamX, ROUTE_MAX_YD, openFieldRate, READ, callRead, readOpen, tellPose, PAD, touchButtons, victorySlide, bellyCel, SLIDE, runPlays: () => RUN_PLAYS, CHASE, chaseCam, chaseTick, depth, starters, roster, teamOvr, weekGoal, WEEK_GOALS, EVENTS, openSquad, openOffice, depthBtns, depthPress, goHub, moodOf, energyOf, genMarket, secretCode, secretsOpen, snowman, snowballSplat, gripOf, tuckOf, fistAt, swingAtBall, PUNCH, meteorTick, startGame, startOffseason, offseasonPick, TITANS, titanDue, gate, PRICES, genEgg, rivalOf, fran, makeDaily, ageOf, retiring, openStadium, loadFranchise, saveFranchise, lookFor, finishOffseason, playoffOpp, OWNER, divRank, QB_POWERS, QB_POWER, QB_ID, relevantOffense, maxRange, qbFlight, qbCool, qbRhythm, hipPlay, checkTackles, becomeCarrier,
     ptReplayGeom: ptReplayRect,
     kickTitleW: () => KICK_TITLE_W,
     selCardGeom: selCardRect,
