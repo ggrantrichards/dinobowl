@@ -725,7 +725,6 @@
     .v0 { --v: var(--v0) } .v1 { --v: var(--v1) } .v2 { --v: var(--v2) } .v3 { --v: var(--v3) }
     .venn-bar { display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--chalk-dim) }
     .venn-bar b { color: var(--chalk); font-weight: 600 }
-    .venn-bar .hint { margin-left: auto }
     .venn-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0 }
     .venn-chips button { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; font: 500 12px 'IBM Plex Mono', monospace; color: var(--chalk-dim); background: transparent; border: 1px dashed var(--line-strong); border-radius: 14px; padding: 3px 12px; cursor: pointer; text-align: left }
     .venn-chips button.on { color: var(--chalk); border: 1px solid var(--v) }
@@ -735,7 +734,8 @@
     .venn svg { position: absolute; inset: 0; display: block }
     .vset { fill: var(--v); fill-opacity: .1 }
     .vline { fill: none; stroke: var(--v); stroke-width: 2 }
-    .vmid { fill: var(--accent); fill-opacity: .2 }
+    .vmid { fill: #e4f6e8; fill-opacity: .85 }
+    :root[data-theme="dark"] .vmid { fill: var(--accent); fill-opacity: .2 }
     .vlabel { position: absolute; z-index: 1; display: flex; align-items: center; gap: 6px; max-width: 44%; box-sizing: border-box; padding: 4px 10px; font: 600 12px 'IBM Plex Mono', monospace; color: var(--chalk); background: var(--card); border: 1px solid var(--v); border-radius: 14px }
     .vlabel span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
     .vface { position: absolute; display: block; padding-top: 2px; text-align: center; text-decoration: none; color: var(--chalk); transition: opacity .12s }
@@ -808,7 +808,7 @@
       header { padding-top: 60px } .theme { top: 12px }
       #meta { display: flex; flex-wrap: wrap }
       .toolbar .tools { width: 100% }
-      .chart-bar .hint, .venn-bar .hint { display: none }
+      .chart-bar .hint { display: none }
     }
   </style>
 </head>
@@ -865,7 +865,7 @@
     </div>
 
     <div id="chart-container" hidden>
-      <div class="venn-bar"><span id="vennBase"></span><span class="hint" id="vennHint"></span></div>
+      <div class="venn-bar"><span id="vennBase"></span></div>
       <div class="venn-chips" id="vennChips"></div>
       <div class="venn" id="venn"></div>
       <div class="venn-list" id="vennList" hidden></div>
@@ -1661,7 +1661,6 @@
       V.years = seasons.size > 1;
       const rest = V.baseNotes.concat(off.map(g => g.label));
       $('vennBase').innerHTML = rest.length ? 'Everyone here: <b>' + rest.map(esc).join(' · ') + '</b>' : '<b>Every player</b>';
-      $('vennHint').textContent = (V.k > 1 ? 'the middle meets every one · ' : '') + 'hover a face for the numbers · click for the player';
       $('vennChips').hidden = V.groups.length < 2;
       $('vennChips').innerHTML = V.groups.map((g, i) => { const s = V.slots.indexOf(i); return `<button type="button" data-g="${i}" class="${s >= 0 ? 'on v' + s : ''}" aria-pressed="${s >= 0}" title="${s >= 0 ? 'Drop this circle and require it of everyone shown' : 'Show this as its own circle'}"><i></i>${esc(g.label)}</button>`; }).join('');
     }
