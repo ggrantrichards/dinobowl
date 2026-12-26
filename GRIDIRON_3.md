@@ -25,7 +25,7 @@ existing data reaches the eye and the hand.
 | 13 | Phones | Below 640px the grid shows the key columns with an **All columns** toggle; header and controls reflow. |
 | 14 | League leaders | The season's best value in a column is bold with a marker (rate stats honour the qualifying minimum). |
 | 15 | Sort persists | Across questions when the column still exists, and lives in the URL. |
-| 16 | Scatter | Axis pickers; hovering a row lights its dot; clicking a dot opens the player. |
+| 16 | Venn diagram | A circle per stat clause (up to four; chips swap the rest in), filled with player faces; the middle is the answer. Hovering a row lights its face, hovering a face shows its numbers, clicking opens the player. Replaced the scatter in g31. |
 | 17 | Type/spacing | One scale (11 / 12 / 13 / 15 / 17 / 22 / 34), 32px controls, one radius, visible focus rings. |
 | 18 | Theme | Light → Dark → Auto (follows the OS), remembered. |
 | 19 | Did you mean | An unreadable clause offers the nearest stat name; one click replaces it and re-runs. |
