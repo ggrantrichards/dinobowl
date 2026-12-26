@@ -332,3 +332,15 @@ before touching physics, animation, clock, or audio code.
     The lens only draws; the simulation may not read it. Online, a tap travels with its
     field spot (`wx, wy`) because the two players' lenses differ. Check
     844x390, 844x331 (address bar showing), 667x375 and a phone held upright.
+52. **Bench the CPU offense against somebody who is PLAYING.** With hands off it looked
+    fine (5.5 yards a play), so nobody saw that calling the read and steering one man cut
+    it to 2.4, no touchdowns in 80 drives; the owner held a team to 37 yards. Use
+    `node tests/cpu_offense_bench.js` ("play" is the one that matters). Three causes, all
+    needed: a right read was a sack on one dropback in four (now he sees the free man and
+    throws hot, `HOT`); he threw at 1.4 s every time, before any route was deep
+    (`PATIENCE`); and your corners sat on his receivers (`FAIR_COVER`). Online duels keep
+    the old, stronger read (`READ.DUEL`).
+53. **Music is judged on the hundredth time round, not the first.** The gameday loop was
+    7.5 seconds long. Tunes are now 8-bar sections with a `form`, dealt from a shuffled
+    bag with a rest between, melody down while the ball is live. Add a tune to `TUNES`
+    and `tests/test_music.js` checks its bars, its harmony and its length.
