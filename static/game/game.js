@@ -362,7 +362,7 @@
   // persist in localStorage. OWNER MIX LAW (play-test 2026-08-06, Pixel
   // Gridiron): the crowd is a bed UNDER the action, never over it — its bus
   // ceiling keeps every roar below the action SFX layer.
-  let masterBus = null, musicBus = null, sfxBus = null, crowdBus = null;
+  let masterBus = null, musicBus = null, musicTone = null, sfxBus = null, crowdBus = null;
   let volMusic = 0.7, volSfx = 1.0, volCrowd = 0.7;
   try { const v = localStorage.getItem("dinobowl_vol_music"); if (v != null) volMusic = Math.max(0, Math.min(1, Number(v))); } catch (_) { }
   try { const v = localStorage.getItem("dinobowl_vol_sfx"); if (v != null) volSfx = Math.max(0, Math.min(1, Number(v))); } catch (_) { }
@@ -398,6 +398,8 @@
       // owner mix (2026-08-07): music UNDER the game sounds — grunts and the
       // crowd must read; music is a bed, the field is the band
       musicBus = AC.createGain(); musicBus.gain.value = 0.32 * volMusic;
+      // takes the buzz off the square waves; the drums go around it
+      musicTone = AC.createBiquadFilter(); musicTone.type = "lowpass"; musicTone.frequency.value = 2400; musicTone.Q.value = 0.4; musicTone.connect(musicBus);
       sfxBus = AC.createGain(); sfxBus.gain.value = volSfx;
       crowdBus = AC.createGain(); crowdBus.gain.value = CROWD_CEIL * volCrowd;
       musicBus.connect(masterBus); sfxBus.connect(masterBus); crowdBus.connect(masterBus);
@@ -627,65 +629,105 @@
   };
 
   // ------------------------------------------------------------------ music
-  // Chiptune step-sequencer: 16th-note patterns on a lookahead scheduler.
-  // Two loops — a laid-back title/hub theme and a driving gameday loop —
-  // plus a duck() so jingles and big SFX sit on top. All synthesized.
+  // Six written tunes, not two loops. The old gameday music was four bars, seven
+  // and a half seconds, with a bright arpeggio on every sixteenth: about 120
+  // times a game (owner, 2026-12-26: "annoying and too repetitive"). Now a tune
+  // has a verse, a chorus, a bridge and places where the melody stops; tunes are
+  // dealt from a shuffled bag with a rest between them; and while the ball is
+  // live the melody steps back so you hear the hits.
+  //
+  // A section is 8 bars: `ch` one chord a bar, `lead` one bar per | of eighth
+  // notes (- rest, = hold). `form` lists the sections and who plays in them:
+  // L lead, l lead quietly, H a harmony under it, B bass, P chord plucks, D drums,
+  // d light drums.
   const NOTE_FREQ = (() => {
-    const names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    const names = ["c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b"];
     const out = {};
-    for (let oct = 1; oct <= 7; oct++) names.forEach((n, i) => {
-      out[n + oct] = 440 * Math.pow(2, (oct * 12 + i - 57) / 12);
-    });
+    for (let oct = 1; oct <= 7; oct++) names.forEach((n, i) => { out[n + oct] = 440 * Math.pow(2, (oct * 12 + i - 57) / 12); });
     return out;
   })();
-  const SONGS = {
-    /* Title theme — big open plains, something ancient sunning itself. Dm Bb F C */
-    menu: {
-      bpm: 92,
-      lead: { wave: "square", vol: 0.13, pat:
-        "D4 = - F4 G4 = - - A4 = G4 F4 D4 = = = " +
-        "A#3 = - D4 F4 = - - G4 = F4 D4 C4 = = = " +
-        "F4 = - A4 C5 = A4 = F4 = G4 A4 F4 = = = " +
-        "C4 = E4 = G4 = = = A4 = G4 E4 C4 = = = " },
-      bass: { wave: "triangle", vol: 0.2, pat:
-        "D2 - - D2 - - D2 - D2 - - D2 - - A2 - " +
-        "A#1 - - A#1 - - A#1 - A#1 - - A#1 - - F2 - " +
-        "F2 - - F2 - - F2 - F2 - - F2 - - C2 - " +
-        "C2 - - C2 - - C2 - C2 - G2 - E2 - - - " },
-      arp: { wave: "square", vol: 0.045, pat:
-        "D5 A4 F4 A4 " .repeat(4) + "D5 A#4 F4 A#4 " .repeat(4) +
-        "C5 A4 F4 A4 " .repeat(4) + "E5 C5 G4 C5 " .repeat(4) },
-      drums: { vol: 0.45, pat: "K - - - S - - h K - K - S - h h " .repeat(4) }
-    },
-    /* Gameday — stomping, primal. Em G A C */
-    game: {
-      bpm: 128,
-      lead: { wave: "square", vol: 0.1, pat:
-        "E4 - G4 - B4 = A4 G4 E4 - G4 - A4 = = - " +
-        "G4 - B4 - D5 = C5 B4 G4 - B4 - D5 = = - " +
-        "A4 - C5 - E5 = D5 C5 A4 - C5 - E5 = = - " +
-        "C5 = B4 A4 G4 = E4 = D4 = E4 G4 E4 = = - " },
-      bass: { wave: "triangle", vol: 0.22, pat:
-        "E2 E2 - E2 - E2 E3 - E2 E2 - E2 - E2 E3 - " +
-        "G2 G2 - G2 - G2 G3 - G2 G2 - G2 - G2 G3 - " +
-        "A2 A2 - A2 - A2 A3 - A2 A2 - A2 - A2 A3 - " +
-        "C2 C2 - C2 - C2 C3 - C2 C2 - C2 - C2 C3 - " },
-      arp: { wave: "square", vol: 0.035, pat:
-        "E5 B4 G4 B4 " .repeat(4) + "G5 D5 B4 D5 " .repeat(4) +
-        "A5 E5 C5 E5 " .repeat(4) + "G5 E5 C5 E5 " .repeat(4) },
-      drums: { vol: 0.55, pat: "K - h - S - h h K - K h S - h h " .repeat(4) }
-    }
+  const midiHz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+  const SEMI = { C: 0, "C#": 1, D: 2, "D#": 3, E: 4, F: 5, "F#": 6, G: 7, "G#": 8, A: 9, "A#": 10, B: 11 };
+  const chordOf = (s) => { const minor = s.endsWith("m"), root = SEMI[minor ? s.slice(0, -1) : s]; return { root, tones: [root, root + (minor ? 3 : 4), root + 7] }; };
+  // bass and drums, one bar of sixteenths. 1 root, 5 fifth, 8 octave
+  const BASS = {
+    walk: "1---1---5---1-5-", drive: "1-1---1-5---8---", half: "1-------5-------", funk: "1--1--8---1-5---", long: "1---------------",
   };
-  let songName = null, songStep = 0, songNextT = 0, songTimer = null, songParsed = null, musicDuck = 1;
-  function chipNote(wave, freq, t, dur, vol) {
+  const DRUMS = {
+    rock: ["K---S---K-K-S---", "K---S---K-K-S-hS"], stomp: ["K---K---S-------", "K---K---S---S-S-"], light: ["K-------h-------", "K-------h---h---"],
+    funk: ["K--h--K-S--h--h-", "K--h--K-S--K--S-"], shuffle: ["K---h---S---h---", "K---h---S---S-h-"],
+  };
+  const TUNES = {
+    game: [
+      { name: "STAMPEDE", bpm: 108, bass: "drive", drums: "rock", lead: "square", swing: 0,
+        A: { ch: "Em Em C D Em G C D", lead: "e4 = g4 = b4 = a4 g4|e4 = = = - - - -|c5 = b4 = g4 = e4 =|f#4 = = = a4 = = =|b4 = g4 = e4 = g4 a4|b4 = = = d5 = = =|c5 = g4 = e4 = = =|d4 = f#4 = a4 = - -" },
+        B: { ch: "G D Am C G D C D", lead: "d5 = = b4 d5 = = =|a4 = = f#4 a4 = - -|c5 = = a4 e5 = d5 c5|g4 = = = - - - -|d5 = = b4 g5 = = =|f#5 = d5 = a4 = = =|e5 = d5 = c5 = g4 =|a4 = = = = = - -" },
+        C: { ch: "Am Am Em Em C C D D", lead: "- - a4 = c5 = = =|- - e5 = c5 = a4 =|- - g4 = b4 = = =|- - e4 = = = - -|- - g4 = c5 = = =|- - e5 = d5 = c5 =|- - d5 = a4 = = =|f#4 = = = = = - -" },
+        form: "A:Bd A:LBD A:LHBD B:LBPD C:lBP A:LBD B:LHBPD C:Bd A:LBD" },
+      { name: "TAR PIT STRUT", bpm: 94, bass: "funk", drums: "funk", lead: "square", swing: 0.16,
+        A: { ch: "Am Am D D Am Am F G", lead: "a4 - c5 a4 - - e4 g4|a4 = = - - - - -|f#4 - a4 f#4 - - d4 e4|f#4 = = - - - - -|a4 - c5 a4 - - e5 d5|c5 = a4 = - - - -|a4 = c5 = f4 = = =|g4 = b4 = d5 = - -" },
+        B: { ch: "F C G Am F C G G", lead: "f4 = a4 c5 = = a4 =|g4 = = = e4 = - -|d5 = b4 g4 = = b4 =|a4 = = = - - - -|c5 = a4 f4 = = a4 =|e5 = = = c5 = g4 =|b4 = d5 = = = b4 =|g4 = = = - - - -" },
+        C: { ch: "Dm Dm Am Am Dm Dm F G", lead: "d5 = = = = = - -|f4 = a4 = d5 = = =|c5 = = = = = - -|e4 = a4 = c5 = = =|d5 = = = f5 = = =|d5 = a4 = f4 = = =|c5 = = = a4 = = =|b4 = = = = = - -" },
+        form: "A:BD A:LBD B:LBPD A:LBD C:lHBP B:LBPD A:Bd C:LBPd A:LBD" },
+      { name: "TWO MINUTE DRILL", bpm: 124, bass: "walk", drums: "stomp", lead: "square", swing: 0,
+        A: { ch: "Dm Dm A# C Dm Dm A# A", lead: "d4 = f4 = a4 = = =|g4 = f4 = d4 = - -|a#4 = = = f4 = d4 =|e4 = = = g4 = = =|a4 = = = d5 = = =|c5 = a4 = f4 = - -|d5 = a#4 = f4 = = =|e4 = = = a4 = - -" },
+        B: { ch: "F C Gm A# F C A# C", lead: "c5 = = = a4 = f4 =|g4 = = = - - - -|a#4 = = = g4 = d4 =|f4 = = = - - - -|a4 = c5 = f5 = = =|e5 = = = c5 = = =|d5 = c5 = a#4 = = =|g4 = = = = = - -" },
+        C: { ch: "A# A# F F Gm Gm A A", lead: "- - - - f4 = a#4 =|d5 = = = - - - -|- - - - c5 = a4 =|f4 = = = - - - -|- - - - d5 = a#4 =|g4 = = = - - - -|a4 = = = c#5 = = =|e5 = = = - - - -" },
+        form: "A:Bd A:LBD B:LBPD C:lBPd A:LHBD B:LHBPD C:BP A:LBD B:LBPD" },
+      { name: "FRIDAY FOSSILS", bpm: 100, bass: "walk", drums: "shuffle", lead: "triangle", swing: 0.2,
+        A: { ch: "G G C G Em C D D", lead: "g4 = b4 = d5 = b4 =|g4 = = = - - d4 e4|g4 = e4 = c5 = = =|b4 = = = - - - -|b4 = g4 = e4 = g4 =|e4 = = = g4 = = =|f#4 = a4 = d5 = c5 =|a4 = = = - - - -" },
+        B: { ch: "C D G Em C D G G", lead: "e5 = = = c5 = g4 =|f#4 = = = a4 = = =|b4 = d5 = g5 = = =|e5 = = = b4 = - -|c5 = e5 = = = c5 =|d5 = = = a4 = = =|b4 = a4 = g4 = = =|- - - - - - - -" },
+        C: { ch: "Em Em Am Am C C D D", lead: "e4 = = = b4 = = =|- - g4 = e4 = - -|a4 = = = e5 = = =|- - c5 = a4 = - -|g4 = = = c5 = = =|- - e5 = c5 = - -|d5 = = = = = = =|a4 = = = - - - -" },
+        form: "A:LBd A:LBD B:LBPD C:lBPd A:LHBD B:LBPD C:Bd B:LHBPD A:LBd" },
+    ],
+    menu: [
+      { name: "OPEN PLAINS", bpm: 80, bass: "half", drums: "light", lead: "triangle", swing: 0,
+        A: { ch: "Dm A# F C Dm A# C C", lead: "d4 = f4 = a4 = = =|d5 = = = a#4 = f4 =|a4 = = = c5 = = =|g4 = = = = = - -|f4 = a4 = d5 = = =|f5 = = = d5 = a#4 =|c5 = = = g4 = = =|e4 = = = = = - -" },
+        B: { ch: "F C Gm Dm A# F C C", lead: "c5 = = = a4 = c5 =|e5 = = = c5 = - -|d5 = = = a#4 = g4 =|a4 = = = - - - -|d5 = = = f5 = = =|c5 = = = a4 = f4 =|g4 = = = = = = =|- - - - - - - -" },
+        C: { ch: "Gm Gm Dm Dm A# A# A A", lead: "- - g4 = a#4 = = =|d5 = = = - - - -|- - f4 = a4 = = =|d5 = = = - - - -|- - f4 = a#4 = = =|d5 = = = - - - -|c#5 = = = a4 = = =|e4 = = = - - - -" },
+        form: "A:BP A:LBP B:LBPd C:lBP A:LBPd B:LHBPd C:BP" },
+      { name: "SUNDAY BONES", bpm: 86, bass: "long", drums: "light", lead: "triangle", swing: 0.12,
+        A: { ch: "C Em F G C Em F G", lead: "e4 = g4 = c5 = = =|b4 = = = g4 = - -|a4 = c5 = f5 = = =|d5 = = = b4 = - -|c5 = g4 = e4 = = =|g4 = = = b4 = = =|a4 = = = c5 = a4 =|g4 = = = - - - -" },
+        B: { ch: "Am F C G Am F G G", lead: "e5 = = = c5 = a4 =|c5 = = = f4 = = =|e4 = g4 = c5 = = =|b4 = = = d5 = - -|c5 = = = e5 = = =|f5 = = = c5 = a4 =|b4 = = = g4 = = =|d4 = = = - - - -" },
+        C: { ch: "F F C C Dm Dm G G", lead: "- - - - a4 = c5 =|f5 = = = - - - -|- - - - g4 = c5 =|e5 = = = - - - -|- - - - a4 = d5 =|f5 = = = = = - -|d5 = = = b4 = = =|g4 = = = - - - -" },
+        form: "A:LBP B:LBPd A:BPd C:lBP A:LHBPd B:LBPd C:BP" },
+    ],
+  };
+  function buildTune(t) {
+    const bars = [];
+    for (const s of t.form.split(" ")) {
+      const [id, who] = s.split(":"), sec = t[id], ch = sec.ch.split(" "), lead = sec.lead.split("|").map((b) => b.trim().split(/\s+/));
+      ch.forEach((c, i) => {
+        const notes = [];
+        lead[i].forEach((cell, k) => {
+          if (cell === "-" || cell === "=") return;
+          let len = 1; while (lead[i][k + len] === "=") len++;
+          notes.push({ at: k * 2, len: len * 2, f: NOTE_FREQ[cell], name: cell });
+        });
+        bars.push({ sec: id, chord: chordOf(c), who, notes, last: i === ch.length - 1 });
+      });
+    }
+    return bars;
+  }
+  let songName = null, songTimer = null, musicDuck = 1, songLast = null;
+  const songBag = { game: [], menu: [] };
+  function nextTune(kind) {   // a shuffled bag: you hear them all before any comes back
+    const bag = songBag[kind];
+    if (!bag.length) {
+      bag.push(...TUNES[kind].map((t) => [Math.random(), t]).sort((a, b) => a[0] - b[0]).map((x) => x[1]));
+      if (bag[0] === songLast) bag.push(bag.shift());
+    }
+    return (songLast = bag.shift());
+  }
+  function chipNote(wave, freq, t, dur, vol, pluck) {
     const o = AC.createOscillator(), g = AC.createGain();
     o.type = wave; o.frequency.value = freq;
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(vol, t + 0.01);
-    g.gain.setValueAtTime(vol, t + Math.max(0.01, dur - 0.03));
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(musicBus);
-    o.start(t); o.stop(t + dur + 0.02);
+    g.gain.linearRampToValueAtTime(vol, t + 0.012);
+    if (!pluck) g.gain.linearRampToValueAtTime(vol * 0.6, t + Math.max(0.03, dur * 0.7));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.06, dur));
+    o.connect(g); g.connect(musicTone || musicBus);
+    o.start(t); o.stop(t + Math.max(0.06, dur) + 0.02);
   }
   function drumHit(kind, t, vol) {
     if (kind === "K") {
@@ -698,40 +740,57 @@
       o.connect(g); g.connect(musicBus);
       o.start(t); o.stop(t + 0.13);
     } else {
-      noiseBurst({ from: kind === "S" ? 1800 : 7000, to: kind === "S" ? 1200 : 6000,
-                   dur: kind === "S" ? 0.08 : 0.03, vol: vol * (kind === "S" ? 0.28 : 0.15),
+      noiseBurst({ from: kind === "S" ? 1800 : 6000, to: kind === "S" ? 1200 : 5000,
+                   dur: kind === "S" ? 0.08 : 0.03, vol: vol * (kind === "S" ? 0.24 : 0.09),
                    q: 0.9, bus: musicBus, delay: Math.max(0, t - AC.currentTime) });
     }
   }
+  function playBarStep(tune, bar, i, s, t, step) {
+    const has = (c) => bar.who.includes(c), live = G.state === "live" || G.state === "kickfly";
+    const duck = musicDuck, root = bar.chord.root;
+    if (has("L") || has("l")) for (const n of bar.notes) if (n.at === s) {
+      const v = (tune.lead === "square" ? 0.075 : 0.15) * (has("l") ? 0.6 : 1) * (live ? 0.3 : 1) * duck;
+      chipNote(tune.lead, n.f, t, step * n.len * 0.92, v);
+      if (has("H")) {   // the nearest chord tone at least a third below
+        const m = Math.round(69 + 12 * Math.log2(n.f / 440));
+        let h = m - 3; while (!bar.chord.tones.some((x) => (h - x) % 12 === 0)) h--;
+        chipNote("triangle", midiHz(h), t, step * n.len * 0.9, v * 0.8);
+      }
+    }
+    if (has("B")) {
+      const cell = BASS[tune.bass][s];
+      if (cell !== "-") {
+        let len = 1; while (s + len < 16 && BASS[tune.bass][s + len] === "-") len++;
+        const low = 28 + ((root - 4 + 12) % 12);   // E1 and up
+        chipNote("triangle", midiHz(low + 12 * (low < 33 ? 1 : 0) + (cell === "5" ? 7 : cell === "8" ? 12 : 0)), t, step * Math.min(len, 6) * 0.85, 0.2 * duck);
+      }
+    }
+    // plucks change shape from bar to bar, on eighths, well under the tune
+    if (has("P") && s % 2 === 0) {
+      const shape = [[0, 2, 1, 2], [0, 1, 2, 1], [2, 1, 0, 1]][i % 3], k = s / 2;
+      if (k % 4 !== 3) chipNote("triangle", midiHz(60 + bar.chord.tones[shape[k % 4]] % 12), t, step * 1.8, 0.055 * (live ? 0.6 : 1) * duck, true);
+    }
+    if (has("D") || has("d")) {
+      const kit = DRUMS[has("d") ? "light" : tune.drums], d = kit[bar.last || i % 4 === 3 ? 1 : 0][s];
+      if (d !== "-") drumHit(d, t, (has("d") ? 0.32 : 0.42) * duck);
+    }
+  }
+  const SONG_REST = 3;   // seconds of just the crowd between tunes
   function playSong(name) {
     if (songName === name || muted) return;
     stopMusic();
-    const song = SONGS[name];
-    if (!song || !AC || AC.state !== "running") return;   // wait for first gesture
-    songName = name; songStep = 0;
-    songNextT = AC.currentTime + 0.05;
-    songParsed = {};
-    for (const ch of ["lead", "bass", "arp"]) songParsed[ch] = song[ch].pat.trim().split(/\s+/);
-    songParsed.drums = song.drums.pat.trim().split(/\s+/);
+    if (!TUNES[name] || !AC || AC.state !== "running") return;   // wait for first gesture
+    songName = name;
+    let tune = nextTune(name), bars = buildTune(tune), pos = 0, at = AC.currentTime + 0.05;
     const tick = () => {
       if (songName !== name || !AC) return;
-      const stepDur = 60 / song.bpm / 4;
-      while (songNextT < AC.currentTime + 0.25) {
-        const t = songNextT, step = songStep;
-        for (const ch of ["lead", "bass", "arp"]) {
-          const pat = songParsed[ch];
-          const cell = pat[step % pat.length];
-          if (cell === "-" || cell === "=") continue;
-          const f = NOTE_FREQ[cell];
-          if (!f) continue;
-          let len = 1;
-          while (pat[(step + len) % pat.length] === "=") len++;
-          chipNote(song[ch].wave, f, t, stepDur * len * 0.9, song[ch].vol * musicDuck);
-        }
-        const d = songParsed.drums[step % songParsed.drums.length];
-        if (d !== "-") drumHit(d, t, song.drums.vol * musicDuck);
-        songNextT += stepDur;
-        songStep++;
+      // a throttled tab comes back late: pick up from now, never dump the backlog
+      if (at < AC.currentTime - 0.2) at = AC.currentTime + 0.05;
+      while (at < AC.currentTime + 0.25) {
+        const step = 60 / tune.bpm / 4, i = pos >> 4, s = pos & 15;
+        playBarStep(tune, bars[i], i, s, at + (s % 4 >= 2 ? tune.swing * step * 2 : 0), step);
+        at += step; pos++;
+        if (pos >= bars.length * 16) { tune = nextTune(name); bars = buildTune(tune); pos = 0; at += SONG_REST; }
       }
       songTimer = setTimeout(tick, 90);
     };
@@ -905,8 +964,8 @@
     // minority — measured 68-77% of arrivals were 50/50 duels, LESSONS #26).
     // coverLag: seconds the DB keeps driving the receiver's PRE-BREAK stem.
     { name: "HATCHLING", defSpd: 0.92, cpuThink: 1.35, catchBonus: 0.08, coverLag: 0.80, cushion: 38, tdP: 0.16, iq: 0 },
-    { name: "VETERAN", defSpd: 1.02, cpuThink: 1.0, catchBonus: -0.02, coverLag: 0.55, cushion: 25, tdP: 0.27, iq: 0.1 },
-    { name: "APEX", defSpd: 1.07, cpuThink: 0.75, catchBonus: -0.06, coverLag: 0.42, cushion: 18, tdP: 0.32, iq: 0.5 },
+    { name: "VETERAN", defSpd: 1.02, cpuThink: 1.0, catchBonus: -0.02, coverLag: 0.55, cushion: 25, tdP: 0.27, iq: 0.3 },
+    { name: "APEX", defSpd: 1.07, cpuThink: 0.75, catchBonus: -0.06, coverLag: 0.42, cushion: 18, tdP: 0.32, iq: 0.6 },
     // LIVE row — refreshDynamicDiff() rewrites EVERY gameplay field in place
     // (diff() sits on per-frame hot paths, so the row is mutated, never
     // reallocated). Values here are only the pre-init placeholder.
@@ -917,7 +976,7 @@
   // it eases off one. What moves is reaction and nerve, with legs last and capped,
   // so level 10 is a better opponent and never a cheating one. DYNAMIC has its own
   // ladder, and nobody's level follows him into a game against another person.
-  const CPU_LV_MAX = 10, CPU_LV_RUNKEY = 7, CPU_GRIT_RB = 0.3, CPU_GRIT_WR = 1.5;
+  const CPU_LV_MAX = 10, CPU_LV_RUNKEY = 7, CPU_GRIT_RB = 1.5, CPU_GRIT_WR = 1.5;
   G.cpuLv = Math.max(0, Math.min(CPU_LV_MAX, lsInt("dinobowl_cpulv", 0)));   // clamp() is not born yet
   const CPU_LV_NEWS = ["", "THEIR CORNERS REACT FASTER", "THEIR QB THROWS A TRUER BALL", "THEY BLUFF MORE BEFORE THE SNAP", "TIGHTER COVERAGE ON EVERY ROUTE", "THEIR RUNNERS SHRUG OFF ARM TACKLES",
     "FEWER EASY CATCHES IN TRAFFIC", "TWO RUNS IN A ROW AND THEY STACK THE BOX", "THEIR CORNERS REACT FASTER", "THEY BLUFF MORE BEFORE THE SNAP", "THIS IS AS GOOD AS THEY GET"];
@@ -953,7 +1012,7 @@
   const CUSHION_FLOOR_MULT = 0.62;
   // The setting is about THEM. It used to sharpen (or dull) your own AI corners
   // too, so a harder CPU threw three times the interceptions against you.
-  const FAIR_COVER = { cushion: 28, coverLag: 0.62 };
+  const FAIR_COVER = { cushion: 48, coverLag: 1.0 };
   const coverDiff = () => (G.humanB || offenseIsUser() ? diff() : FAIR_COVER);
   function coverCushion(e, tgt) {
     return Math.max(coverDiff().cushion, bodyContactRange(e, tgt, 0) * CUSHION_FLOOR_MULT);
@@ -1196,7 +1255,7 @@
   const blockedMan = (e) => !!e.blockedBy || e.stalkT > 0;
   // The CPU's back gets the same rules at a smaller size: at full strength he
   // broke more long ones than a player could.
-  const CPU_READ = 0, CPU_STALK_LEGS = 0.7, CPU_ARM_TACKLE = 0.7;
+  const CPU_READ = 0.8, CPU_STALK_LEGS = 0.35, CPU_ARM_TACKLE = 0.3;
   const WON_CUT_T = 0.9, WON_CUT_SPEED = 1.3;
   const CLIMB_TOP = 125;
   const RUN_BURST = 1.2;
@@ -2087,7 +2146,7 @@
     d.cpuThink = lerpD(0.70, 1.35, t);
     d.catchBonus = lerpD(-0.08, 0.08, t);
     d.tdP = lerpD(0.34, 0.16, t);
-    d.iq = lerpD(0.6, 0, t);
+    d.iq = lerpD(0.75, 0.1, t);
     // Change-2 coverage fields: the anchors are the static HATCHLING/APEX
     // extremes so the ladder is a strict superset of the fixed tiers.
     d.coverLag = lerpD(0.42, 0.80, t);
@@ -3271,6 +3330,8 @@
         // is already not enough to catch up.
         goForP = 0.28;
       }
+      // fourth and a yard or two, past his own 45: go and get it
+      if (G.toGain <= 2 && G.losYd >= 45) goForP = Math.max(goForP, 0.7);
       if (goForP > 0 && Math.random() < clamp(goForP, 0, 0.97)) {
         G.cpuFourthDecision = "GO";
       } else {
@@ -4898,7 +4959,7 @@
     const e = h.e, hang = clamp((b.T - 0.45) / 1.1, 0, 1);   // a floated ball gives him time to find it
     const p = (HIP_BASE + HIP_CLOSE * clamp((HIP_REACH - gap) / 14, 0, 1) + HIP_HANG * hang +
       ((e.jump || 70) - 75) * 0.003 - ((rec.e.hands || 75) - 75) * 0.003 +
-      (e.controlled && e.jumpTimed ? 0.24 : e.jumpTimed ? 0.08 : e.jumpMistimed ? -0.10 : 0) -
+      (e.controlled && e.jumpTimed ? (G.humanB || offenseIsUser() ? 0.24 : 0.16) : e.jumpTimed ? 0.08 : e.jumpMistimed ? -0.10 : 0) -
       (rec.e.controlled && rec.e.jumpTimed ? 0.12 : rec.e.jumpTimed ? 0.05 : 0) +
       (rec.e.jumpMistimed ? 0.12 : 0)) * (1 - dScale * 2) * (b.cool ? 0.55 : 1);
     if (Math.random() >= clamp(p, 0.03, HIP_MAX)) return null;
@@ -8083,7 +8144,11 @@
   // Right: your whole defense jumps the play and one man comes through clean.
   // Wrong: everybody takes a false step. No call, no change. Nothing is rolled:
   // the disguise is fixed when they line up and everything is on screen.
-  const READ = { FOOL: [10, 20, 30, 20], FAST: 1.14, FAST_T: 1.2, CLEAN: 0.8, CLEAN_PASS: 0.5, SLOW: 0.4, SLOW_T: 0.6 };
+  // Against the CPU a right call is an edge, not a stop: at the DUEL numbers it was a
+  // sack on one dropback in four and a yard a carry, and he went three and out all day.
+  const READ = { FOOL: [10, 20, 30, 20], FAST: 1.07, FAST_T: 1.0, CLEAN: 0.4, CLEAN_PASS: 0.4, SLOW: 0.4, SLOW_T: 0.6,
+    DUEL: { FAST: 1.14, FAST_T: 1.2, CLEAN: 0.8, CLEAN_PASS: 0.5 } };
+  const readRow = () => (G.readFx && G.readFx.duel ? READ.DUEL : READ);
   const BACK_T = 2.2;   // online the back settles first, so a bluff works if you snap it quick
   const readOpen = () => G.state === "presnap" && !!G.tell;
   const readPick = () => (readOpen() ? G.tell.call : null);
@@ -8114,18 +8179,18 @@
     if (!t.duel) readSeen.n++;
     if (t.call) {
       const right = (t.call === "run") === t.run, fooled = !right && t.trick && (t.call === "run") === t.line;
-      G.readFx = { right, run: t.run, text: right ? (t.trick ? "SAW THROUGH IT!" : "READ IT!") : fooled ? "FOOLED!" : "WRONG READ!" };
+      G.readFx = { right, run: t.run, duel: !!t.duel, text: right ? (t.trick ? "SAW THROUGH IT!" : "READ IT!") : fooled ? "FOOLED!" : "WRONG READ!" };
       G.readFx.off = right ? "THEY READ IT!" : fooled ? "YOU FOOLED THEM!" : "THEY GUESSED WRONG!";
       if (fooled && !t.duel) readSeen.fooled++;
       if (right) {   // the man nearest the ball shoots the gap
         const ball = G.players.find((e) => e.role === "QB" && e.team === "off");
         const men = G.players.filter((e) => e.team === "def" && e.state === "rush").sort((a, b) => dist(a, ball) - dist(b, ball));
-        if (men[0]) men[0].freeT = t.run ? READ.CLEAN : READ.CLEAN_PASS;
+        if (men[0]) men[0].freeT = t.run ? readRow().CLEAN : readRow().CLEAN_PASS;
       }
     }
     try { localStorage.setItem("dinobowl_read", JSON.stringify(readSeen)); } catch (_) { }
   }
-  const readSpeed = (e) => { const f = G.readFx; return !f || e.team !== "def" ? 1 : f.right ? (G.playT < READ.FAST_T ? (f.run ? READ.FAST : 1) : 1) : (G.playT < READ.SLOW_T ? READ.SLOW : 1); };
+  const readSpeed = (e) => { const f = G.readFx; return !f || e.team !== "def" ? 1 : f.right ? (G.playT < readRow().FAST_T ? (f.run ? readRow().FAST : 1) : 1) : (G.playT < READ.SLOW_T ? READ.SLOW : 1); };
   // what the sprite does while he waits: [forward, up, squash]
   function tellPose(e) {
     if (e.kneelT > 0) return [0, 0, 0.74];
@@ -9085,7 +9150,7 @@
       // play-call — it should be stopped there"). Once you reach the line,
       // the snap is yours. Dead-beat drift is nudged up to keep game length.
       let rate = G.state === "live" ? (1 / 0.7) : G.state === "dead" ? 0.55 : 0;
-      if (!G.humanB && (G.score.A - G.score.B) > 7) rate *= 1.5;
+      if (!G.humanB && G.drive === "A" && (G.score.A - G.score.B) > 7) rate *= 1.5;   // never on the CPU's own drive: that took plays from the team behind
       const cb = G.clock;
       G.clock = Math.max(0, G.clock - dt * rate);
       // LESSON #4 — a correct rule that is invisible reads as a bug. The old
@@ -9777,7 +9842,7 @@
     let burst = 1;
     if (e === G.carrier && e.role !== "QB" && !G.playPass) {
       const mine = offenseIsUser() && (e.role === "RB" || e.role === "FB");
-      if ((e.carryT || 0) < 1.2 || (mine && e.burstLost !== G.playNo)) burst = mine ? RUN_BURST : 1.12;
+      if ((e.carryT || 0) < 1.2 || (mine && e.burstLost !== G.playNo)) burst = mine || (e.team === "off" && (e.role === "RB" || e.role === "FB")) ? RUN_BURST : 1.12;
       if (e.wonCutT > 0) burst *= WON_CUT_SPEED;
     }
     // the line of scrimmage is the last place a forward pass is legal: the frame
@@ -11378,6 +11443,8 @@
     G.phase = "air"; qb.state = "idle"; qb.throwT = 0.3; playPose(qb, "throw", 0.32); G.aim = null; sfx.throw();
   }
 
+  const PATIENCE = { UNTIL: 2.2, DEEP: 16, MID: 10 };
+  const HOT = { SEE: 0.2, SEE_ELITE: 0.12, DEPTH: 13, NERVE: 0.06, DUMP: 0.45 };
   function cpuQB(dt) {
     const qb = G.ball.holder;
     if (!qb || qb.role !== "QB") return;
@@ -11421,13 +11488,32 @@
         r.score >= choice.score - 10);
       if (mover) choice = mover;
     }
-    if (beforeHold && choice && !(pressured && choice.depth <= 4 && choice.window.risk < 0.14)) choice = null;
+    // THE HOT THROW. A man coming free used to be a sack one time in four, because
+    // the quarterback would not look at anything past four yards until his routes
+    // had broken. He now sees the rusher, counts a beat, and gets the ball out
+    // short, or gets rid of it. Beat that count and you still bury him.
+    qb.heatT = pressured ? (qb.heatT || 0) + dt : 0;
+    const hot = qb.heatT > (elite ? HOT.SEE_ELITE : HOT.SEE) && !G.humanB && !offenseIsUser();
+    if (hot) {
+      const out = board.filter((r) => r.depth <= HOT.DEPTH && r.window.risk <= safeLimit + HOT.NERVE).sort((x, y) => y.score - x.score)[0];
+      if (out && (beforeHold || !choice)) choice = out;
+      else if (!choice && qb.heatT > HOT.DUMP && !inFace) { cpuThrowAway(qb); return; }
+    }
+    if (beforeHold && choice && !hot && !(pressured && choice.depth <= 4 && choice.window.risk < 0.14)) choice = null;
     // When a player is running a receiver, feed that route if it is genuinely
     // comparable to the best read. The CPU no longer forces it into coverage.
     if (!beforeHold && preferred && preferred.window.risk <= playableLimit && (!choice || preferred.score >= choice.score - 13)) choice = preferred;
+    // PATIENCE. He used to throw the first instant he was allowed to, at 1.4 seconds,
+    // when his deepest man was ten yards out: a layup every time. With nobody near
+    // him he waits for the route the play was drawn for (or the sticks on third).
+    if (choice && !pressured && !G.humanB && !offenseIsUser() && G.playT < PATIENCE.UNTIL && choice.rec !== G.controlled) {
+      const deepCall = G.curPlay && G.curPlay.tags && G.curPlay.tags.includes("deep");
+      const want = Math.min(G.down >= 3 ? Math.max(G.toGain, 6) : deepCall ? PATIENCE.DEEP : PATIENCE.MID, 97 - G.losYd);
+      if (choice.depth < want) return;
+    }
     const mustThrow = G.playT > (elite ? 2.9 : 2.7) * Math.max(1, diff().cpuThink) || (pressured && G.playT > (elite ? 1.72 : 1.6));
 
-    if (choice && (choice.window.risk <= safeLimit || mustThrow && choice.window.risk <= playableLimit)) {
+    if (choice && (choice.window.risk <= safeLimit || mustThrow && choice.window.risk <= playableLimit || hot)) {
       // RELEASE RE-GATE: the world moved since the board was built — if the
       // window degraded past playable, pump and re-read next tick
       const finalRead = assessPassWindow(qb, choice.rec, choice.lead,
@@ -12018,7 +12104,7 @@
           // the move, and with both raised it broke a 20 on a quarter of its catches.
           const CARRIER_HOLD = offenseIsUser()
             ? { RB: 1, FB: 1.05, QB: 0.85, TE: 0.5, WR: 0.4, WR1: 0.4, WR2: 0.4, WR3: 0.4 }
-            : { RB: 1, FB: 1.05, QB: 0.85, TE: 0.24, WR: 0.13, WR1: 0.13, WR2: 0.13, WR3: 0.13 };
+            : { RB: 1, FB: 1.05, QB: 0.85, TE: 0.32, WR: 0.24, WR1: 0.24, WR2: 0.24, WR3: 0.24 };
           const carrierHold = CARRIER_HOLD[c.role] == null ? 0.8 : CARRIER_HOLD[c.role];
           // a good offense runs through arm tackles: hit him square, or bring a friend
           const lvO = G.humanB || offenseIsUser() ? 0 : diff().iq, grit = 1 + lvO * (carrierHold < 0.5 ? CPU_GRIT_WR : CPU_GRIT_RB);
@@ -17712,6 +17798,7 @@
     kingZones: () => G.half && G.half.kind === "trex" ? kingZones(G.half) : null,
     jumpMeter: () => meterMe,
     aiMeter: () => meterAi,
+    TUNES, buildTune, nextTune, SONG_REST, playSong, stopMusic, ensureAC,
     bumpCpuLevel, cpuLevel, diff, throwLob, bumpDynamicLadder, refreshDynamicDiff, diffScalar, ballSecurityScore,
     irandom, irandomRange, fumbleImmuneSpot, diffTable: DIFFS,
     // ---- UI text seams. tests/test_textfit.js measures copy against these
