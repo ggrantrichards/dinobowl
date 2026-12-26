@@ -196,6 +196,10 @@ tackles for loss, the QB's sacks taken).
   season as one grid with a Career row (counting stats summed, `a / b` rates recomputed from the
   sums). Back returns to the results untouched; the link works on its own.
 - No per-player totals panel above the chart any more (owner: not helpful).
+- **Venn diagram, not a scatter (g31):** each stat clause is a circle filled with the faces of everyone
+  who passes it; position, season and playoffs set who is considered at all. The middle is the answer and
+  always counts the same as the table. Up to four circles; a clause switched off is required of everyone
+  shown. "+N" lists whoever does not fit.
 - The page scrolls, not the table: no nested vertical scroll; the horizontal scrollbar above the
   table sticks to the top of the viewport so it is reachable anywhere in a long result.
 - The Dino Bowl dock is two small round buttons that hide while the panel is open (the panel head

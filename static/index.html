@@ -646,7 +646,7 @@
        column chooser sat on the page as a white bar that could not be closed */
     [hidden] { display: none !important }
     /* type & spacing on one scale: 11 / 12 / 13 / 15 / 17 / 22 / 34; controls 32px tall */
-    .toolbar button, .chart-bar select, .tabs button, .theme, .dino-head .tools button, .dino-head .tools a { height: 32px; box-sizing: border-box }
+    .toolbar button, .tabs button, .theme, .dino-head .tools button, .dino-head .tools a { height: 32px; box-sizing: border-box }
     .hint { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--chalk-dim); font-weight: 400; letter-spacing: 0; text-transform: none }
     kbd { font-family: 'IBM Plex Mono', monospace; font-size: 11px; border: 1px solid var(--line-strong); border-radius: 3px; padding: 0 5px }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
@@ -719,10 +719,53 @@
     .colpick label small { color: var(--chalk-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
     .colpick input { accent-color: var(--accent) }
 
+    /* Venn: a circle per stat clause, filled with faces */
+    :root { --v0: #2a78d6; --v1: #eb6834; --v2: #1baa7a; --v3: #4a3aa7 }
+    :root[data-theme="dark"] { --v0: #5b9cf0; --v1: #d95926; --v2: #12a585; --v3: #7a4fe0 }
+    .v0 { --v: var(--v0) } .v1 { --v: var(--v1) } .v2 { --v: var(--v2) } .v3 { --v: var(--v3) }
+    .venn-bar { display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--chalk-dim) }
+    .venn-bar b { color: var(--chalk); font-weight: 600 }
+    .venn-bar .hint { margin-left: auto }
+    .venn-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0 }
+    .venn-chips button { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; font: 500 12px 'IBM Plex Mono', monospace; color: var(--chalk-dim); background: transparent; border: 1px dashed var(--line-strong); border-radius: 14px; padding: 3px 12px; cursor: pointer; text-align: left }
+    .venn-chips button.on { color: var(--chalk); border: 1px solid var(--v) }
+    .venn-chips i, .vlabel i { flex: none; width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box; border: 1px solid var(--line-strong) }
+    .venn-chips .on i, .vlabel i { background: var(--v); border-color: var(--v) }
+    .venn { position: relative; margin-top: 12px }
+    .venn svg { position: absolute; inset: 0; display: block }
+    .vset { fill: var(--v); fill-opacity: .1 }
+    .vline { fill: none; stroke: var(--v); stroke-width: 2 }
+    .vmid { fill: var(--accent); fill-opacity: .2 }
+    .vlabel { position: absolute; z-index: 1; display: flex; align-items: center; gap: 6px; max-width: 44%; box-sizing: border-box; padding: 4px 10px; font: 600 12px 'IBM Plex Mono', monospace; color: var(--chalk); background: var(--card); border: 1px solid var(--v); border-radius: 14px }
+    .vlabel span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+    .vface { position: absolute; display: block; padding-top: 2px; text-align: center; text-decoration: none; color: var(--chalk); transition: opacity .12s }
+    .vpic { position: relative; display: block; width: var(--f, 32px); height: var(--f, 32px); margin: 0 auto; border-radius: 50%; overflow: hidden; background: var(--line); box-shadow: 0 0 0 2px var(--card); transition: transform .12s }
+    .vpic b { position: absolute; inset: 0; display: grid; place-items: center; font: 600 11px 'IBM Plex Mono', monospace; color: var(--chalk-dim) }
+    .vpic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--line) }
+    .vname { display: flex; justify-content: center; gap: 3px; margin-top: 3px; font-size: 11px; font-weight: 600; line-height: 14px; white-space: nowrap }
+    .vname span { overflow: hidden; text-overflow: ellipsis }
+    .vname i { flex: none; font-style: normal; color: var(--chalk-dim) }
+    .vface:hover, .vface:focus-visible, .vface.lit { z-index: 3 }
+    .vface:hover .vpic, .vface:focus-visible .vpic, .vface.lit .vpic { transform: scale(1.14); box-shadow: 0 0 0 3px var(--accent) }
+    .venn.dim .vface:not(.lit), .venn.dim .vmore:not(.lit) { opacity: .3 }
+    .vmore { position: absolute; z-index: 1; display: grid; place-items: center; padding: 0; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--card); color: var(--chalk); font: 600 11px 'IBM Plex Mono', monospace; cursor: pointer }
+    .vmore:hover, .vmore.lit { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) }
+    .vnone { position: absolute; transform: translate(-50%, -50%); font: 500 12px 'IBM Plex Mono', monospace; color: var(--chalk-dim) }
+    .vt { display: flex; justify-content: space-between; gap: 18px; margin-top: 4px; font-size: 12.5px }
+    .vt.no { color: var(--chalk-dim) }
+    .vt .yes, .vt .no { color: inherit }
+    .venn-list { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px }
+    .venn-list-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; font-size: 13px }
+    .venn-list-head i { font-style: normal; color: var(--chalk-dim) }
+    .venn-list-head button { flex: none; width: 28px; height: 28px; border: 0; background: transparent; color: var(--chalk-dim); font-size: 18px; cursor: pointer }
+    .venn-list-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; max-height: 320px; overflow: auto; margin-top: 6px }
+    .vrow { display: flex; align-items: center; gap: 9px; padding: 4px; color: var(--chalk); text-decoration: none; font-size: 13px; font-weight: 600; border-radius: var(--radius) }
+    .vrow:hover { background: var(--hover) }
+    .vrow .vpic { margin: 0; flex: none; box-shadow: none }
+    .vrow small { display: block; font-weight: 500; font-size: 11px; color: var(--chalk-dim) }
     /* chart bar */
     #chart-container { margin-top: 16px; background: var(--card); padding: 12px 16px 14px; border: 1px solid var(--line); border-radius: var(--radius) }
     .chart-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--chalk-dim) }
-    .chart-bar select { font: 12px 'IBM Plex Mono', monospace; color: var(--chalk); background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 0 8px }
     .chart-bar .hint { margin-left: auto }
 
     /* grid: frozen columns, leaders, windowing sentinel */
@@ -765,7 +808,7 @@
       header { padding-top: 60px } .theme { top: 12px }
       #meta { display: flex; flex-wrap: wrap }
       .toolbar .tools { width: 100% }
-      .chart-bar .hint { display: none }
+      .chart-bar .hint, .venn-bar .hint { display: none }
     }
   </style>
 </head>
@@ -822,12 +865,10 @@
     </div>
 
     <div id="chart-container" hidden>
-      <div class="chart-bar">
-        <label>x <select id="axisX"></select></label>
-        <label>y <select id="axisY"></select></label>
-        <span class="hint">hover a row to light its dot · click a dot to open the player</span>
-      </div>
-      <canvas id="scatterChart" height="80"></canvas>
+      <div class="venn-bar"><span id="vennBase"></span><span class="hint" id="vennHint"></span></div>
+      <div class="venn-chips" id="vennChips"></div>
+      <div class="venn" id="venn"></div>
+      <div class="venn-list" id="vennList" hidden></div>
     </div>
 
     <div class="scroll-top" id="scrollTop" style="display:none"><div id="scrollTopInner"></div></div>
@@ -888,15 +929,15 @@
     <iframe id="dinoFrame" title="Dino Bowl"></iframe>
   </div>
 
-  <script src="/gridiron/engine.js?v=g30"></script>
-  <script src="/gridiron/teams.js?v=g30"></script>
+  <script src="/gridiron/engine.js?v=g31"></script>
+  <script src="/gridiron/teams.js?v=g31"></script>
   <script>
-    const DATA_URL = '/gridiron/data.json?v=g30';
+    const DATA_URL = '/gridiron/data.json?v=g31';
     // Per-game lines are a second, bigger table. It is fetched the first time a
     // question actually asks about a game, so the ordinary visitor never pays
     // for it.
-    const GAMES_URL = '/gridiron/games.json?v=g30';
-    const TEAMS_URL = '/gridiron/teams.json?v=g30';
+    const GAMES_URL = '/gridiron/games.json?v=g31';
+    const TEAMS_URL = '/gridiron/teams.json?v=g31';
     const EXAMPLES = [
       "2026 teams top 6 in point differential with a top 10 passer rating QB and a 1000+ yard RB",
       "QBs top 10 in passing yards and passing touchdowns with a top 5 lowest interception rate who had a playoff game",
@@ -1223,7 +1264,7 @@
       status.textContent = '';
       renderEmpty(d);
       $('toolbar').hidden = !d.rows.length;
-      renderTable(d); renderScatter(d);
+      renderTable(d); renderVenn(d);
     }
 
     // A team answer: every requirement with how many teams met it, then the
@@ -1476,7 +1517,7 @@
       const sc = S.sort && S.sort.col, g = row.games || 0;
       const fsrc = faceFor(row, 96);
       const imgStr = fsrc ? `<img src="${fsrc}" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">` : `<div class="avatar" style="display:inline-block"></div>`;
-      return `<tr data-id="${row.player_id}" data-yr="${row.season}"><td class="fz fz0" style="padding:4px 10px;text-align:center;">${imgStr}</td>` + visibleCols.map((c, i) => {
+      return `<tr data-id="${row.player_id}" data-yr="${row.season}" data-wk="${row.week || ''}"><td class="fz fz0" style="padding:4px 10px;text-align:center;">${imgStr}</td>` + visibleCols.map((c, i) => {
         let v = row[c], val;
         if (c === 'season') val = `<span class="season-badge">${v}</span>`;
         else if (c === 'recent_team') val = `<span class="team">${v || '—'}</span>`;
@@ -1495,9 +1536,9 @@
       let left = 0;
       ths.forEach((th, i) => { res.style.setProperty('--fz' + i, left + 'px'); left += th.getBoundingClientRect().width; });
     }
-    // row hover lights the matching dot in the chart (#16)
-    $('tbody').addEventListener('mouseover', (e) => { const tr = e.target.closest('tr'); if (tr) lightDot(tr.dataset.id, +tr.dataset.yr); });
-    $('tbody').addEventListener('mouseleave', () => lightDot(null));
+    // row hover lights the matching face in the Venn diagram (#16)
+    $('tbody').addEventListener('mouseover', (e) => { const tr = e.target.closest('tr'); if (tr) lightFace(tr.dataset.id + '|' + tr.dataset.yr + '|' + tr.dataset.wk); });
+    $('tbody').addEventListener('mouseleave', () => lightFace(null));
 
     // column chooser (#8) + per game
     function renderColPick(all) {
@@ -1546,42 +1587,211 @@
       }
     }
 
-    // ------------------------------------------------------------ scatter (#16): pick the axes, hover ↔ row, click → player
-    let scatterChart = null, lineChart = null, scatterData = [];
-    function numericCols(cols, rows) { return cols.filter(c => !TXT.has(c) && !['season', 'made_playoffs', 'age', 'games'].includes(c) && rows.some(r => typeof r[c] === 'number')); }
-    function renderScatter(d) {
-      const box = $('chart-container'), rows = d.rows, cols = numericCols(d.columns, rows);
-      if (rows.length < 2 || cols.length < 2) { box.hidden = true; return; }
-      const pairs = [['passing_yards', 'passing_tds'], ['rushing_yards', 'rushing_tds'], ['receiving_yards', 'receiving_tds'], ['tackles', 'sacks'], ['pressures', 'sacks'], ['fg_att', 'fg_pct'], ['punts', 'punt_yards']];
-      let x = $('axisX').value, y = $('axisY').value;
-      if (!cols.includes(x) || !cols.includes(y)) { const p = pairs.find(([a, b]) => cols.includes(a) && cols.includes(b)) || [cols[0], cols[1]]; x = p[0]; y = p[1]; }
-      for (const [sel, cur] of [[$('axisX'), x], [$('axisY'), y]]) sel.innerHTML = cols.map(c => `<option value="${c}" ${c === cur ? 'selected' : ''}>${esc(head(c))}</option>`).join('');
-      box.hidden = false;
-      scatterData = rows.filter(r => typeof r[x] === 'number' && typeof r[y] === 'number').map(r => ({ x: r[x], y: r[y], name: r.player_display_name, season: r.season, id: r.player_id }));
-      const C = chartColors();
-      if (scatterChart) scatterChart.destroy();
-      scatterChart = new Chart($('scatterChart').getContext('2d'), {
-        type: 'scatter',
-        data: { datasets: [{ label: `${head(x)} vs ${head(y)}`, data: scatterData, backgroundColor: C.accent, pointRadius: scatterData.map(() => 4), pointHoverRadius: 7 }] },
-        options: {
-          animation: false,
-          onClick: (evt, els) => { if (els.length) { const p = scatterData[els[0].index]; if (p && p.id) location.hash = '#player/' + encodeURIComponent(p.id); } },
-          onHover: (evt, els) => { evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
-          plugins: { legend: { labels: { color: C.dim } }, tooltip: { callbacks: { label: (c) => { const d = c.raw; return `${d.name} (${d.season}): ${fmt(x, d.x)}, ${fmt(y, d.y)}`; } } } },
-          scales: { x: { title: { display: true, text: head(x), color: C.dim }, grid: { color: C.line }, ticks: { color: C.dim } },
-                    y: { title: { display: true, text: head(y), color: C.dim }, grid: { color: C.line }, ticks: { color: C.dim } } }
-        }
+    // ------------------------------------------------------------ Venn (#16): a circle per stat clause, everyone who passes it inside, by face
+    // Position, season and the like say who is being considered at all; each
+    // stat clause is a circle. The middle, inside every circle, is the answer.
+    let lineChart = null;
+    const VENN_MAX = 4;
+    const V = { key: '', slots: [], groups: [], shown: [], people: [], regions: new Map(), width: 0, open: null };
+    // ellipses as [cx, cy, rx, ry, degrees] in a unit box, y down; where each label sits; the middle of the all-in region
+    const VENN_SHAPES = {
+      1: { e: [[.5, .5, .5, .5, 0]], at: [[.5, 0]], mid: [.5, .5] },
+      2: { e: [[.335, .5, .335, .5, 0], [.665, .5, .335, .5, 0]], at: [[.3, 0], [.7, 0]], mid: [.5, .5] },
+      3: { e: [[.335, .335, .335, .335, 0], [.665, .335, .335, .335, 0], [.5, .665, .335, .335, 0]], at: [[.27, 0], [.73, 0], [.5, 1]], mid: [.5, .45] },
+      // the standard four-set figure: every one of the 15 overlaps exists
+      4: { e: [[.35, .6, .36, .225, 40], [.45, .5, .36, .225, 40], [.544, .5, .36, .225, -40], [.644, .6, .36, .225, -40]], at: [[.03, .2], [.27, 0], [.73, 0], [.97, .2]], mid: [.5, .6], box: [.039, .212, .916, .676] }
+    };
+    const vennKey = (r) => r.player_id + '|' + r.season + '|' + (r.week || '');
+    const lastName = (n) => { const w = String(n || '').split(' '); return w.length > 1 ? w.slice(1).join(' ') : w[0]; };
+    const initials = (n) => String(n || '?').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('');
+
+    function renderVenn(d) {
+      const box = $('chart-container');
+      // two clauses on one stat ("between 20 and 30 sacks") are one circle
+      const groups = [], byCol = new Map(), base = [], baseNotes = [];
+      S.conds.forEach((c, i) => {
+        if (c.kind === 'threshold' || c.kind === 'rank') {
+          let g = byCol.get(c.col);
+          if (!g) { g = { col: c.col, conds: [], notes: [], hi: c.kind === 'rank' ? !c.asc : c.op.includes('>') }; byCol.set(c.col, g); groups.push(g); }
+          g.conds.push(c); g.notes.push(S.notes[i]);
+        } else { base.push(c); if (c.kind !== 'sort' && c.kind !== 'scope' && S.notes[i]) baseNotes.push(S.notes[i]); }
       });
+      groups.forEach(g => { g.label = g.notes.join(' and '); });
+      if (!d.rows.length && groups.length < 2) { box.hidden = true; return; }
+      // a circle keeps its color while others come and go; an edited number keeps the choice of circles
+      const key = groups.map(g => g.col).join('|');
+      if (key !== V.key) { V.key = key; V.slots = groups.slice(0, VENN_MAX).map((_, i) => i); }
+      V.groups = groups; V.base = base; V.baseNotes = baseNotes;
+      box.hidden = false;
+      countVenn(d); drawVenn();
     }
-    function lightDot(id, yr) {
-      if (!scatterChart) return;
-      const ds = scatterChart.data.datasets[0];
-      ds.pointRadius = scatterData.map(p => (id && p.id === id && p.season === yr) ? 9 : 4);
-      ds.pointBackgroundColor = scatterData.map(p => (id && p.id === id && p.season === yr) ? chartColors().dim : chartColors().accent);
-      scatterChart.update('none');
+
+    // who is in which overlap: people[] with a bit per shown circle
+    function countVenn(d) {
+      const tbl = S.T || T;
+      V.shown = V.slots.map((g, slot) => ({ g, slot })).filter(x => x.g != null).sort((a, b) => a.g - b.g).map(x => ({ ...V.groups[x.g], slot: x.slot }));
+      const k = V.shown.length, full = (1 << k) - 1;
+      const off = V.groups.filter((_, i) => !V.slots.includes(i));
+      V.regions = new Map(); V.open = null;
+      if (k < 2) {   // one group of people: exactly the table's rows, in its order
+        V.regions.set(1, d.rows.slice()); V.total = d.count; V.k = 1;
+      } else {
+        const base = V.base.concat(off.flatMap(g => g.conds)), bits = new Map();
+        V.shown.forEach((g, b) => { for (const i of tbl.apply(base.concat(g.conds))) bits.set(i, (bits.get(i) || 0) | (1 << b)); });
+        let list = [...bits];
+        if (d.career) {   // a career answer is one row per player: show the season that met the most
+          const pop = (m) => { let n = 0; while (m) { n += m & 1; m >>= 1; } return n; }, best = new Map();
+          const ok = d.truncated ? null : new Set(d.rows.map(r => r.player_id));
+          for (const [i, m] of list) {
+            const id = tbl.cols.player_id[i], cur = best.get(id);
+            if (m === full && ok && !ok.has(id)) continue;
+            if (!cur || pop(m) > pop(cur[1])) best.set(id, [i, m]);
+          }
+          list = [...best.values()];
+        }
+        // the standouts first: how close to the best on each stat they passed
+        const scale = V.shown.map(g => { let hi = 0; const v = tbl.cols[g.col]; for (const [i] of list) if (typeof v[i] === 'number' && Math.abs(v[i]) > hi) hi = Math.abs(v[i]); return hi || 1; });
+        const score = (i, m) => V.shown.reduce((t, g, b) => { const x = tbl.cols[g.col][i]; return t + ((m >> b & 1) && typeof x === 'number' ? (g.hi ? 1 : -1) * x / scale[b] : 0); }, 0);
+        const want = ['player_id', 'player_display_name', 'season', 'week', 'recent_team', 'position', 'headshot_url', ...V.shown.map(g => g.col)].filter(c => tbl.has(c));
+        list = list.map(([i, m]) => ({ i, m, s: score(i, m) })).sort((a, b) => b.s - a.s);
+        for (const p of list) { if (!V.regions.has(p.m)) V.regions.set(p.m, []); V.regions.get(p.m).push(tbl.row(p.i, want)); }
+        V.k = k; V.total = (V.regions.get(full) || []).length;
+      }
+      const seasons = new Set(); for (const rs of V.regions.values()) for (const r of rs) seasons.add(r.season);
+      V.years = seasons.size > 1;
+      const rest = V.baseNotes.concat(off.map(g => g.label));
+      $('vennBase').innerHTML = rest.length ? 'Everyone here: <b>' + rest.map(esc).join(' · ') + '</b>' : '<b>Every player</b>';
+      $('vennHint').textContent = (V.k > 1 ? 'the middle meets every one · ' : '') + 'hover a face for the numbers · click for the player';
+      $('vennChips').hidden = V.groups.length < 2;
+      $('vennChips').innerHTML = V.groups.map((g, i) => { const s = V.slots.indexOf(i); return `<button type="button" data-g="${i}" class="${s >= 0 ? 'on v' + s : ''}" aria-pressed="${s >= 0}" title="${s >= 0 ? 'Drop this circle and require it of everyone shown' : 'Show this as its own circle'}"><i></i>${esc(g.label)}</button>`; }).join('');
     }
-    $('axisX').addEventListener('change', () => S.d && renderScatter(S.d));
-    $('axisY').addEventListener('change', () => S.d && renderScatter(S.d));
+
+    function drawVenn() {
+      const stage = $('venn'), W = stage.clientWidth; if (!W) return;
+      V.width = W;
+      const k = V.k, shape = VENN_SHAPES[k], full = (1 << k) - 1, phone = W < 560;
+      const many = (V.regions.get(1) || []).length;
+      const H = k === 1 ? Math.round(Math.max(190, Math.min(phone ? 460 : 420, 90 + many * 6200 / (W * .6)))) : Math.round(k === 2 ? (phone ? 380 : 420) : phone ? W * 1.35 : Math.min(640, W * .57));
+      const padX = 4, padY = 18, bw = W - 2 * padX, bh = H - 2 * padY, B = shape.box || [0, 0, 1, 1];
+      const px = (x, y) => [padX + (x - B[0]) / B[2] * bw, padY + (y - B[1]) / B[3] * bh];
+      const E = shape.e.map(([cx, cy, rx, ry, deg]) => ({ cx, cy, rx, ry, c: Math.cos(deg * Math.PI / 180), s: Math.sin(deg * Math.PI / 180) }));
+      const maskAt = (X, Y) => {
+        const x = (X - padX) / bw * B[2] + B[0], y = (Y - padY) / bh * B[3] + B[1]; let m = 0;
+        E.forEach((e, b) => { const dx = x - e.cx, dy = y - e.cy, u = (dx * e.c + dy * e.s) / e.rx, v = (dy * e.c - dx * e.s) / e.ry; if (u * u + v * v < 1) m |= 1 << b; });
+        return m;
+      };
+      const path = (e) => { let p = ''; for (let a = 0; a < 90; a++) { const t = a / 45 * Math.PI, u = e.rx * Math.cos(t), v = e.ry * Math.sin(t), [X, Y] = px(e.cx + u * e.c - v * e.s, e.cy + u * e.s + v * e.c); p += (a ? 'L' : 'M') + X.toFixed(1) + ' ' + Y.toFixed(1); } return p + 'Z'; };
+      const paths = E.map(path), slotOf = (b) => V.shown[b] ? V.shown[b].slot : 0;
+      let mid = `<path class="vmid" d="${paths[0]}"/>`;
+      for (let b = 1; b < k; b++) mid = `<g clip-path="url(#vclip${b})">${mid}</g>`;
+      stage.style.height = H + 'px';
+      stage.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true"><defs>${paths.map((p, b) => `<clipPath id="vclip${b}"><path d="${p}"/></clipPath>`).join('')}</defs>`
+        + paths.map((p, b) => `<path class="vset v${slotOf(b)}" d="${p}"/>`).join('') + (k > 1 ? mid : '') + paths.map((p, b) => `<path class="vline v${slotOf(b)}" d="${p}"/>`).join('') + '</svg>'
+        + V.shown.map((g, b) => `<span class="vlabel v${g.slot}" title="${esc(g.label)}"><i></i><span>${esc(g.label)}</span></span>`).join('');
+      // labels sit on the rims; faces keep clear of them
+      const blocked = [...stage.querySelectorAll('.vlabel')].map((el, b) => {
+        const w = el.offsetWidth, h = el.offsetHeight, [ax, ay] = shape.at[b];
+        const x = Math.max(0, Math.min(W - w, padX + ax * bw - w / 2)), y = Math.max(0, Math.min(H - h, padY + ay * bh - h / 2));
+        el.style.left = x + 'px'; el.style.top = y + 'px';
+        return [x - 3, y - 3, x + w + 3, y + h + 3];
+      });
+
+      // Lay a grid of face-sized cells over the figure and keep each cell that
+      // lies wholly inside one overlap. Every overlap then takes the biggest
+      // face size that fits its people, and counts whoever is left over.
+      const SIZES = phone ? [46, 38, 32, 27, 22] : [62, 54, 46, 38, 32, 27, 22];
+      const grids = SIZES.map((f) => {
+        const named = f >= 38, cw = named ? Math.max(f + 20, 60) : f + 5, ch = named ? f + 21 : f + 5, best = new Map();
+        for (let ph = 0; ph < 9; ph++) {
+          const cur = new Map(), ox = (ph % 3) / 3 * cw, oy = Math.floor(ph / 3) / 3 * ch;
+          for (let y = oy; y + ch <= H; y += ch) for (let x = ox; x + cw <= W; x += cw) {
+            const m = maskAt(x + cw / 2, y + ch / 2);
+            if (!m || !V.regions.has(m)) continue;
+            if (blocked.some(r => x < r[2] && x + cw > r[0] && y < r[3] && y + ch > r[1])) continue;
+            let ok = true;
+            for (const [u, v] of [[.12, .05], [.5, 0], [.88, .05], [0, .5], [1, .5], [.1, .95], [.5, 1], [.9, .95]]) if (maskAt(x + u * cw, y + v * ch) !== m) { ok = false; break; }
+            if (ok) { if (!cur.has(m)) cur.set(m, []); cur.get(m).push([x, y]); }
+          }
+          for (const [m, a] of cur) if (!best.has(m) || a.length > best.get(m).length) best.set(m, a);
+        }
+        return { f, named, cw, ch, best };
+      });
+      let html = '';
+      for (const [m, rows] of V.regions) {
+        const n = m === full && k === 1 ? Math.max(V.total, rows.length) : rows.length; if (!n) continue;
+        const slotsIn = (g) => (g.best.get(m) || []);
+        const g = grids.find(g => slotsIn(g).length >= n) || grids.find(g => g.f <= 46 && slotsIn(g).length >= 12) || grids.reduce((a, b) => slotsIn(b).length > slotsIn(a).length ? b : a);
+        let slots = slotsIn(g);
+        const more = (x, y, w, c) => `<button type="button" class="vmore" data-m="${m}" style="left:${x}px;top:${y}px;width:${w}px;height:${w}px" title="Show all ${n.toLocaleString()}">${c}</button>`;
+        if (!slots.length) {   // too thin for a face: a count at its roomiest point
+          let at = null, room = -1;
+          for (let y = 6; y < H; y += 6) for (let x = 6; x < W; x += 6) {
+            if (maskAt(x, y) !== m) continue;
+            let r = 3; while (r < 24 && [0, 1, 2, 3, 4, 5, 6, 7].every(a => maskAt(x + r * Math.cos(a * Math.PI / 4), y + r * Math.sin(a * Math.PI / 4)) === m)) r += 3;
+            if (r > room) { room = r; at = [x, y]; }
+          }
+          if (at) html += more(at[0] - 11, at[1] - 11, 22, n > 999 ? '+' : n);
+          continue;
+        }
+        const mx = slots.reduce((t, s) => t + s[0], 0) / slots.length, my = slots.reduce((t, s) => t + s[1], 0) / slots.length;
+        slots = slots.slice().sort((a, b) => Math.hypot(a[0] - mx, (a[1] - my) * 1.2) - Math.hypot(b[0] - mx, (b[1] - my) * 1.2)).slice(0, n);
+        // read left to right, top to bottom, best first
+        slots.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+        const over = n > slots.length, faces = over ? slots.length - 1 : n;
+        for (let i = 0; i < faces; i++) html += faceHTML(rows[i], m, g, slots[i]);
+        if (over) { const [x, y] = slots[slots.length - 1], left = n - faces; html += more(x + (g.cw - g.f) / 2, y + 2, g.f, '+' + (left > 999 ? Math.floor(left / 1000) + 'k' : left)); }
+      }
+      if (k > 1 && !V.total) { const [x, y] = px(...shape.mid); html += `<span class="vnone" style="left:${x}px;top:${y}px">nobody</span>`; }
+      stage.insertAdjacentHTML('beforeend', html);
+      if (V.open != null) listVenn(V.open);
+    }
+    function pic(r, px) { const src = faceFor(r, px); return `<span class="vpic"><b>${esc(initials(r.player_display_name))}</b>${src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : ''}</span>`; }
+    const when = (r) => r.season + (r.week ? ' wk ' + r.week : '');
+    function faceHTML(r, m, g, [x, y]) {
+      const yr = V.years ? "<i>'" + esc(String(r.season).slice(-2)) + '</i>' : '';
+      return `<a class="vface" href="#player/${encodeURIComponent(r.player_id)}" data-k="${esc(vennKey(r))}" data-m="${m}" aria-label="${esc(r.player_display_name + ', ' + when(r))}" style="left:${x}px;top:${y}px;width:${g.cw}px;--f:${g.f}px">${pic(r, 128)}${g.named ? `<span class="vname"><span>${esc(lastName(r.player_display_name))}</span>${yr}</span>` : ''}</a>`;
+    }
+    const inWords = (m) => V.k < 2 ? 'Everyone who matches' : V.shown.filter((_, b) => m >> b & 1).map(g => esc(g.label)).join(' <i>and</i> ') + (m === (1 << V.k) - 1 ? '' : ' <i>but not</i> ' + V.shown.filter((_, b) => !(m >> b & 1)).map(g => esc(g.label)).join(' <i>or</i> '));
+    function listVenn(m) {
+      const rows = V.regions.get(m) || [], cap = 300, box = $('vennList'), n = V.k === 1 ? V.total : rows.length; V.open = m;
+      box.innerHTML = `<div class="venn-list-head"><span><b>${n.toLocaleString()}</b> ${inWords(m)}${n > cap ? ` · first ${cap} shown` : ''}</span><button type="button" aria-label="Close this list">×</button></div><div class="venn-list-body">`
+        + rows.slice(0, cap).map(r => `<a class="vrow" href="#player/${encodeURIComponent(r.player_id)}" data-k="${esc(vennKey(r))}" data-m="${m}">${pic(r, 96)}<span>${esc(r.player_display_name)}<small>${esc(when(r))} · ${esc(r.recent_team || '—')}</small></span></a>`).join('') + '</div>';
+      box.hidden = false;
+    }
+    function closeList() { V.open = null; $('vennList').hidden = true; }
+    function lightFace(key) {
+      const stage = $('venn'); stage.querySelectorAll('.lit').forEach(el => el.classList.remove('lit'));
+      let el = key && [...stage.querySelectorAll('.vface')].find(x => x.dataset.k === key);
+      // not drawn: they are behind the middle's "+N"
+      if (key && !el) el = stage.querySelector(`.vface[data-k^="${CSS.escape(key.split('|')[0])}|"]`) && S.d && S.d.career ? stage.querySelector(`.vface[data-k^="${CSS.escape(key.split('|')[0])}|"]`) : stage.querySelector(`.vmore[data-m="${(1 << V.k) - 1}"]`);
+      if (el) el.classList.add('lit');
+      stage.classList.toggle('dim', !!el);
+    }
+    // the numbers behind a face: each circle, met or not
+    function vennTip(el) {
+      const m = +el.dataset.m, r = (V.regions.get(m) || []).find(x => vennKey(x) === el.dataset.k); if (!r) return;
+      const lines = V.shown.length ? V.shown.map((g, b) => { const ok = V.k < 2 || m >> b & 1; return `<div class="vt ${ok ? 'ok' : 'no'}"><span>${ok ? '✓' : '✗'} ${esc(head(g.col))}</span><b>${fmt(g.col, r[g.col])}</b></div>`; }).join('')
+        : S.sort && !TXT.has(S.sort.col) && S.sort.col !== 'season' && S.sort.col in r ? `<div class="vt"><span>${esc(head(S.sort.col))}</span><b>${fmt(S.sort.col, r[S.sort.col])}</b></div>` : '';
+      tip.innerHTML = `<b>${esc(r.player_display_name)}</b><div class="tip-s">${esc([when(r), r.recent_team, r.position].filter(Boolean).join(' · '))}</div>${lines}`;
+      tip.hidden = false;
+      const q = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+      tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, q.left + q.width / 2 - w / 2)) + 'px';
+      tip.style.top = (q.bottom + 6 + h > innerHeight ? q.top - h - 6 : q.bottom + 6) + 'px';
+    }
+    for (const ev of ['mouseover', 'focusin']) $('chart-container').addEventListener(ev, (e) => { const el = e.target.closest('.vface, .vrow'); if (el) { e.stopPropagation(); vennTip(el); } });
+    $('chart-container').addEventListener('focusout', () => { tip.hidden = true; });
+    $('chart-container').addEventListener('mouseleave', () => { tip.hidden = true; });
+    $('chart-container').addEventListener('click', (e) => {
+      if (e.target.closest('.vface, .vrow')) { tip.hidden = true; return; }
+      const more = e.target.closest('.vmore'); if (more) { const m = +more.dataset.m; if (V.open === m) closeList(); else listVenn(m); return; }
+      if (e.target.closest('.venn-list-head button')) { closeList(); return; }
+      const chip = e.target.closest('#vennChips button'); if (!chip || !S.d) return;
+      const i = +chip.dataset.g, at = V.slots.indexOf(i);
+      if (at >= 0) { if (V.shown.length < 2) return; V.slots[at] = null; }
+      else { const free = V.slots.findIndex(s => s == null); if (free >= 0) V.slots[free] = i; else if (V.slots.length < VENN_MAX) V.slots.push(i); else V.slots[VENN_MAX - 1] = i; }
+      closeList(); countVenn(S.d); drawVenn();
+    });
+    new ResizeObserver(() => { const w = $('venn').clientWidth; if (S.d && w && w !== V.width && !$('chart-container').hidden) drawVenn(); }).observe($('venn'));
 
     // ------------------------------------------------------------ player pages (#9): tabs, click a header to chart it
     const TABS = [
@@ -1906,7 +2116,6 @@
       if (dark) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme;
       themeBtn.textContent = mode === 'dark' ? '☀ Light' : mode === 'auto' ? '◐ Auto' : '☾ Dark';
       themeBtn.title = 'Theme: ' + mode + ' — click to switch';
-      if (S.d && !$('chart-container').hidden) renderScatter(S.d);
     }
     themeBtn.addEventListener('click', () => { const next = { light: 'dark', dark: 'auto', auto: 'light' }[themeMode()]; try { localStorage.setItem('gridiron_theme', next); } catch (_) { } applyTheme(); });
     mq.addEventListener('change', () => { if (themeMode() === 'auto') applyTheme(); });
